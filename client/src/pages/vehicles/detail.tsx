@@ -30,7 +30,7 @@ import { VehicleDocumentsTab } from "@/components/vehicles/documents-tab";
 import { PaymentSchedule } from "@/components/vehicles/payment-schedule";
 import { VehicleDealPreview } from "@/components/vehicles/deal-preview";
 import { applyReceiptsToPreview, paymentSchedulePosition } from "@/lib/vehicle-schedule";
-import { VehicleAgreementPDF } from "@/components/vehicles/agreement-pdf";
+import { VehicleAgreementPDF, VehiclePaymentSchedulePDF } from "@/components/vehicles/agreement-pdf";
 import { VehicleAccountStatementPDF } from "@/components/vehicles/vehicle-account-statement-pdf";
 import { InvoicePDF } from "@/components/invoices/pdf-document";
 import { addDays, format } from "date-fns";
@@ -365,7 +365,13 @@ function AgreementTab({ v, companyId, editable }: { v: any; companyId: number; e
       </DialogContent>
     </Dialog>}
     {canHandover && <HandoverDialog v={v} open={handoverOpen} onOpenChange={setHandoverOpen} pending={pending} submit={handover} />}
-    {savedSchedule.length > 0 && <Card><CardHeader><CardTitle>Payment schedule</CardTitle></CardHeader><CardContent>
+    {savedSchedule.length > 0 && <Card><CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+      <CardTitle>Payment schedule</CardTitle>
+      {agreement && company && savedSchedule.some(line => Number(line.amount) > 0) &&
+        <PDFDownloadLink document={<VehiclePaymentSchedulePDF agreement={agreement} vehicle={v} customer={v.customer} company={company} schedule={savedSchedule} />} fileName={agreement.agreementNumber + "-payment-schedule.pdf"}>
+          {({ loading }) => <Button variant="outline" disabled={loading}>{loading ? "Preparing…" : "Download payment schedule"}</Button>}
+        </PDFDownloadLink>}
+    </CardHeader><CardContent>
       <PaymentSchedule currency={currency} lines={scheduleLines} />
     </CardContent></Card>}
   </div>;

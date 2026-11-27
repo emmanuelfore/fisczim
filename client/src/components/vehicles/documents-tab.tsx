@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { InvoicePDF } from "@/components/invoices/pdf-document";
-import { VehicleAgreementPDF } from "./agreement-pdf";
+import { VehicleAgreementPDF, VehiclePaymentSchedulePDF, type VehicleScheduleEntry } from "./agreement-pdf";
 import { VehiclePaymentReceiptPDF } from "./payment-receipt-pdf";
 import { useCompany } from "@/hooks/use-companies";
 import { useVehicleCustomerAccount } from "@/hooks/use-vehicles";
@@ -129,11 +129,21 @@ export function VehicleDocumentsTab({ v, companyId, editable }: { v: any; compan
     },
   }));
   if (company && agreementData?.agreement) {
-    const { agreement, schedule } = agreementData;
+    const { agreement } = agreementData;
+    const schedule: VehicleScheduleEntry[] = agreementData.schedule ?? v.schedule ?? [];
     rows.push({
       key: "agreement", name: agreement.agreementNumber + ".pdf", kind: "Sales agreement", date: agreement.createdAt,
       load: () => pdf(<VehicleAgreementPDF agreement={agreement} vehicle={v} customer={v.customer} company={company} schedule={schedule} costs={account?.costSheet} />).toBlob(),
     });
+    if (schedule.some(line => Number(line.amount) > 0)) {
+      rows.push({
+        key: "payment-schedule",
+        name: agreement.agreementNumber + "-payment-schedule.pdf",
+        kind: "Payment schedule",
+        date: agreement.createdAt,
+        load: () => pdf(<VehiclePaymentSchedulePDF agreement={agreement} vehicle={v} customer={v.customer} company={company} schedule={schedule} />).toBlob(),
+      });
+    }
   }
   if (company && v.invoice) {
     rows.push({

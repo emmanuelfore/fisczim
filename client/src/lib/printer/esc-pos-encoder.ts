@@ -56,7 +56,8 @@ export class EscPosEncoder {
 
   /** Write raw text to buffer */
   text(value: string): this {
-    const bytes = this.encoder.encode(value);
+    // Thermal printer code pages can misread the UTF-8 bytes for non-breaking spaces.
+    const bytes = this.encoder.encode(value.replace(/[\u00a0\u202f]/g, " "));
     this.buffer.push(...Array.from(bytes));
     return this;
   }

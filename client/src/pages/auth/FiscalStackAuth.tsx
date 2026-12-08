@@ -194,7 +194,7 @@ export default function AuthPage() {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0B1340]">
+      <div className="flex min-h-screen items-center justify-center bg-fs-navy">
         <Loader2 className="h-8 w-8 animate-spin text-white" />
       </div>
     );
@@ -202,7 +202,7 @@ export default function AuthPage() {
 
   if (user && (isLoadingCompanies || !Array.isArray(companies))) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#0B1340]">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-fs-navy">
         <Loader2 className="h-8 w-8 animate-spin text-white" />
         <p className="animate-pulse text-blue-200">
           {t("Syncing organization profile...")}
@@ -223,9 +223,9 @@ export default function AuthPage() {
     signupData.password !== signupData.confirmPassword;
 
   return (
-    <div className="grid min-h-screen w-full bg-white text-[#0B1340] antialiased lg:grid-cols-12">
+    <div className="grid min-h-screen w-full bg-white text-fs-navy antialiased lg:grid-cols-12">
       {/* ── Left Full-Bleed Deep Navy Brand Panel ──────────────────────────── */}
-      <div className="relative hidden flex-col justify-between overflow-hidden bg-[#0B1340] p-12 text-white lg:col-span-5 lg:flex xl:col-span-6 xl:p-16">
+      <div className="relative hidden flex-col justify-between overflow-hidden bg-fs-navy p-12 text-white lg:col-span-5 lg:flex xl:col-span-6 xl:p-16">
         {/* Subtle Architectural Dot-Grid + Signature Cobalt Corner Wedge */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
           <div
@@ -235,8 +235,8 @@ export default function AuthPage() {
               backgroundSize: "26px 26px",
             }}
           />
-          <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-[#0047FF]/30 blur-[110px]" />
-          <div className="absolute -bottom-24 -right-24 h-56 w-56 rotate-45 bg-[#0047FF]" />
+          <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-fs-cobalt/30 blur-[110px]" />
+          <div className="absolute -bottom-24 -right-24 h-56 w-56 rotate-45 bg-fs-cobalt" />
         </div>
 
         <div className="relative z-10">
@@ -251,7 +251,7 @@ export default function AuthPage() {
 
         <div className="relative z-10 max-w-lg space-y-6">
           <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-4 py-1.5 text-xs font-extrabold uppercase tracking-wider text-blue-100">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#5C9BFF]" />
+            <ShieldCheck className="h-3.5 w-3.5 text-fs-highlight" />
             FDMS Certified Platform
           </div>
 
@@ -265,19 +265,19 @@ export default function AuthPage() {
 
           <ul className="space-y-3 pt-2 text-sm font-medium text-blue-50">
             <li className="flex items-center gap-3">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0047FF] text-white">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-fs-cobalt text-white">
                 <Check className="h-3.5 w-3.5" />
               </span>
               Real-time FDMS signing &amp; QR verification
             </li>
             <li className="flex items-center gap-3">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0047FF] text-white">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-fs-cobalt text-white">
                 <Check className="h-3.5 w-3.5" />
               </span>
               Offline-capable Smart POS &amp; multi-currency
             </li>
             <li className="flex items-center gap-3">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0047FF] text-white">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-fs-cobalt text-white">
                 <Check className="h-3.5 w-3.5" />
               </span>
               Automated double-entry General Ledger
@@ -305,7 +305,7 @@ export default function AuthPage() {
 
         <div className="mx-auto my-auto w-full max-w-[440px] py-10">
           {/* Tactile Segmented Mode Switcher */}
-          <div className="mb-8 inline-flex rounded-full bg-[#EEF4FF] p-1">
+          <div className="mb-8 inline-flex rounded-full bg-fs-tint p-1">
             {(
               [
                 ["login", t("Sign In")],
@@ -324,14 +324,14 @@ export default function AuthPage() {
                   "relative rounded-full px-5 py-2 text-xs font-extrabold transition-colors",
                   mode === key
                     ? "text-white"
-                    : "text-[#0B1340]/70 hover:text-[#0B1340]",
+                    : "text-fs-navy/70 hover:text-fs-navy",
                 )}
               >
                 {mode === key && (
                   <motion.span
                     layoutId="authModePill"
                     transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-full bg-[#0047FF] shadow-sm"
+                    className="absolute inset-0 rounded-full bg-fs-cobalt shadow-sm"
                   />
                 )}
                 <span className="relative z-10">{label}</span>
@@ -340,7 +340,7 @@ export default function AuthPage() {
           </div>
 
           <div className="mb-7">
-            <h1 className="font-display text-3xl font-extrabold tracking-tight text-[#0B1340]">
+            <h1 className="font-display text-3xl font-extrabold tracking-tight text-fs-navy">
               {mode === "login" ? t("Access your workspace") : t("Sign Up")}
             </h1>
             <p className="mt-2 text-sm text-slate-600">
@@ -362,7 +362,7 @@ export default function AuthPage() {
           )}
 
           {successMsg && (
-            <div className="mb-5 rounded-xl border border-[#DCE8FF] bg-[#F4F8FF] p-3.5 text-sm font-medium text-[#0047FF]">
+            <div className="mb-5 rounded-xl border border-fs-outline bg-fs-canvas p-3.5 text-sm font-medium text-fs-cobalt">
               {successMsg}
             </div>
           )}
@@ -387,7 +387,7 @@ export default function AuthPage() {
           {mode === "login" ? (
             <form onSubmit={handleLogin} className="space-y-5">
               <div className="space-y-2">
-                <Label htmlFor="email" className="text-xs font-bold uppercase tracking-wider text-[#0B1340]">
+                <Label htmlFor="email" className="text-xs font-bold uppercase tracking-wider text-fs-navy">
                   {t("Work Email")}
                 </Label>
                 <Input
@@ -400,18 +400,18 @@ export default function AuthPage() {
                     setLoginData({ ...loginData, email: e.target.value })
                   }
                   required
-                  className="h-12 rounded-xl border-[#D6E4FF] bg-[#F8FAFF] px-4 text-[#0B1340] focus-visible:border-[#0047FF] focus-visible:bg-white focus-visible:ring-[#0047FF]/20"
+                  className="h-12 rounded-xl border-fs-field-border bg-fs-field px-4 text-fs-navy focus-visible:border-fs-cobalt focus-visible:bg-white focus-visible:ring-fs-cobalt/20"
                 />
               </div>
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <Label htmlFor="password" className="text-xs font-bold uppercase tracking-wider text-[#0B1340]">
+                  <Label htmlFor="password" className="text-xs font-bold uppercase tracking-wider text-fs-navy">
                     {t("Password")}
                   </Label>
                   <Link href="/forgot-password">
                     <Button
                       variant="link"
-                      className="h-auto p-0 text-xs font-bold text-[#0047FF] hover:text-[#0039CC]"
+                      className="h-auto p-0 text-xs font-bold text-fs-cobalt hover:text-fs-hover"
                       type="button"
                     >
                       {t("Forgot password?")}
@@ -428,12 +428,12 @@ export default function AuthPage() {
                       setLoginData({ ...loginData, password: e.target.value })
                     }
                     required
-                    className="h-12 rounded-xl border-[#D6E4FF] bg-[#F8FAFF] pl-4 pr-11 text-[#0B1340] focus-visible:border-[#0047FF] focus-visible:bg-white focus-visible:ring-[#0047FF]/20"
+                    className="h-12 rounded-xl border-fs-field-border bg-fs-field pl-4 pr-11 text-fs-navy focus-visible:border-fs-cobalt focus-visible:bg-white focus-visible:ring-fs-cobalt/20"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 transition-colors hover:text-[#0047FF]"
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 transition-colors hover:text-fs-cobalt"
                     aria-label={showPassword ? "Hide password" : "Show password"}
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -442,7 +442,7 @@ export default function AuthPage() {
               </div>
               <Button
                 type="submit"
-                className="mt-2 h-12 w-full rounded-full bg-[#0047FF] text-[15px] font-bold text-white shadow-lg shadow-[#0047FF]/25 hover:bg-[#0039CC]"
+                className="mt-2 h-12 w-full rounded-full bg-fs-cobalt text-[15px] font-bold text-white shadow-lg shadow-fs-cobalt/25 hover:bg-fs-hover"
                 disabled={isLoggingIn}
               >
                 {isLoggingIn ? (
@@ -460,7 +460,7 @@ export default function AuthPage() {
                     setMode("signup");
                     setError(null);
                   }}
-                  className="font-bold text-[#0047FF] hover:underline"
+                  className="font-bold text-fs-cobalt hover:underline"
                 >
                   {t("Sign Up")}
                 </button>
@@ -469,7 +469,7 @@ export default function AuthPage() {
           ) : (
             <form onSubmit={handleSignup} className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="name" className="text-xs font-bold uppercase tracking-wider text-[#0B1340]">
+                <Label htmlFor="name" className="text-xs font-bold uppercase tracking-wider text-fs-navy">
                   {t("Full Name")}
                 </Label>
                 <Input
@@ -481,11 +481,11 @@ export default function AuthPage() {
                     setSignupData({ ...signupData, name: e.target.value })
                   }
                   required
-                  className="h-12 rounded-xl border-[#D6E4FF] bg-[#F8FAFF] px-4 text-[#0B1340] focus-visible:border-[#0047FF] focus-visible:bg-white focus-visible:ring-[#0047FF]/20"
+                  className="h-12 rounded-xl border-fs-field-border bg-fs-field px-4 text-fs-navy focus-visible:border-fs-cobalt focus-visible:bg-white focus-visible:ring-fs-cobalt/20"
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="signup-email" className="text-xs font-bold uppercase tracking-wider text-[#0B1340]">
+                <Label htmlFor="signup-email" className="text-xs font-bold uppercase tracking-wider text-fs-navy">
                   {t("Work Email")}
                 </Label>
                 <Input
@@ -498,11 +498,11 @@ export default function AuthPage() {
                     setSignupData({ ...signupData, email: e.target.value })
                   }
                   required
-                  className="h-12 rounded-xl border-[#D6E4FF] bg-[#F8FAFF] px-4 text-[#0B1340] focus-visible:border-[#0047FF] focus-visible:bg-white focus-visible:ring-[#0047FF]/20"
+                  className="h-12 rounded-xl border-fs-field-border bg-fs-field px-4 text-fs-navy focus-visible:border-fs-cobalt focus-visible:bg-white focus-visible:ring-fs-cobalt/20"
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="signup-password" className="text-xs font-bold uppercase tracking-wider text-[#0B1340]">
+                <Label htmlFor="signup-password" className="text-xs font-bold uppercase tracking-wider text-fs-navy">
                   {t("Password")}
                 </Label>
                 <div className="relative">
@@ -516,12 +516,12 @@ export default function AuthPage() {
                     }
                     required
                     minLength={6}
-                    className="h-12 rounded-xl border-[#D6E4FF] bg-[#F8FAFF] pl-4 pr-11 text-[#0B1340] focus-visible:border-[#0047FF] focus-visible:bg-white focus-visible:ring-[#0047FF]/20"
+                    className="h-12 rounded-xl border-fs-field-border bg-fs-field pl-4 pr-11 text-fs-navy focus-visible:border-fs-cobalt focus-visible:bg-white focus-visible:ring-fs-cobalt/20"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 transition-colors hover:text-[#0047FF]"
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 transition-colors hover:text-fs-cobalt"
                     aria-label={showPassword ? "Hide password" : "Show password"}
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -530,11 +530,11 @@ export default function AuthPage() {
               </div>
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <Label htmlFor="confirm-password" className="text-xs font-bold uppercase tracking-wider text-[#0B1340]">
+                  <Label htmlFor="confirm-password" className="text-xs font-bold uppercase tracking-wider text-fs-navy">
                     {t("Confirm Password")}
                   </Label>
                   {passwordsMatch && (
-                    <span className="text-[11px] font-bold text-[#0047FF]">
+                    <span className="text-[11px] font-bold text-fs-cobalt">
                       Matches ✓
                     </span>
                   )}
@@ -558,12 +558,12 @@ export default function AuthPage() {
                     }
                     required
                     minLength={6}
-                    className="h-12 rounded-xl border-[#D6E4FF] bg-[#F8FAFF] pl-4 pr-11 text-[#0B1340] focus-visible:border-[#0047FF] focus-visible:bg-white focus-visible:ring-[#0047FF]/20"
+                    className="h-12 rounded-xl border-fs-field-border bg-fs-field pl-4 pr-11 text-fs-navy focus-visible:border-fs-cobalt focus-visible:bg-white focus-visible:ring-fs-cobalt/20"
                   />
                   <button
                     type="button"
                     onClick={() => setShowConfirmPassword((v) => !v)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 transition-colors hover:text-[#0047FF]"
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 transition-colors hover:text-fs-cobalt"
                     aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
                   >
                     {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -572,7 +572,7 @@ export default function AuthPage() {
               </div>
               <Button
                 type="submit"
-                className="mt-2 h-12 w-full rounded-full bg-[#0047FF] text-[15px] font-bold text-white shadow-lg shadow-[#0047FF]/25 hover:bg-[#0039CC]"
+                className="mt-2 h-12 w-full rounded-full bg-fs-cobalt text-[15px] font-bold text-white shadow-lg shadow-fs-cobalt/25 hover:bg-fs-hover"
                 disabled={isLoggingIn}
               >
                 {isLoggingIn ? (
@@ -590,7 +590,7 @@ export default function AuthPage() {
                     setMode("login");
                     setError(null);
                   }}
-                  className="font-bold text-[#0047FF] hover:underline"
+                  className="font-bold text-fs-cobalt hover:underline"
                 >
                   Sign In
                 </button>
@@ -600,7 +600,7 @@ export default function AuthPage() {
         </div>
 
         <div className="text-center text-xs text-slate-400 lg:text-left">
-          <Link href="/" className="font-semibold text-[#0B1340]/70 hover:text-[#0047FF]">
+          <Link href="/" className="font-semibold text-fs-navy/70 hover:text-fs-cobalt">
             ← Back to {brand.name}
           </Link>
         </div>

@@ -906,16 +906,16 @@ export function CashCollectionReport({
   return (
     <div className="p-6 space-y-8 max-w-7xl mx-auto">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="rounded-[14px] border border-[#E5E7EB] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
+        <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
           <div className="flex items-start justify-between">
             <p className=" font-semibold text-[#64748B]">
               Total Collected (Drops)
             </p>
-            <div className="h-9 w-9 rounded-[10px] bg-[#EFF6FF] border border-[#DBEAFE] flex items-center justify-center text-[#1D4ED8]  font-extrabold">
+            <div className="h-9 w-9 rounded-[10px] bg-[var(--platform-tint,#EFF6FF)] border border-[var(--platform-outline,#DBEAFE)] flex items-center justify-center text-[var(--platform-hover,#1D4ED8)]  font-extrabold">
               <Banknote className="w-5 h-5" />
             </div>
           </div>
-          <p className="mt-3 text-[26px] leading-none font-bold tracking-[-0.015em] text-[#0F172A]">
+          <p className="mt-3 text-[26px] leading-none font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
             $
             {stats.total.toLocaleString(undefined, {
               minimumFractionDigits: 2,
@@ -935,7 +935,7 @@ export function CashCollectionReport({
               <TriangleAlert className="w-5 h-5" />
             </div>
           </div>
-          <p className="mt-3 text-[26px] leading-none font-bold tracking-[-0.015em] text-[#0F172A]">
+          <p className="mt-3 text-[26px] leading-none font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
             $
             {stats.expected.toLocaleString(undefined, {
               minimumFractionDigits: 2,

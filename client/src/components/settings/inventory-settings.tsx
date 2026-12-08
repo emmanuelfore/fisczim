@@ -62,11 +62,11 @@ export function InventorySettings({ formData, setFormData }: Props) {
 
   return (
     <div className="max-w-5xl space-y-4">
-      <Card className="overflow-hidden rounded-[14px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-        <CardHeader className="border-b border-[#E5E7EB] bg-[#F8FAFC] p-5">
-          <CardTitle className="flex items-center text-base font-semibold tracking-tight text-[#0F172A]">
-            <div className="mr-3 flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#EFF6FF]">
-              <Boxes className="h-4 w-4 text-[#2563EB]" />
+      <Card className="overflow-hidden rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <CardHeader className="border-b border-[var(--platform-outline,#E5E7EB)] bg-[var(--platform-canvas,#F8FAFC)] p-5">
+          <CardTitle className="flex items-center text-base font-semibold tracking-tight text-[var(--platform-navy,#0F172A)]">
+            <div className="mr-3 flex h-8 w-8 items-center justify-center rounded-[10px] bg-[var(--platform-tint,#EFF6FF)]">
+              <Boxes className="h-4 w-4 text-[var(--platform-cobalt,#2563EB)]" />
             </div>
             Stock Valuation
           </CardTitle>
@@ -90,7 +90,7 @@ export function InventorySettings({ formData, setFormData }: Props) {
                   }));
                 }}
               >
-                <SelectTrigger className="h-10 rounded-[10px] border-[#E5E7EB] bg-white font-medium">
+                <SelectTrigger className="h-10 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white font-medium">
                   <SelectValue placeholder="Select valuation method" />
                 </SelectTrigger>
                 <SelectContent>
@@ -108,11 +108,11 @@ export function InventorySettings({ formData, setFormData }: Props) {
               </p>
             </div>
 
-            <div className="rounded-[12px] border border-[#E5E7EB] bg-[#F8FAFC] p-4">
+            <div className="rounded-[12px] border border-[var(--platform-outline,#E5E7EB)] bg-[var(--platform-canvas,#F8FAFC)] p-4">
               <div className="mb-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <Layers3 className="h-4 w-4 text-[#2563EB]" />
-                  <span className=" font-semibold text-[#0F172A]">
+                  <Layers3 className="h-4 w-4 text-[var(--platform-cobalt,#2563EB)]" />
+                  <span className=" font-semibold text-[var(--platform-navy,#0F172A)]">
                     Current Method
                   </span>
                 </div>
@@ -123,7 +123,7 @@ export function InventorySettings({ formData, setFormData }: Props) {
                   {selected.value}
                 </Badge>
               </div>
-              <p className=" font-semibold text-[#0F172A]">{selected.name}</p>
+              <p className=" font-semibold text-[var(--platform-navy,#0F172A)]">{selected.name}</p>
               <p className="mt-1 text-xs leading-5 text-[#64748B]">
                 {selected.description}
               </p>

@@ -322,7 +322,7 @@ export default function CustomersPage() {
           <div className="hidden md:block overflow-x-auto min-w-0">
             <table className="w-full text-left border-collapse min-w-[600px] md:min-w-full">
             <thead>
-              <tr className="bg-[#F8FAFC] border-b border-[#E5E7EB] text-[12px] uppercase tracking-wide font-semibold text-[#64748B]">
+              <tr className="bg-[var(--platform-canvas,#F8FAFC)] border-b border-[var(--platform-outline,#E5E7EB)] text-[12px] uppercase tracking-wide font-semibold text-[#64748B]">
                 <th className="px-5 py-3 font-semibold">Name</th>
                 <th className="hidden md:table-cell px-5 py-3 font-semibold">
                   Contact
@@ -368,18 +368,18 @@ export default function CustomersPage() {
                 paginatedCustomers?.map((c) => (
                   <tr
                     key={c.id}
-                    className={`group hover:bg-[#F8FAFC] transition-colors duration-150 ${!c.isActive ? "opacity-60 bg-slate-50/30" : ""}`}
+                    className={`group hover:bg-[var(--platform-tint,#F8FAFC)] transition-colors duration-150 ${!c.isActive ? "opacity-60 bg-slate-50/30" : ""}`}
                   >
                     <td className="px-5 py-4 align-middle">
                       <div className="flex items-center gap-3">
                         <div
-                          className={`w-9 h-9 rounded-[10px] flex items-center justify-center text-xs font-bold ${c.isActive ? "bg-[#EFF6FF] text-[#2563EB]" : "bg-slate-100 text-slate-500"}`}
+                          className={`w-9 h-9 rounded-[10px] flex items-center justify-center text-xs font-bold ${c.isActive ? "bg-[var(--platform-tint,#EFF6FF)] text-[var(--platform-cobalt,#2563EB)]" : "bg-slate-100 text-slate-500"}`}
                         >
                           {c.name.substring(0, 2).toUpperCase()}
                         </div>
                         <div>
                           <Link href={`/customers/${c.id}`}>
-                            <span className="font-semibold text-[#0F172A] group-hover:text-[#2563EB] transition-colors cursor-pointer ">
+                            <span className="font-semibold text-[var(--platform-navy,#0F172A)] group-hover:text-[var(--platform-cobalt,#2563EB)] transition-colors cursor-pointer ">
                               {c.name}
                             </span>
                           </Link>
@@ -471,7 +471,7 @@ export default function CustomersPage() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7 rounded-[9px] text-slate-500 hover:text-[#2563EB] hover:bg-blue-50 transition-all"
+                            className="h-7 w-7 rounded-[9px] text-slate-500 hover:text-[var(--platform-cobalt,#2563EB)] hover:bg-blue-50 transition-all"
                             title="View Statement"
                           >
                             <FileText className="h-3.5 w-3.5" />
@@ -483,7 +483,7 @@ export default function CustomersPage() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7 rounded-[9px] text-slate-500 hover:bg-blue-50 hover:text-[#2563EB]"
+                              className="h-7 w-7 rounded-[9px] text-slate-500 hover:bg-blue-50 hover:text-[var(--platform-cobalt,#2563EB)]"
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
@@ -526,7 +526,7 @@ export default function CustomersPage() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-7 w-7 rounded-[9px] text-slate-500 hover:text-[#2563EB] hover:bg-blue-50 transition-all"
+                            className="h-7 w-7 rounded-[9px] text-slate-500 hover:text-[var(--platform-cobalt,#2563EB)] hover:bg-blue-50 transition-all"
                           >
                             <Eye className="h-3.5 w-3.5" />
                           </Button>
@@ -541,7 +541,7 @@ export default function CustomersPage() {
           </div>
 
           {/* Pagination Controls */}
-          <div className="flex flex-col sm:flex-row items-center justify-between px-5 py-4 border-t border-[#E5E7EB] bg-white gap-4">
+          <div className="flex flex-col sm:flex-row items-center justify-between px-5 py-4 border-t border-[var(--platform-outline,#E5E7EB)] bg-white gap-4">
             <div className="flex items-center gap-2">
               <span className="text-xs font-medium text-slate-400">
                 Items per page

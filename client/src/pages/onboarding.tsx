@@ -276,7 +276,7 @@ export default function OnboardingPage() {
   const isVatRegistered = companyForm.watch("vatRegistered");
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 sm:p-12 lg:p-20 font-jakarta">
+    <div className="min-h-screen bg-[var(--platform-page,#f8fafc)] flex items-center justify-center p-4 sm:p-12 lg:p-20 font-jakarta">
       {/* Simple, Centered Container */}
       <div className="max-w-2xl w-full bg-white rounded-[2.5rem] shadow-2xl shadow-slate-200/50 p-8 sm:p-12 space-y-10 animate-in fade-in zoom-in-95 duration-700">
         {/* Header */}

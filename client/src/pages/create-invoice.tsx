@@ -1116,7 +1116,7 @@ export default function CreateInvoicePage() {
           </div>
         )}
 
-        <div className="no-print flex flex-col gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] md:flex-row md:items-center md:justify-between">
+        <div className="no-print flex flex-col gap-3 rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] md:flex-row md:items-center md:justify-between">
           <div className="flex items-center">
             <Button
               variant="ghost"
@@ -1164,7 +1164,7 @@ export default function CreateInvoicePage() {
             <Button
               onClick={() => handleActionClick("issue")}
               disabled={loadingAction !== null || isLockedByOther}
-              className="h-9 gap-2 bg-[#2563EB] text-white shadow-sm hover:bg-[#1D4ED8]"
+              className="h-9 gap-2 bg-[var(--platform-cobalt,#2563EB)] text-white shadow-sm hover:bg-[var(--platform-hover,#1D4ED8)]"
             >
               {loadingAction === "issue" ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -1205,10 +1205,10 @@ export default function CreateInvoicePage() {
             <div className="grid gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(320px,3fr)]">
               <div className="space-y-4">
                 {/* Invoice Details Header */}
-                <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                <div className="rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                   <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                     <div>
-                      <h3 className="text-base font-semibold text-[#0F172A]">
+                      <h3 className="text-base font-semibold text-[var(--platform-navy,#0F172A)]">
                         Invoice Setup
                       </h3>
                       <p className=" text-muted-foreground">
@@ -1465,9 +1465,9 @@ export default function CreateInvoicePage() {
                 </div>
 
                 {/* Seller & Buyer Section */}
-                <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                <div className="rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                   <div className="mb-4">
-                    <h3 className="text-base font-semibold text-[#0F172A]">
+                    <h3 className="text-base font-semibold text-[var(--platform-navy,#0F172A)]">
                       Seller & Buyer
                     </h3>
                     <p className=" text-muted-foreground">
@@ -1477,7 +1477,7 @@ export default function CreateInvoicePage() {
                   </div>
                   <div className="grid grid-cols-1 gap-4 lg:grid-cols-[0.9fr_1.1fr]">
                     {/* Seller Details */}
-                    <div className="rounded-2xl border border-[#E5E7EB] bg-slate-50/70 p-4">
+                    <div className="rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-slate-50/70 p-4">
                       <div className="mb-3 flex items-center gap-2">
                         <div className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-blue-50">
                           <svg
@@ -1494,7 +1494,7 @@ export default function CreateInvoicePage() {
                             />
                           </svg>
                         </div>
-                        <h4 className=" font-semibold text-[#0F172A]">
+                        <h4 className=" font-semibold text-[var(--platform-navy,#0F172A)]">
                           Seller
                         </h4>
                       </div>
@@ -1513,7 +1513,7 @@ export default function CreateInvoicePage() {
                           </div>
                         )}
                         <div className="flex-1 space-y-2">
-                          <h4 className="text-base font-semibold text-[#0F172A]">
+                          <h4 className="text-base font-semibold text-[var(--platform-navy,#0F172A)]">
                             {company?.tradingName ||
                               company?.name ||
                               "Company Name"}
@@ -1574,7 +1574,7 @@ export default function CreateInvoicePage() {
                             />
                           </svg>
                         </div>
-                        <h4 className=" font-semibold text-[#0F172A]">Buyer</h4>
+                        <h4 className=" font-semibold text-[var(--platform-navy,#0F172A)]">Buyer</h4>
                       </div>
                       <div className="space-y-3">
                         <div className="space-y-2">
@@ -1717,7 +1717,7 @@ export default function CreateInvoicePage() {
                             if (!c) return null;
                             return (
                               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                                <h4 className="mb-2 text-base font-semibold text-[#0F172A]">
+                                <h4 className="mb-2 text-base font-semibold text-[var(--platform-navy,#0F172A)]">
                                   {c.name}
                                 </h4>
                                 <div className="space-y-1.5 text-xs text-[#64748B]">
@@ -1761,7 +1761,7 @@ export default function CreateInvoicePage() {
                 </div>
 
                 {/* Invoice Items Section */}
-                <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                <div className="rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                   <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                     <div className="flex items-center gap-2">
                       <div className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-blue-50">
@@ -1780,7 +1780,7 @@ export default function CreateInvoicePage() {
                         </svg>
                       </div>
                       <div>
-                        <h3 className="text-base font-semibold text-[#0F172A]">
+                        <h3 className="text-base font-semibold text-[var(--platform-navy,#0F172A)]">
                           Items
                         </h3>
                         <p className=" text-muted-foreground">
@@ -1896,7 +1896,7 @@ export default function CreateInvoicePage() {
                                 animate={{ opacity: 1, y: 0 }}
                                 exit={{ opacity: 0, x: -20 }}
                                 transition={{ duration: 0.2 }}
-                                className="group grid grid-cols-2 md:table-row p-4 md:p-0 mb-4 md:mb-0 rounded-2xl md:rounded-none border border-slate-200 md:border-0 md:border-b md:border-slate-100 bg-white md:bg-transparent shadow-sm md:shadow-none transition-colors hover:bg-[#F8FAFC]"
+                                className="group grid grid-cols-2 md:table-row p-4 md:p-0 mb-4 md:mb-0 rounded-2xl md:rounded-none border border-slate-200 md:border-0 md:border-b md:border-slate-100 bg-white md:bg-transparent shadow-sm md:shadow-none transition-colors hover:bg-[var(--platform-tint,#F8FAFC)]"
                               >
                                 {/* Mobile Header for the Card */}
                                 <td className="col-span-2 flex md:hidden justify-between items-center mb-3 pb-3 border-b border-slate-100">
@@ -2273,7 +2273,7 @@ export default function CreateInvoicePage() {
                 {/* Additional Notes Section */}
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   {/* Notes Section */}
-                  <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                  <div className="rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                     <div className="mb-3 flex items-center gap-2">
                       <div className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-amber-50">
                         <svg
@@ -2291,7 +2291,7 @@ export default function CreateInvoicePage() {
                         </svg>
                       </div>
                       <div className="flex-1">
-                        <h3 className="text-base font-semibold text-[#0F172A]">
+                        <h3 className="text-base font-semibold text-[var(--platform-navy,#0F172A)]">
                           {existingInvoice?.transactionType === "CreditNote" ||
                           existingInvoice?.transactionType === "DebitNote"
                             ? "REASON"
@@ -2333,7 +2333,7 @@ export default function CreateInvoicePage() {
                   </div>
 
                   {/* Banking Details Section */}
-                  <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                  <div className="rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                     <div className="mb-3 flex items-center gap-2">
                       <div className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-emerald-50">
                         <svg
@@ -2350,7 +2350,7 @@ export default function CreateInvoicePage() {
                           />
                         </svg>
                       </div>
-                      <h3 className="text-base font-semibold text-[#0F172A]">
+                      <h3 className="text-base font-semibold text-[var(--platform-navy,#0F172A)]">
                         Banking Details
                       </h3>
                     </div>
@@ -2410,7 +2410,7 @@ export default function CreateInvoicePage() {
 
               {/* Sticky Summary */}
               <aside className="xl:sticky xl:top-[96px] xl:self-start">
-                <div className="rounded-2xl border border-[#E5E7EB] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                <div className="rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                   <div className="mb-3 flex items-center gap-2">
                     <div className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-indigo-50">
                       <svg
@@ -2428,7 +2428,7 @@ export default function CreateInvoicePage() {
                       </svg>
                     </div>
                     <div>
-                      <h3 className="text-base font-semibold text-[#0F172A]">
+                      <h3 className="text-base font-semibold text-[var(--platform-navy,#0F172A)]">
                         Invoice Summary
                       </h3>
                       <p className=" text-muted-foreground">
@@ -2526,10 +2526,10 @@ export default function CreateInvoicePage() {
                     </div>
 
                     <div className="flex items-center justify-between rounded-xl bg-blue-50 px-4 py-3">
-                      <span className="text-base font-bold text-[#0F172A]">
+                      <span className="text-base font-bold text-[var(--platform-navy,#0F172A)]">
                         Total Amount
                       </span>
-                      <span className="font-mono text-2xl font-bold text-[#0F172A]">
+                      <span className="font-mono text-2xl font-bold text-[var(--platform-navy,#0F172A)]">
                         {currentSymbol}
                         {total.toFixed(2)}
                       </span>

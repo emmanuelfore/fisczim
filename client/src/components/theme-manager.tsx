@@ -1,14 +1,17 @@
 import { useEffect } from "react";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { applyTheme } from "@/lib/utils";
-import { brand } from "@/lib/branding";
+import { brand, currentBrand } from "@/lib/branding";
 
 export function ThemeManager() {
   const { activeCompany } = useActiveCompany();
 
   useEffect(() => {
-    // Fall back to the brand blue so a tenant without an explicit colour still
-    // gets the branch's own shade (Lesotho matches the main FiscalStack blue).
+    const root = document.documentElement;
+    if (currentBrand !== "fiscalzone") {
+      root.classList.add("fiscalstack-theme");
+      return () => root.classList.remove("fiscalstack-theme");
+    }
     applyTheme(activeCompany?.primaryColor || brand.primaryColorHex);
   }, [activeCompany?.primaryColor]);
 

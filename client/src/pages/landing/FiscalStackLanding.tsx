@@ -161,7 +161,7 @@ function MiniQrGraphic() {
   return (
     <svg
       viewBox="0 0 29 29"
-      className="h-9 w-9 text-[#0B1340]"
+      className="h-9 w-9 text-fs-navy"
       fill="currentColor"
       aria-hidden="true"
     >
@@ -179,7 +179,7 @@ function MiniQrGraphic() {
       <rect x="16" y="7" width="3" height="2" />
       <rect x="1" y="10" width="2" height="4" />
       <rect x="5" y="10" width="3" height="2" />
-      <rect x="10" y="10" width="4" height="4" className="text-[#0047FF]" />
+      <rect x="10" y="10" width="4" height="4" className="text-fs-cobalt" />
       <rect x="16" y="11" width="2" height="4" />
       <rect x="20" y="10" width="3" height="2" />
       <rect x="25" y="10" width="3" height="3" />
@@ -315,18 +315,18 @@ export default function LandingPage() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen overflow-x-clip bg-white text-[#0B1340] antialiased selection:bg-[#0047FF] selection:text-white">
+      <div className="min-h-screen overflow-x-clip bg-white text-fs-navy antialiased selection:bg-fs-cobalt selection:text-white">
         {/* ── Top Navigation (State-Aware Sticky Header + CSS Scroll Progress) ── */}
         <header className="landing-sticky-header">
           <a
             href="#main-content"
-            className="visually-hidden fixed left-4 top-3 z-[60] rounded-full bg-[#0047FF] px-4 py-2 text-sm font-bold text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B1340]"
+            className="visually-hidden fixed left-4 top-3 z-[60] rounded-full bg-fs-cobalt px-4 py-2 text-sm font-bold text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-navy"
           >
             Skip to main content
           </a>
           <div className="landing-sticky-surface bg-white/95 backdrop-blur-md">
             <div className="mx-auto flex h-16 w-full max-w-[1600px] items-center justify-between px-5 sm:px-8 lg:px-14 xl:px-20">
-              <a href="#" className="group flex items-center gap-2.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#0047FF]">
+              <a href="#" className="group flex items-center gap-2.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-fs-cobalt">
                 <img
                   src={lightSurfaceLogo}
                   alt={brand.name}
@@ -346,7 +346,7 @@ export default function LandingPage() {
                   <a
                     key={label}
                     href={href}
-                    className="rounded-full px-4 py-2 text-sm font-semibold text-[#0B1340]/75 transition-colors hover:bg-[#EEF4FF] hover:text-[#0047FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0047FF]"
+                    className="rounded-full px-4 py-2 text-sm font-semibold text-fs-navy/75 transition-colors hover:bg-fs-tint hover:text-fs-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt"
                   >
                     {label}
                   </a>
@@ -357,14 +357,14 @@ export default function LandingPage() {
                 <button
                   type="button"
                   onClick={() => setLocation("/auth")}
-                  className="rounded-full px-4 py-2 text-sm font-bold text-[#0B1340] transition-colors hover:bg-[#EEF4FF] hover:text-[#0047FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0047FF]"
+                  className="rounded-full px-4 py-2 text-sm font-bold text-fs-navy transition-colors hover:bg-fs-tint hover:text-fs-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt"
                 >
                   Sign In
                 </button>
                 <button
                   type="button"
                   onClick={() => setLocation("/auth?mode=signup")}
-                  className="group inline-flex items-center gap-1.5 rounded-full bg-[#0047FF] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-[#0047FF]/25 transition-all hover:bg-[#0039CC] hover:shadow-lg hover:shadow-[#0047FF]/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0047FF]"
+                  className="group inline-flex items-center gap-1.5 rounded-full bg-fs-cobalt px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-fs-cobalt/25 transition-all hover:bg-fs-hover hover:shadow-lg hover:shadow-fs-cobalt/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt"
                 >
                   Get Started
                   <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
@@ -374,7 +374,7 @@ export default function LandingPage() {
               <button
                 type="button"
                 onClick={() => setMenuOpen((o) => !o)}
-                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg p-2 text-[#0B1340] hover:bg-[#EEF4FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0047FF] md:hidden"
+                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg p-2 text-fs-navy hover:bg-fs-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt md:hidden"
                 aria-label={menuOpen ? "Close menu" : "Open menu"}
                 aria-expanded={menuOpen}
                 aria-controls="mobile-nav"
@@ -386,7 +386,7 @@ export default function LandingPage() {
             {/* Hairline Cobalt Reading Progress Bar (CSS Scroll-Driven Animation + Fallback) */}
             <div
               ref={progressBarRef}
-              className="landing-scroll-progress h-[2px] w-full bg-[#0047FF]"
+              className="landing-scroll-progress h-[2px] w-full bg-fs-cobalt"
               aria-hidden="true"
             />
 
@@ -411,7 +411,7 @@ export default function LandingPage() {
                         key={label}
                         href={href}
                         onClick={() => setMenuOpen(false)}
-                        className="rounded-xl px-3 py-2 text-sm font-semibold text-[#0B1340] hover:bg-[#EEF4FF] hover:text-[#0047FF]"
+                        className="rounded-xl px-3 py-2 text-sm font-semibold text-fs-navy hover:bg-fs-tint hover:text-fs-cobalt"
                       >
                         {label}
                       </a>
@@ -423,7 +423,7 @@ export default function LandingPage() {
                           setMenuOpen(false);
                           setLocation("/auth");
                         }}
-                        className="flex-1 rounded-full border-2 border-[#0B1340] py-2.5 text-sm font-bold text-[#0B1340]"
+                        className="flex-1 rounded-full border-2 border-fs-navy py-2.5 text-sm font-bold text-fs-navy"
                       >
                         Sign In
                       </button>
@@ -433,7 +433,7 @@ export default function LandingPage() {
                           setMenuOpen(false);
                           setLocation("/auth?mode=signup");
                         }}
-                        className="flex-1 rounded-full bg-[#0047FF] py-2.5 text-sm font-bold text-white"
+                        className="flex-1 rounded-full bg-fs-cobalt py-2.5 text-sm font-bold text-white"
                       >
                         Get Started
                       </button>
@@ -460,7 +460,7 @@ export default function LandingPage() {
                 }}
               />
               <div className="absolute -right-24 -top-24 h-[520px] w-[520px] rounded-full bg-[#EBF2FF] blur-[100px]" />
-              <div className="absolute -bottom-20 -right-20 hidden h-44 w-44 rotate-45 bg-[#0047FF] lg:block" />
+              <div className="absolute -bottom-20 -right-20 hidden h-44 w-44 rotate-45 bg-fs-cobalt lg:block" />
             </div>
 
             <div className="relative mx-auto grid w-full max-w-[1600px] items-center gap-12 px-5 py-16 sm:px-8 lg:grid-cols-12 lg:gap-16 lg:px-14 lg:py-24 xl:px-20">
@@ -470,22 +470,22 @@ export default function LandingPage() {
                 transition={{ duration: 0.45 }}
                 className="lg:col-span-6"
               >
-                <div className="mb-6 inline-flex items-center gap-2 rounded-full border-2 border-[#0B1340] bg-white px-4 py-1 text-xs font-extrabold uppercase tracking-wider text-[#0B1340]">
+                <div className="mb-6 inline-flex items-center gap-2 rounded-full border-2 border-fs-navy bg-white px-4 py-1 text-xs font-extrabold uppercase tracking-wider text-fs-navy">
                   <span className="relative flex h-2 w-2" aria-hidden="true">
-                    <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-[#0047FF] opacity-75" />
-                    <span className="relative inline-flex h-2 w-2 rounded-full bg-[#0047FF]" />
+                    <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-fs-cobalt opacity-75" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-fs-cobalt" />
                   </span>
                   {GATEWAY ? `${AUTH_NAME} / ${GATEWAY} Certified` : `${AUTH_NAME} FDMS Certified`} · {COUNTRY}
                 </div>
 
-                <h1 className="text-balance text-4xl font-extrabold tracking-tight text-[#0B1340] sm:text-5xl xl:text-[3.5rem] xl:leading-[1.1]">
+                <h1 className="text-balance text-4xl font-extrabold tracking-tight text-fs-navy sm:text-5xl xl:text-[3.5rem] xl:leading-[1.1]">
                   Fiscal invoicing, POS, and accounting{" "}
                   <span className="relative mt-1 inline-block">
-                    <span className="relative z-10 inline-block rounded-2xl bg-[#0047FF] px-3.5 py-1 text-white shadow-lg shadow-[#0047FF]/20">
+                    <span className="relative z-10 inline-block rounded-2xl bg-fs-cobalt px-3.5 py-1 text-white shadow-lg shadow-fs-cobalt/20">
                       built for {COUNTRY}.
                     </span>
                     <svg
-                      className="mt-1 h-2 w-full text-[#0047FF]"
+                      className="mt-1 h-2 w-full text-fs-cobalt"
                       viewBox="0 0 260 10"
                       fill="none"
                       preserveAspectRatio="none"
@@ -509,7 +509,7 @@ export default function LandingPage() {
               <button
                 type="button"
                 onClick={() => setLocation("/auth?mode=signup")}
-                className="group inline-flex items-center gap-2 rounded-full bg-[#0047FF] px-7 py-3.5 text-sm font-bold text-white shadow-lg shadow-[#0047FF]/25 transition-all hover:bg-[#0039CC] hover:shadow-xl hover:shadow-[#0047FF]/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0047FF] focus-visible:ring-offset-2"
+                className="group inline-flex items-center gap-2 rounded-full bg-fs-cobalt px-7 py-3.5 text-sm font-bold text-white shadow-lg shadow-fs-cobalt/25 transition-all hover:bg-fs-hover hover:shadow-xl hover:shadow-fs-cobalt/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fs-cobalt focus-visible:ring-offset-2"
               >
                 Start Free in Test Mode
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
@@ -517,21 +517,21 @@ export default function LandingPage() {
               <button
                 type="button"
                 onClick={() => setLocation("/auth")}
-                className="inline-flex items-center gap-2 rounded-full border-2 border-[#0B1340]/15 bg-white px-6 py-3.5 text-sm font-bold text-[#0B1340] transition-colors hover:border-[#0047FF] hover:text-[#0047FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0047FF]"
+                className="inline-flex items-center gap-2 rounded-full border-2 border-fs-navy/15 bg-white px-6 py-3.5 text-sm font-bold text-fs-navy transition-colors hover:border-fs-cobalt hover:text-fs-cobalt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fs-cobalt"
               >
                 Sign In to Workspace
               </button>
             </div>
 
-            <div className="mt-9 flex flex-wrap items-center gap-x-7 gap-y-2.5 text-xs font-semibold text-[#0B1340]/80">
+            <div className="mt-9 flex flex-wrap items-center gap-x-7 gap-y-2.5 text-xs font-semibold text-fs-navy/80">
               <span className="inline-flex items-center gap-2">
-                <Check className="h-4 w-4 text-[#0047FF]" /> Real-time FDMS signing
+                <Check className="h-4 w-4 text-fs-cobalt" /> Real-time FDMS signing
               </span>
               <span className="inline-flex items-center gap-2">
-                <Check className="h-4 w-4 text-[#0047FF]" /> {CURRENCY} &amp; USD multi-currency
+                <Check className="h-4 w-4 text-fs-cobalt" /> {CURRENCY} &amp; USD multi-currency
               </span>
               <span className="inline-flex items-center gap-2">
-                <Check className="h-4 w-4 text-[#0047FF]" /> No credit card for Test Mode
+                <Check className="h-4 w-4 text-fs-cobalt" /> No credit card for Test Mode
               </span>
             </div>
           </motion.div>
@@ -543,13 +543,13 @@ export default function LandingPage() {
             transition={{ duration: 0.5, delay: 0.08 }}
             className="lg:col-span-6"
           >
-            <div className="overflow-hidden rounded-2xl bg-white shadow-2xl shadow-[#0B1340]/12 ring-1 ring-[#DCE8FF]">
+            <div className="overflow-hidden rounded-2xl bg-white shadow-2xl shadow-fs-navy/12 ring-1 ring-fs-outline">
               {/* Deep Navy Header Bar + Pill Tabs */}
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0B1340] px-5 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-fs-navy px-5 py-3.5">
                 <div className="flex items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-full bg-white/25" />
                   <span className="h-2.5 w-2.5 rounded-full bg-white/25" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#0047FF]" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-fs-cobalt" />
                   <span className="ml-2 hidden font-mono text-[11px] font-medium text-blue-200/70 sm:inline">
                     fdms-live.fiscalstack
                   </span>
@@ -585,7 +585,7 @@ export default function LandingPage() {
                           <motion.span
                             layoutId="heroPreviewTab"
                             transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                            className="absolute inset-0 rounded-full bg-[#0047FF]"
+                            className="absolute inset-0 rounded-full bg-fs-cobalt"
                             aria-hidden="true"
                           />
                         )}
@@ -606,22 +606,22 @@ export default function LandingPage() {
                   aria-labelledby={`${idPrefix}-tab-invoice`}
                   tabIndex={previewTab === "invoice" ? 0 : undefined}
                   {...({ hidden: previewTab === "invoice" ? undefined : "until-found" } as Record<string, unknown>)}
-                  className="focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0047FF]"
+                  className="focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fs-cobalt"
                 >
                   <div className="space-y-5 p-6">
                     <div className="flex items-start justify-between">
                       <div>
-                        <p className="font-mono text-xs font-bold text-[#0047FF]">
+                        <p className="font-mono text-xs font-bold text-fs-cobalt">
                           INV-2026-01482
                         </p>
-                        <h2 className="text-lg font-extrabold text-[#0B1340]">
+                        <h2 className="text-lg font-extrabold text-fs-navy">
                           Savanna Logistics (Pvt) Ltd
                         </h2>
                         <p className="text-xs text-slate-500">
                           Issued 06 Dec 2026 · 14:22
                         </p>
                       </div>
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F0FE] px-3 py-1 text-xs font-bold text-[#0047FF]">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8F0FE] px-3 py-1 text-xs font-bold text-fs-cobalt">
                         <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
                         Fiscalised
                       </span>
@@ -629,41 +629,41 @@ export default function LandingPage() {
 
                     <div className="divide-y divide-[#EBF2FF] border-y border-[#E4ECFF] text-xs">
                       <div className="flex justify-between py-3">
-                        <span className="font-medium text-[#0B1340]">
+                        <span className="font-medium text-fs-navy">
                           Commercial Freight Service × 2
                         </span>
-                        <span className="font-mono font-bold tabular-nums text-[#0B1340]">
+                        <span className="font-mono font-bold tabular-nums text-fs-navy">
                           $1,200.00
                         </span>
                       </div>
                       <div className="flex justify-between py-3">
-                        <span className="font-medium text-[#0B1340]">
+                        <span className="font-medium text-fs-navy">
                           Handling &amp; Clearing Fee
                         </span>
-                        <span className="font-mono font-bold tabular-nums text-[#0B1340]">
+                        <span className="font-mono font-bold tabular-nums text-fs-navy">
                           $180.00
                         </span>
                       </div>
                       <div className="flex justify-between py-3 text-slate-500">
                         <span>VAT (15%)</span>
-                        <span className="font-mono font-semibold tabular-nums text-[#0B1340]">$207.00</span>
+                        <span className="font-mono font-semibold tabular-nums text-fs-navy">$207.00</span>
                       </div>
-                      <div className="flex justify-between py-3.5 text-sm font-extrabold text-[#0B1340]">
+                      <div className="flex justify-between py-3.5 text-sm font-extrabold text-fs-navy">
                         <span>Total</span>
-                        <span className="font-mono tabular-nums text-[#0047FF]">$1,587.00 USD</span>
+                        <span className="font-mono tabular-nums text-fs-cobalt">$1,587.00 USD</span>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between rounded-xl bg-[#F4F8FF] px-4 py-3">
+                    <div className="flex items-center justify-between rounded-xl bg-fs-canvas px-4 py-3">
                       <div className="space-y-0.5">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#0047FF]">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-fs-cobalt">
                           {AUTH_NAME} Verification Code
                         </p>
-                        <p className="font-mono text-xs font-bold text-[#0B1340]">
+                        <p className="font-mono text-xs font-bold text-fs-navy">
                           FDMS-8941-2026-993A
                         </p>
                       </div>
-                      <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-white p-1.5 shadow-sm ring-1 ring-[#DCE8FF]">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-white p-1.5 shadow-sm ring-1 ring-fs-outline">
                         <MiniQrGraphic />
                       </div>
                     </div>
@@ -678,19 +678,19 @@ export default function LandingPage() {
                   aria-labelledby={`${idPrefix}-tab-pos`}
                   tabIndex={previewTab === "pos" ? 0 : undefined}
                   {...({ hidden: previewTab === "pos" ? undefined : "until-found" } as Record<string, unknown>)}
-                  className="focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0047FF]"
+                  className="focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fs-cobalt"
                 >
                   <div className="space-y-5 p-6">
                     <div className="flex items-center justify-between">
                       <div>
-                        <p className="font-mono text-xs font-bold text-[#0047FF]">
+                        <p className="font-mono text-xs font-bold text-fs-cobalt">
                           TILL #02 · MAIN BRANCH
                         </p>
-                        <h2 className="text-lg font-extrabold text-[#0B1340]">
+                        <h2 className="text-lg font-extrabold text-fs-navy">
                           Offline-Resilient Fiscal Queue
                         </h2>
                       </div>
-                      <span className="rounded-full bg-[#E8F0FE] px-3 py-1 text-xs font-bold text-[#0047FF]">
+                      <span className="rounded-full bg-[#E8F0FE] px-3 py-1 text-xs font-bold text-fs-cobalt">
                         Auto-Sync Ready
                       </span>
                     </div>
@@ -706,21 +706,21 @@ export default function LandingPage() {
                           className="flex items-center justify-between py-3.5 text-xs"
                         >
                           <div>
-                            <p className="font-mono font-bold text-[#0B1340]">{row.no}</p>
+                            <p className="font-mono font-bold text-fs-navy">{row.no}</p>
                             <p className="tabular-nums text-slate-500">{row.amt}</p>
                           </div>
                           <span
                             className={cn(
                               "inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-bold",
                               row.ok
-                                ? "bg-[#E8F0FE] text-[#0047FF]"
-                                : "bg-[#0B1340] text-white",
+                                ? "bg-[#E8F0FE] text-fs-cobalt"
+                                : "bg-fs-navy text-white",
                             )}
                           >
                             <span
                               className={cn(
                                 "h-1.5 w-1.5 rounded-full",
-                                row.ok ? "bg-[#0047FF]" : "motion-safe:animate-pulse bg-white",
+                                row.ok ? "bg-fs-cobalt" : "motion-safe:animate-pulse bg-white",
                               )}
                               aria-hidden="true"
                             />
@@ -740,19 +740,19 @@ export default function LandingPage() {
                   aria-labelledby={`${idPrefix}-tab-ledger`}
                   tabIndex={previewTab === "ledger" ? 0 : undefined}
                   {...({ hidden: previewTab === "ledger" ? undefined : "until-found" } as Record<string, unknown>)}
-                  className="focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#0047FF]"
+                  className="focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-fs-cobalt"
                 >
                   <div className="space-y-5 p-6">
                     <div className="flex items-center justify-between">
                       <div>
-                        <p className="font-mono text-xs font-bold text-[#0047FF]">
+                        <p className="font-mono text-xs font-bold text-fs-cobalt">
                           GENERAL LEDGER
                         </p>
-                        <h2 className="text-lg font-extrabold text-[#0B1340]">
+                        <h2 className="text-lg font-extrabold text-fs-navy">
                           Automated Double-Entry Postings
                         </h2>
                       </div>
-                      <span className="rounded-full bg-[#E8F0FE] px-3 py-1 text-xs font-bold text-[#0047FF]">
+                      <span className="rounded-full bg-[#E8F0FE] px-3 py-1 text-xs font-bold text-fs-cobalt">
                         Balanced
                       </span>
                     </div>
@@ -765,19 +765,19 @@ export default function LandingPage() {
                         ["5000 · Cost of Goods Sold", "Debit", "$640.00"],
                       ].map(([acct, side, amt]) => (
                         <div key={acct} className="flex items-center justify-between py-3">
-                          <span className="font-semibold text-[#0B1340]">{acct}</span>
+                          <span className="font-semibold text-fs-navy">{acct}</span>
                           <div className="flex items-center gap-3">
                             <span
                               className={cn(
                                 "rounded px-2 py-0.5 text-[10px] font-extrabold uppercase",
                                 side === "Debit"
-                                  ? "bg-[#E8F0FE] text-[#0047FF]"
-                                  : "bg-[#0B1340] text-white",
+                                  ? "bg-[#E8F0FE] text-fs-cobalt"
+                                  : "bg-fs-navy text-white",
                               )}
                             >
                               {side}
                             </span>
-                            <span className="w-20 text-right font-mono font-bold tabular-nums text-[#0B1340]">
+                            <span className="w-20 text-right font-mono font-bold tabular-nums text-fs-navy">
                               {amt}
                             </span>
                           </div>
@@ -793,13 +793,13 @@ export default function LandingPage() {
       </section>
 
       {/* ── Features (Open Editorial Grid — No Heavy Boxed Cards) ──────────── */}
-      <section id="features" className="landing-deferred-section bg-[#F4F8FF] py-20 lg:py-24">
+      <section id="features" className="landing-deferred-section bg-fs-canvas py-20 lg:py-24">
         <div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-14 xl:px-20">
           <div className="max-w-2xl">
-            <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#0047FF]">
+            <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-fs-cobalt">
               Platform
             </p>
-            <h2 className="mt-2.5 text-3xl font-extrabold tracking-tight text-[#0B1340] sm:text-4xl">
+            <h2 className="mt-2.5 text-3xl font-extrabold tracking-tight text-fs-navy sm:text-4xl">
               Everything your finance and retail teams run on.
             </h2>
             <p className="mt-3 text-base text-slate-600">
@@ -817,22 +817,22 @@ export default function LandingPage() {
                   whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, margin: "-40px" }}
                   transition={{ duration: 0.32, delay: idx * 0.03 }}
-                  className="group relative flex flex-col border-t-2 border-[#D4E2FF] pt-6 transition-colors hover:border-[#0047FF]"
+                  className="group relative flex flex-col border-t-2 border-[#D4E2FF] pt-6 transition-colors hover:border-fs-cobalt"
                 >
                   <div className="flex items-center justify-between">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E4EEFF] text-[#0047FF] transition-all duration-200 group-hover:scale-105 group-hover:bg-[#0047FF] group-hover:text-white group-hover:shadow-md group-hover:shadow-[#0047FF]/25">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E4EEFF] text-fs-cobalt transition-all duration-200 group-hover:scale-105 group-hover:bg-fs-cobalt group-hover:text-white group-hover:shadow-md group-hover:shadow-fs-cobalt/25">
                       <Icon className="h-5 w-5" />
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-[11px] font-bold text-[#0B1340]/30">
+                      <span className="font-mono text-[11px] font-bold text-fs-navy/30">
                         {String(idx + 1).padStart(2, "0")}
                       </span>
-                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0047FF]/85">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-fs-cobalt/85">
                         {f.tag}
                       </span>
                     </div>
                   </div>
-                  <h3 className="mt-5 text-base font-extrabold text-[#0B1340] transition-colors group-hover:text-[#0047FF]">
+                  <h3 className="mt-5 text-base font-extrabold text-fs-navy transition-colors group-hover:text-fs-cobalt">
                     {f.title}
                   </h3>
                   <p className="mt-2 text-sm leading-relaxed text-slate-600">
@@ -846,10 +846,10 @@ export default function LandingPage() {
       </section>
 
       {/* ── POS & Offline Highlight (Full-Bleed Deep Navy Band) ────────────── */}
-      <section id="pos" className="landing-deferred-section relative overflow-hidden bg-[#0B1340] py-20 text-white lg:py-24">
+      <section id="pos" className="landing-deferred-section relative overflow-hidden bg-fs-navy py-20 text-white lg:py-24">
         <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-          <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-[#0047FF]/25 blur-[120px]" />
-          <div className="absolute -bottom-24 left-1/4 h-72 w-72 rounded-full bg-[#0047FF]/15 blur-[100px]" />
+          <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-fs-cobalt/25 blur-[120px]" />
+          <div className="absolute -bottom-24 left-1/4 h-72 w-72 rounded-full bg-fs-cobalt/15 blur-[100px]" />
         </div>
 
         <div className="relative mx-auto grid w-full max-w-[1600px] items-center gap-12 px-5 sm:px-8 lg:grid-cols-12 lg:gap-16 lg:px-14 xl:px-20">
@@ -881,7 +881,7 @@ export default function LandingPage() {
           </div>
 
           <div className="lg:col-span-6">
-            <div className="border-l-4 border-[#0047FF] bg-white/[0.04] p-7 backdrop-blur-sm sm:p-8">
+            <div className="border-l-4 border-fs-cobalt bg-white/[0.04] p-7 backdrop-blur-sm sm:p-8">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-5">
                 <div>
                   <p className="font-mono text-xs font-bold uppercase tracking-wider text-[#5C9BFF]">
@@ -897,8 +897,8 @@ export default function LandingPage() {
                   className={cn(
                     "inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-bold transition-all",
                     posOfflineSim
-                      ? "bg-white text-[#0B1340] hover:bg-blue-50"
-                      : "bg-[#0047FF] text-white hover:bg-[#1A5BFF]",
+                      ? "bg-white text-fs-navy hover:bg-blue-50"
+                      : "bg-fs-cobalt text-white hover:bg-[#1A5BFF]",
                   )}
                   title="Toggle offline simulation"
                 >
@@ -954,10 +954,10 @@ export default function LandingPage() {
       <section id="pricing" className="landing-deferred-section bg-white py-20 lg:py-24">
         <div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-14 xl:px-20">
           <div className="max-w-2xl">
-            <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#0047FF]">
+            <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-fs-cobalt">
               Pricing
             </p>
-            <h2 className="mt-2.5 text-3xl font-extrabold tracking-tight text-[#0B1340] sm:text-4xl">
+            <h2 className="mt-2.5 text-3xl font-extrabold tracking-tight text-fs-navy sm:text-4xl">
               Simple, transparent pricing
             </h2>
             <p className="mt-3 text-base text-slate-600">
@@ -965,32 +965,32 @@ export default function LandingPage() {
             </p>
           </div>
 
-          <div className="mt-14 grid border-y border-[#DCE8FF] lg:grid-cols-3 lg:divide-x lg:divide-[#DCE8FF]">
+          <div className="mt-14 grid border-y border-fs-outline lg:grid-cols-3 lg:divide-x lg:divide-fs-outline">
             {PLANS.map((plan) => (
               <div
                 key={plan.name}
                 className={cn(
                   "relative flex flex-col p-8 sm:p-10",
                   plan.highlight
-                    ? "bg-[#0B1340] text-white"
-                    : "bg-white text-[#0B1340]",
+                    ? "bg-fs-navy text-white"
+                    : "bg-white text-fs-navy",
                 )}
               >
                 {plan.highlight && (
-                  <div className="absolute inset-x-0 top-0 h-1.5 bg-[#0047FF]" />
+                  <div className="absolute inset-x-0 top-0 h-1.5 bg-fs-cobalt" />
                 )}
 
                 <div className="flex items-center justify-between gap-2">
                   <h3
                     className={cn(
                       "text-xl font-extrabold",
-                      plan.highlight ? "text-white" : "text-[#0B1340]",
+                      plan.highlight ? "text-white" : "text-fs-navy",
                     )}
                   >
                     {plan.name}
                   </h3>
                   {plan.badge && (
-                    <span className="rounded-full bg-[#0047FF] px-3 py-1 text-xs font-bold text-white">
+                    <span className="rounded-full bg-fs-cobalt px-3 py-1 text-xs font-bold text-white">
                       {plan.badge}
                     </span>
                   )}
@@ -1004,11 +1004,11 @@ export default function LandingPage() {
                   {plan.tagline}
                 </p>
 
-                <div className="mt-7 flex items-baseline gap-1 border-l-4 border-[#0047FF] pl-4">
+                <div className="mt-7 flex items-baseline gap-1 border-l-4 border-fs-cobalt pl-4">
                   <span
                     className={cn(
                       "text-4xl font-black tracking-tight",
-                      plan.highlight ? "text-white" : "text-[#0047FF]",
+                      plan.highlight ? "text-white" : "text-fs-cobalt",
                     )}
                   >
                     {plan.price}
@@ -1017,7 +1017,7 @@ export default function LandingPage() {
                     <span
                       className={cn(
                         "text-sm font-bold",
-                        plan.highlight ? "text-blue-200/80" : "text-[#0B1340]/60",
+                        plan.highlight ? "text-blue-200/80" : "text-fs-navy/60",
                       )}
                     >
                       {plan.unit}
@@ -1031,7 +1031,7 @@ export default function LandingPage() {
                       <Check
                         className={cn(
                           "mt-0.5 h-4 w-4 shrink-0",
-                          plan.highlight ? "text-[#5C9BFF]" : "text-[#0047FF]",
+                          plan.highlight ? "text-[#5C9BFF]" : "text-fs-cobalt",
                         )}
                       />
                       <span className={plan.highlight ? "text-blue-50" : "text-slate-600"}>
@@ -1049,10 +1049,10 @@ export default function LandingPage() {
                       : setLocation("/auth?mode=signup")
                   }
                   className={cn(
-                    "mt-9 inline-flex w-full items-center justify-center gap-2 rounded-full py-3 text-sm font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0047FF] focus-visible:ring-offset-2",
+                    "mt-9 inline-flex w-full items-center justify-center gap-2 rounded-full py-3 text-sm font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fs-cobalt focus-visible:ring-offset-2",
                     plan.highlight
-                      ? "bg-[#0047FF] text-white shadow-lg shadow-[#0047FF]/30 hover:bg-[#195BFF] focus-visible:ring-offset-[#0B1340]"
-                      : "border-2 border-[#0B1340] bg-white text-[#0B1340] hover:bg-[#0B1340] hover:text-white",
+                      ? "bg-fs-cobalt text-white shadow-lg shadow-fs-cobalt/30 hover:bg-[#195BFF] focus-visible:ring-offset-fs-navy"
+                      : "border-2 border-fs-navy bg-white text-fs-navy hover:bg-fs-navy hover:text-white",
                   )}
                 >
                   {plan.cta}
@@ -1065,20 +1065,20 @@ export default function LandingPage() {
       </section>
 
       {/* ── FAQ (Open Split List — No Stacked Boxes) ───────────────────────── */}
-      <section id="faq" className="landing-deferred-section border-t border-[#E4ECFF] bg-[#F4F8FF] py-20 lg:py-24">
+      <section id="faq" className="landing-deferred-section border-t border-[#E4ECFF] bg-fs-canvas py-20 lg:py-24">
         <div className="mx-auto grid w-full max-w-[1600px] gap-12 px-5 sm:px-8 lg:grid-cols-12 lg:px-14 xl:px-20">
           <div className="lg:col-span-4">
-            <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#0047FF]">
+            <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-fs-cobalt">
               FAQ
             </p>
-            <h2 className="mt-2.5 text-3xl font-extrabold tracking-tight text-[#0B1340]">
+            <h2 className="mt-2.5 text-3xl font-extrabold tracking-tight text-fs-navy">
               Frequently asked questions
             </h2>
             <a
               href={getWhatsAppUrl(brand.name)}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-[#0047FF] transition-colors hover:text-[#0039CC]"
+              className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-fs-cobalt transition-colors hover:text-fs-hover"
             >
               <MessageCircle className="h-4 w-4" />
               WhatsApp Support
@@ -1095,15 +1095,15 @@ export default function LandingPage() {
                 open={idx === 0}
                 className="landing-faq-item"
               >
-                <summary className="landing-faq-summary flex w-full items-center justify-between gap-4 py-5 text-left text-sm font-semibold text-[#0B1340] transition-colors hover:text-[#0047FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0047FF]">
+                <summary className="landing-faq-summary flex w-full items-center justify-between gap-4 py-5 text-left text-sm font-semibold text-fs-navy transition-colors hover:text-fs-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt">
                   <span className="flex items-center gap-3.5">
-                    <span className="landing-faq-index font-mono text-xs font-semibold text-[#0B1340]/35 transition-colors">
+                    <span className="landing-faq-index font-mono text-xs font-semibold text-fs-navy/35 transition-colors">
                       {String(idx + 1).padStart(2, "0")}
                     </span>
                     <span>{item.q}</span>
                   </span>
                   <ChevronDown
-                    className="landing-faq-chevron h-4 w-4 shrink-0 text-[#0047FF]"
+                    className="landing-faq-chevron h-4 w-4 shrink-0 text-fs-cobalt"
                     aria-hidden="true"
                   />
                 </summary>
@@ -1119,7 +1119,7 @@ export default function LandingPage() {
       </main>
 
       {/* ── Footer (Full-Bleed Deep Navy + White-Text Logo) ────────────────── */}
-      <footer className="landing-deferred-footer bg-[#0B1340] text-blue-100/75">
+      <footer className="landing-deferred-footer bg-fs-navy text-blue-100/75">
         <div className="mx-auto flex w-full max-w-[1600px] flex-col items-center justify-between gap-4 px-5 py-9 text-sm sm:flex-row sm:px-8 lg:px-14 xl:px-20">
           <div className="flex items-center gap-4">
             <img

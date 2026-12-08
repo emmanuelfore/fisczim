@@ -5,6 +5,15 @@
 @tailwind utilities;
 
 :root {
+  --fs-navy: 11 19 64;
+  --fs-cobalt: 0 71 255;
+  --fs-hover: 0 57 204;
+  --fs-canvas: 244 248 255;
+  --fs-outline: 220 232 255;
+  --fs-tint: 238 244 255;
+  --fs-field: 248 250 255;
+  --fs-field-border: 214 228 255;
+  --fs-highlight: 92 155 255;
   --font-sans: 'Outfit', sans-serif;
   --font-display: 'Outfit', sans-serif;
   --font-mono: 'Fira Code', monospace;
@@ -63,6 +72,77 @@
   --sidebar-accent-foreground: 0 0% 95%;
 }
 
+:root.fiscalstack-theme {
+  --platform-navy: rgb(var(--fs-navy));
+  --platform-cobalt: rgb(var(--fs-cobalt));
+  --platform-hover: rgb(var(--fs-hover));
+  --platform-canvas: rgb(var(--fs-canvas));
+  --platform-outline: rgb(var(--fs-outline));
+  --platform-tint: rgb(var(--fs-tint));
+  --platform-field: rgb(var(--fs-field));
+  --platform-field-border: rgb(var(--fs-field-border));
+  --platform-sidebar-selected: rgb(var(--fs-cobalt) / 0.15);
+  --sidebar-menu-hover: #172554;
+  --sidebar-menu-current: #1d3270;
+  --platform-primary-hsl: 223.2941176471 100% 50%;
+  --primary: var(--platform-primary-hsl);
+  --ring: var(--primary);
+  --background: 0 0% 100%;
+  --platform-page: hsl(var(--background));
+  --foreground: 230.9433962264 70.6666666667% 14.7058823529%;
+  --secondary: 218.8235294118 100% 96.6666666667%;
+  --secondary-foreground: var(--foreground);
+  --accent: var(--secondary);
+  --accent-foreground: var(--primary);
+  --muted: 218.1818181818 100% 97.8431372549%;
+  --card: 0 0% 100%;
+  --card-foreground: var(--foreground);
+  --card-border: var(--border);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --popover-border: var(--border);
+  --border: 219.4285714286 100% 93.137254902%;
+  --input: 219.512195122 100% 91.9607843137%;
+  --sidebar: var(--foreground);
+  --sidebar-foreground: 0 0% 100%;
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--primary);
+  --sidebar-primary: var(--primary);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+}
+
+.fiscalstack-theme .sidebar-menu-flyout {
+  background-color: var(--platform-navy);
+  border-color: var(--sidebar-menu-hover);
+}
+
+.fiscalstack-theme .sidebar-menu-default {
+  color: var(--platform-outline);
+}
+
+.fiscalstack-theme .sidebar-menu-default:hover,
+.fiscalstack-theme .sidebar-menu-default[data-state="open"] {
+  background-color: var(--sidebar-menu-hover);
+  color: white;
+}
+
+.fiscalstack-theme .sidebar-menu-current {
+  background-color: var(--sidebar-menu-current);
+  color: white;
+  box-shadow: inset 3px 0 0 rgb(var(--fs-highlight));
+}
+
+.fiscalstack-theme :is(.sidebar-menu-default, .sidebar-menu-current) svg {
+  color: inherit;
+}
+
+.fiscalstack-theme :is(.sidebar-menu-default, .sidebar-menu-current):focus-visible,
+.fiscalstack-theme a:focus-visible > :is(.sidebar-menu-default, .sidebar-menu-current) {
+  outline: 2px solid rgb(var(--fs-highlight));
+  outline-offset: -2px;
+}
+
 @layer base {
   body {
     @apply bg-background text-foreground antialiased selection:bg-primary/30;
@@ -77,6 +157,7 @@
   h6 {
     font-family: var(--font-display);
     @apply font-bold tracking-tight text-slate-900;
+    color: var(--platform-navy, #0f172a);
   }
 }
 
@@ -112,6 +193,10 @@
 
 .btn-gradient {
   @apply bg-gradient-to-r from-violet-600 via-indigo-600 to-blue-600 text-white shadow-lg shadow-indigo-500/20 hover:shadow-indigo-500/40 hover:scale-[1.02] border-none;
+}
+
+.fiscalstack-theme .btn-gradient {
+  @apply bg-none bg-fs-cobalt shadow-none hover:bg-fs-hover;
 }
 
 /* Animations */

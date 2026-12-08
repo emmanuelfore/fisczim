@@ -4093,7 +4093,7 @@ export default function POSPage() {
 
   return (
     <PosLayout>
-      <div className="flex flex-col h-screen overflow-hidden bg-slate-50/50 print:hidden">
+      <div className="flex flex-col h-screen overflow-hidden bg-[var(--platform-page,rgba(248,250,252,0.5))] print:hidden">
         <SyncQueueModal 
           isOpen={isSyncQueueModalOpen} 
           onClose={() => setIsSyncQueueModalOpen(false)} 
@@ -4163,7 +4163,7 @@ export default function POSPage() {
               !isOnline
                 ? "bg-amber-500 text-white"
                 : syncStatus === "syncing"
-                  ? "bg-blue-500 text-white"
+                  ? "bg-[var(--platform-cobalt,#3b82f6)] text-white"
                   : "bg-emerald-500 text-white",
             )}
             onClick={() => setIsSyncQueueModalOpen(true)}
@@ -5989,7 +5989,7 @@ export default function POSPage() {
                 <Button
                   className={cn(
                     "w-full h-14 rounded-xl font-black uppercase tracking-widest shadow-xl transition-all active:scale-95 text-white",
-                    cashDropType === "DROP" ? "bg-blue-600 hover:bg-blue-700" : "bg-amber-500 hover:bg-amber-600"
+                    cashDropType === "DROP" ? "bg-[var(--platform-cobalt,#2563eb)] hover:bg-[var(--platform-hover,#1d4ed8)]" : "bg-amber-500 hover:bg-amber-600"
                   )}
                   disabled={cashDropProcessing || !cashDropAmount || parseFloat(cashDropAmount) <= 0}
                   onClick={handleCashDrop}
@@ -6095,7 +6095,7 @@ export default function POSPage() {
                 </DialogDescription>
               </DialogHeader>
               <div
-                className={`p-6 text-white ${qtyDialog?.mode === "qty" ? "bg-slate-900" : "bg-indigo-600"}`}
+                className={`p-6 text-white ${qtyDialog?.mode === "qty" ? "bg-[var(--platform-navy,#0f172a)]" : "bg-[var(--platform-cobalt,#4f46e5)]"}`}
               >
                 <p className="text-[10px] font-black uppercase tracking-widest opacity-60 mb-1">
                   {qtyDialog?.mode === "qty"

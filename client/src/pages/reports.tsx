@@ -492,7 +492,7 @@ function ReportHorizontalMenu({ activeReport, onSelect }: ReportHorizontalMenuPr
   const categories = getReportCategories(fa);
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5 rounded-[14px] border border-[#E5E7EB] bg-white px-3 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+    <div className="flex flex-wrap items-center gap-1.5 rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white px-3 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
       <button
         type="button"
         onClick={() => onSelect("overview")}
@@ -982,7 +982,7 @@ export default function ReportsPage() {
         </div>
 
         {/* Report Content (Full Width) */}
-        <div className="flex min-w-0 w-full flex-1 flex-col overflow-hidden rounded-[14px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <div className="flex min-w-0 w-full flex-1 flex-col overflow-hidden rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           {activeReport === "overview" ? (
             <ReportsOverview
               onSelectReport={handleSelectReport}

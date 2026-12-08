@@ -560,7 +560,7 @@ export default function ProductsPage() {
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <span className="font-bold text-[#0F172A] tracking-tight block text-lg">
+                        <span className="font-bold text-[var(--platform-navy,#0F172A)] tracking-tight block text-lg">
                           ${Number(p.price).toFixed(2)}
                         </span>
                         {p.category && (
@@ -613,7 +613,7 @@ export default function ProductsPage() {
           <div className="hidden md:block w-full overflow-x-auto min-w-0">
             <table className="w-full text-left">
             <thead>
-              <tr className="bg-[#F8FAFC] border-b border-[#E5E7EB]">
+              <tr className="bg-[var(--platform-canvas,#F8FAFC)] border-b border-[var(--platform-outline,#E5E7EB)]">
                 <th className="px-5 py-3 font-semibold text-[#64748B] uppercase tracking-wide text-[12px] w-[40%] md:w-auto">
                   Name
                 </th>
@@ -692,9 +692,9 @@ export default function ProductsPage() {
                   return (
                     <tr
                       key={p.id}
-                      className={`group border-b border-[#F1F5F9] hover:bg-[#F8FAFC] transition-colors cursor-default ${!p.isActive ? "opacity-50 grayscale" : ""}`}
+                      className={`group border-b border-[var(--platform-tint,#F1F5F9)] hover:bg-[var(--platform-tint,#F8FAFC)] transition-colors cursor-default ${!p.isActive ? "opacity-50 grayscale" : ""}`}
                     >
-                      <td className="px-5 py-4 font-bold text-[#0F172A] w-[50%] md:w-auto">
+                      <td className="px-5 py-4 font-bold text-[var(--platform-navy,#0F172A)] w-[50%] md:w-auto">
                         <div className="flex items-center gap-3 overflow-hidden">
                           {p.imageUrl ? (
                             <img
@@ -767,7 +767,7 @@ export default function ProductsPage() {
                           <span className="text-slate-300 text-xs font-bold">—</span>
                         )}
                       </td>
-                      <td className="px-5 py-4 font-bold text-[#0F172A] tracking-tight">
+                      <td className="px-5 py-4 font-bold text-[var(--platform-navy,#0F172A)] tracking-tight">
                         ${Number(p.price).toFixed(2)}
                       </td>
                       <td className="px-5 py-4">
@@ -958,7 +958,7 @@ export default function ProductsPage() {
           </div>
 
           {/* Pagination Controls */}
-          <div className="flex flex-col sm:flex-row items-center justify-between px-5 py-4 border-t border-[#E5E7EB] bg-white gap-4">
+          <div className="flex flex-col sm:flex-row items-center justify-between px-5 py-4 border-t border-[var(--platform-outline,#E5E7EB)] bg-white gap-4">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">
                 Items per page

@@ -10,16 +10,16 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "border border-[#1D4ED8] bg-[#2563EB] text-white shadow-[0_1px_2px_rgba(15,23,42,0.08)] hover:bg-[#1D4ED8]",
+          "border border-[var(--platform-hover,#1D4ED8)] bg-[var(--platform-cobalt,#2563EB)] text-white shadow-[0_1px_2px_rgba(15,23,42,0.08)] hover:bg-[var(--platform-hover,#1D4ED8)]",
         destructive:
           "border border-red-600 bg-red-600 text-white shadow-[0_1px_2px_rgba(15,23,42,0.08)] hover:bg-red-700",
         outline:
-          "border border-[#E5E7EB] bg-white text-[#0F172A] shadow-none hover:bg-[#F8FAFC] hover:border-[#CBD5E1]",
+          "border border-[var(--platform-outline,#E5E7EB)] bg-white text-[var(--platform-navy,#0F172A)] shadow-none hover:bg-[var(--platform-tint,#F8FAFC)] hover:border-[#CBD5E1]",
         secondary:
-          "border border-[#E5E7EB] bg-[#F8FAFC] text-[#0F172A] shadow-none hover:bg-white",
+          "border border-[var(--platform-outline,#E5E7EB)] bg-[var(--platform-canvas,#F8FAFC)] text-[var(--platform-navy,#0F172A)] shadow-none hover:bg-white",
         ghost:
-          "border border-transparent text-[#334155] hover:bg-[#F1F5F9] hover:text-[#0F172A]",
-        link: "h-auto rounded-none border-transparent px-0 text-[#2563EB] underline-offset-4 hover:underline",
+          "border border-transparent text-[#334155] hover:bg-[var(--platform-tint,#F1F5F9)] hover:text-[var(--platform-navy,#0F172A)]",
+        link: "h-auto rounded-none border-transparent px-0 text-[var(--platform-cobalt,#2563EB)] underline-offset-4 hover:underline",
       },
       // Heights are set as "min" heights, because sometimes Ai will place large amount of content
       // inside buttons. With a min-height they will look appropriate with small amounts of content,

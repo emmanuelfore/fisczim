@@ -59,14 +59,14 @@ export function BusTicketingSettings({ formData, setFormData }: Props) {
 
   return (
     <div className="space-y-5">
-      <Card className="border-[#E5E7EB] shadow-sm">
+      <Card className="border-[var(--platform-outline,#E5E7EB)] shadow-sm">
         <CardContent className="flex flex-col gap-4 p-5 md:flex-row md:items-center md:justify-between">
           <div className="flex items-start gap-4">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#2563EB]">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-[var(--platform-tint,#EFF6FF)] text-[var(--platform-cobalt,#2563EB)]">
               <Bus className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-[#0F172A]">
+              <h2 className="text-lg font-bold text-[var(--platform-navy,#0F172A)]">
                 Bus Ticketing Module
               </h2>
               <p className="mt-1 max-w-2xl  text-[#64748B]">
@@ -75,7 +75,7 @@ export function BusTicketingSettings({ formData, setFormData }: Props) {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-2">
+          <div className="flex items-center gap-3 rounded-lg border border-[var(--platform-outline,#E5E7EB)] bg-[var(--platform-canvas,#F8FAFC)] px-3 py-2">
             <Badge
               variant={settings.enabled ? "default" : "secondary"}
               className="rounded-md"
@@ -91,10 +91,10 @@ export function BusTicketingSettings({ formData, setFormData }: Props) {
       </Card>
 
       {Object.entries(grouped).map(([group, features]) => (
-        <Card key={group} className="border-[#E5E7EB] shadow-sm">
+        <Card key={group} className="border-[var(--platform-outline,#E5E7EB)] shadow-sm">
           <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base text-[#0F172A]">
-              <Settings2 className="h-4 w-4 text-[#2563EB]" />
+            <CardTitle className="flex items-center gap-2 text-base text-[var(--platform-navy,#0F172A)]">
+              <Settings2 className="h-4 w-4 text-[var(--platform-cobalt,#2563EB)]" />
               {group}
             </CardTitle>
             <CardDescription>
@@ -108,7 +108,7 @@ export function BusTicketingSettings({ formData, setFormData }: Props) {
                 className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="pr-4">
-                  <div className=" font-semibold text-[#0F172A]">
+                  <div className=" font-semibold text-[var(--platform-navy,#0F172A)]">
                     {feature.label}
                   </div>
                   <div className="mt-1 text-xs text-[#64748B]">

@@ -10,6 +10,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
 import NotFound from "@/pages/not-found";
 import AuthPage from "@/pages/auth";
+import LandingPage from "@/pages/landing";
 import ForgotPasswordPage from "@/pages/forgot-password";
 import ResetPasswordPage from "@/pages/reset-password";
 import OnboardingPage from "@/pages/onboarding";
@@ -1003,7 +1004,7 @@ function Router() {
       <Route path="/hr/reports/remittances">
         {() => <ProtectedRoute component={HRStatutoryRemittances} />}
       </Route>
-      <Route path="/">{user ? <AuthRedirect /> : <AuthPage />}</Route>
+      <Route path="/" component={LandingPage} />
       <Route component={NotFound} />
     </Switch>
     </Suspense>

@@ -163,7 +163,7 @@ export function AccountingSystemSettings({
 
   return (
     <Card>
-      <CardHeader className="border-b border-[#E5E7EB]">
+      <CardHeader className="border-b border-[var(--platform-outline,#E5E7EB)]">
         <CardTitle>System Transaction Accounts</CardTitle>
         <CardDescription>
           Choose the GL accounts used by automatic postings for sales, payments,
@@ -185,13 +185,13 @@ export function AccountingSystemSettings({
           {SYSTEM_POSTINGS.map((item) => (
             <div
               key={item.key}
-              className="space-y-2 rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] p-4"
+              className="space-y-2 rounded-[10px] border border-[var(--platform-outline,#E5E7EB)] bg-[var(--platform-canvas,#F8FAFC)] p-4"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <Label
                     htmlFor={`accounting-setting-${item.key}`}
-                    className=" font-semibold text-[#0F172A]"
+                    className=" font-semibold text-[var(--platform-navy,#0F172A)]"
                   >
                     {item.label}
                   </Label>

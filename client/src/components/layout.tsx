@@ -1474,12 +1474,12 @@ export function Layout({
           font-family: var(--font-display) !important;
         }
         .admin-shell {
-          background: #F8FAFC;
-          color: #0F172A;
+          background: var(--platform-page, #F8FAFC);
+          color: var(--platform-navy,#0F172A);
         }
 
         .admin-blueprint .admin-sidebar {
-          background: #0f172a !important;
+          background: var(--platform-navy,#0f172a) !important;
           color: #f8fafc !important;
           border-right: 1px solid #1e293b !important;
           box-shadow: none !important;
@@ -1494,7 +1494,7 @@ export function Layout({
           border-color: #1e293b !important;
         }
         .admin-blueprint .admin-sidebar .bg-slate-900 {
-          background: rgba(73, 37, 238, 0.15) !important;
+          background: var(--platform-sidebar-selected, rgba(73, 37, 238, 0.15)) !important;
           color: #ffffff !important;
           box-shadow: none !important;
         }
@@ -1546,7 +1546,7 @@ export function Layout({
           transform: translateX(0);
         }
         .admin-blueprint .admin-header {
-          background: rgba(248, 250, 252, 0.94) !important;
+          background: var(--platform-page, rgba(248, 250, 252, 0.94)) !important;
           border-bottom: none !important;
           backdrop-filter: blur(16px);
         }
@@ -1558,7 +1558,7 @@ export function Layout({
         }
         .admin-blueprint .shadcn-card {
           background: #FFFFFF;
-          border-color: #E5E7EB;
+          border-color: var(--platform-outline,#E5E7EB);
           box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
         }
         .admin-blueprint label {
@@ -1586,7 +1586,7 @@ export function Layout({
         {/* Primary Navigation Sidebar */}
         <aside
           className={cn(
-            "admin-sidebar bg-[#0f172a] border-r border-slate-800/60 shadow-[1px_0_10px_rgba(0,0,0,0.02)] flex shrink-0 flex-col overflow-hidden transition-all duration-500 ease-in-out",
+            "admin-sidebar bg-[var(--platform-navy,#0f172a)] border-r border-slate-800/60 shadow-[1px_0_10px_rgba(0,0,0,0.02)] flex shrink-0 flex-col overflow-hidden transition-all duration-500 ease-in-out",
             "fixed inset-y-0 left-0 z-50 lg:inset-y-0 lg:h-screen lg:max-h-screen",
             isSidebarCollapsed ? "w-20" : "w-[264px]",
             isMobileMenuOpen
@@ -1596,10 +1596,16 @@ export function Layout({
         >
           <div
             className={cn(
-              "relative h-[68px] flex items-center bg-[#0f172a]",
+              "relative h-[68px] flex items-center overflow-hidden bg-[var(--platform-navy,#0f172a)]",
               isSidebarCollapsed ? "px-3 justify-center" : "px-4",
             )}
           >
+            {currentBrand !== "fiscalzone" && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute right-0 top-0 h-3 w-12 bg-fs-cobalt [clip-path:polygon(25%_0,100%_0,100%_100%,0_100%)]"
+              />
+            )}
             <div
               className={cn(
                 "flex items-center gap-2 transition-all w-full",
@@ -1619,11 +1625,28 @@ export function Layout({
                 </div>
               ) : (
                 !isSidebarCollapsed && (
-                  <img
-                    src={brand.logo}
-                    alt={brand.name}
-                    className="transition-all rounded-lg object-contain w-[180px] h-auto"
-                  />
+                  <>
+                    {/* Use the blue channel difference to recolor the mark while preserving the white lettering. */}
+                    <svg className="absolute h-0 w-0" aria-hidden="true" focusable="false">
+                      <defs>
+                        <filter id="fiscalstack-sidebar-logo" colorInterpolationFilters="sRGB">
+                          <feColorMatrix
+                            values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -4 0 4 0 0"
+                            result="blueMask"
+                          />
+                          <feFlood floodColor="rgb(var(--fs-cobalt))" result="cobalt" />
+                          <feComposite in="cobalt" in2="blueMask" operator="in" result="cobaltMark" />
+                          <feComposite in="cobaltMark" in2="SourceAlpha" operator="in" result="clippedMark" />
+                          <feComposite in="clippedMark" in2="SourceGraphic" operator="atop" />
+                        </filter>
+                      </defs>
+                    </svg>
+                    <img
+                      src={brand.logo}
+                      alt={brand.name}
+                      className="transition-all rounded-lg object-contain w-[180px] h-auto [filter:url(#fiscalstack-sidebar-logo)]"
+                    />
+                  </>
                 )
               )}
             </div>
@@ -1688,8 +1711,8 @@ export function Layout({
                             className={cn(
                               "w-11 h-11 rounded-[10px] flex items-center justify-center cursor-pointer transition-all duration-300 relative group collapsed-item mx-auto mb-1 nav-item",
                               isActiveGroup
-                                ? "bg-slate-800/80 text-white shadow-[inset_3px_0_0_#4925ee]"
-                                : "text-slate-400 hover:bg-slate-800/50 hover:text-white",
+                                ? "sidebar-menu-current bg-slate-800/80 text-white shadow-[inset_3px_0_0_var(--platform-cobalt,#4925ee)]"
+                                : "sidebar-menu-default text-slate-400 hover:bg-slate-800/50 hover:text-white",
                             )}
                           >
                             <item.icon className="w-[18px] h-[18px]" />
@@ -1701,7 +1724,7 @@ export function Layout({
                         <DropdownMenuContent
                           side="right"
                           align="start"
-                          className="w-56 bg-slate-900 border-slate-800 rounded-xl shadow-2xl p-1 ml-4 animate-in fade-in slide-in-from-left-2 duration-200"
+                          className="sidebar-menu-flyout w-56 bg-slate-900 border-slate-800 rounded-xl shadow-2xl p-1 ml-4 animate-in fade-in slide-in-from-left-2 duration-200"
                         >
                           <p className="text-[12px] font-black text-slate-400 uppercase tracking-widest px-3 py-2 border-b border-slate-50 mb-1">
                             {t(item.label)}
@@ -1728,15 +1751,15 @@ export function Layout({
                                             className={cn(
                                               "flex items-center gap-3 p-2 rounded-lg cursor-pointer transition-all  font-medium nav-sub-item",
                                               isGrandchildActive
-                                                ? "bg-slate-800/80 text-white shadow-[inset_3px_0_0_#4925ee]"
-                                                : "text-slate-400 hover:bg-slate-800/50 hover:text-white",
+                                                ? "sidebar-menu-current bg-slate-800/80 text-white shadow-[inset_3px_0_0_var(--platform-cobalt,#4925ee)]"
+                                                : "sidebar-menu-default text-slate-400 hover:bg-slate-800/50 hover:text-white",
                                             )}
                                           >
                                             <grandchild.icon
                                               className={cn(
                                                 "w-[18px] h-[18px]",
                                                 isGrandchildActive
-                                                  ? "text-[#2563EB]"
+                                                  ? "text-[var(--platform-cobalt,#2563EB)]"
                                                   : "text-[#94A3B8]",
                                               )}
                                             />
@@ -1757,15 +1780,15 @@ export function Layout({
                                   className={cn(
                                     "flex items-center gap-3 p-2 rounded-lg cursor-pointer transition-all  font-medium mb-1 nav-sub-item",
                                     isChildActive
-                                      ? "bg-slate-800/80 text-white shadow-[inset_3px_0_0_#4925ee]"
-                                      : "text-slate-400 hover:bg-slate-800/50 hover:text-white",
+                                      ? "sidebar-menu-current bg-slate-800/80 text-white shadow-[inset_3px_0_0_var(--platform-cobalt,#4925ee)]"
+                                      : "sidebar-menu-default text-slate-400 hover:bg-slate-800/50 hover:text-white",
                                   )}
                                 >
                                   <child.icon
                                     className={cn(
                                       "w-[18px] h-[18px]",
                                       isChildActive
-                                        ? "text-[#2563EB]"
+                                        ? "text-[var(--platform-cobalt,#2563EB)]"
                                         : "text-[#94A3B8]",
                                     )}
                                   />
@@ -1791,8 +1814,8 @@ export function Layout({
                             className={cn(
                               "flex items-center w-full px-3 py-2.5 rounded-[10px] text-[16px] font-semibold transition-all duration-200 cursor-pointer select-none group nav-item",
                               isActiveGroup
-                                ? "bg-slate-800/80 text-white shadow-[inset_3px_0_0_#4925ee]"
-                                : "text-slate-400 hover:bg-slate-800/50 hover:text-white",
+                                ? "sidebar-menu-current bg-slate-800/80 text-white shadow-[inset_3px_0_0_var(--platform-cobalt,#4925ee)]"
+                                : "sidebar-menu-default text-slate-400 hover:bg-slate-800/50 hover:text-white",
                             )}
                           >
                             <div className="flex items-center gap-3 min-w-0">
@@ -1800,7 +1823,7 @@ export function Layout({
                                 className={cn(
                                   "w-[18px] h-[18px] shrink-0",
                                   isActiveGroup
-                                    ? "text-[#2563EB]"
+                                    ? "text-[var(--platform-cobalt,#2563EB)]"
                                     : "text-[#94A3B8] group-hover:text-[#475569]",
                                 )}
                               />
@@ -1858,8 +1881,8 @@ export function Layout({
                                           className={cn(
                                             "flex items-center w-full px-2.5 py-2.5 rounded-lg font-medium transition-all duration-150 cursor-pointer select-none group/sub nav-sub-item",
                                             isNestedActive
-                                              ? "bg-slate-800/30 text-white"
-                                              : "text-slate-400 hover:bg-slate-800/50 hover:text-white",
+                                              ? "sidebar-menu-current bg-slate-800/80 text-white"
+                                              : "sidebar-menu-default text-slate-400 hover:bg-slate-800/50 hover:text-white",
                                           )}
                                         >
                                           <div className="flex items-center gap-3 min-w-0">
@@ -1867,7 +1890,7 @@ export function Layout({
                                               className={cn(
                                                 "w-[18px] h-[18px] shrink-0",
                                                 isNestedActive
-                                                  ? "text-[#2563EB]"
+                                                  ? "text-[var(--platform-cobalt,#2563EB)]"
                                                   : "text-[#94A3B8] group-hover/sub:text-[#475569]",
                                               )}
                                             />
@@ -1909,15 +1932,15 @@ export function Layout({
                                                   className={cn(
                                                     "flex items-center gap-3 px-2.5 py-2.5 rounded-lg font-medium transition-all duration-150 cursor-pointer nav-sub-item",
                                                     isGrandchildActive
-                                                      ? "bg-slate-800/80 text-white shadow-[inset_3px_0_0_#4925ee]"
-                                                      : "text-slate-400 hover:bg-slate-800/50 hover:text-white",
+                                                      ? "sidebar-menu-current bg-slate-800/80 text-white shadow-[inset_3px_0_0_var(--platform-cobalt,#4925ee)]"
+                                                      : "sidebar-menu-default text-slate-400 hover:bg-slate-800/50 hover:text-white",
                                                   )}
                                                 >
                                                   <grandchild.icon
                                                     className={cn(
                                                       "w-[18px] h-[18px] shrink-0",
                                                       isGrandchildActive
-                                                        ? "text-[#2563EB]"
+                                                        ? "text-[var(--platform-cobalt,#2563EB)]"
                                                         : "text-[#94A3B8]",
                                                     )}
                                                   />
@@ -1942,15 +1965,15 @@ export function Layout({
                                     className={cn(
                                       "flex items-center gap-3 px-2.5 py-2.5 rounded-lg  font-medium transition-all duration-150 cursor-pointer nav-sub-item",
                                       isChildActive
-                                        ? "bg-slate-800/80 text-white shadow-[inset_3px_0_0_#4925ee]"
-                                        : "text-slate-400 hover:bg-slate-800/50 hover:text-white",
+                                        ? "sidebar-menu-current bg-slate-800/80 text-white shadow-[inset_3px_0_0_var(--platform-cobalt,#4925ee)]"
+                                        : "sidebar-menu-default text-slate-400 hover:bg-slate-800/50 hover:text-white",
                                     )}
                                   >
                                     <child.icon
                                       className={cn(
                                         "w-[18px] h-[18px] shrink-0",
                                         isChildActive
-                                          ? "text-[#2563EB]"
+                                          ? "text-[var(--platform-cobalt,#2563EB)]"
                                           : "text-[#94A3B8]",
                                       )}
                                     />
@@ -1977,8 +2000,8 @@ export function Layout({
                         className={cn(
                           "w-11 h-11 rounded-[10px] flex items-center justify-center cursor-pointer transition-all duration-300 relative group collapsed-item mx-auto mb-1 nav-item",
                           isActive
-                            ? "bg-slate-800/80 text-white shadow-[inset_3px_0_0_#4925ee]"
-                            : "text-slate-400 hover:bg-slate-800/50 hover:text-white",
+                            ? "sidebar-menu-current bg-slate-800/80 text-white shadow-[inset_3px_0_0_var(--platform-cobalt,#4925ee)]"
+                            : "sidebar-menu-default text-slate-400 hover:bg-slate-800/50 hover:text-white",
                         )}
                       >
                         <item.icon className="w-[18px] h-[18px]" />
@@ -1997,15 +2020,15 @@ export function Layout({
                         className={cn(
                           "flex items-center gap-3 px-3 py-2.5 rounded-[10px] text-[16px] font-semibold transition-all duration-200 cursor-pointer select-none group nav-item",
                           isActive
-                            ? "bg-slate-800/80 text-white shadow-[inset_3px_0_0_#4925ee]"
-                            : "text-slate-400 hover:bg-slate-800/50 hover:text-white",
+                            ? "sidebar-menu-current bg-slate-800/80 text-white shadow-[inset_3px_0_0_var(--platform-cobalt,#4925ee)]"
+                            : "sidebar-menu-default text-slate-400 hover:bg-slate-800/50 hover:text-white",
                         )}
                       >
                         <item.icon
                           className={cn(
                             "w-[18px] h-[18px] shrink-0",
                             isActive
-                              ? "text-[#2563EB]"
+                              ? "text-[var(--platform-cobalt,#2563EB)]"
                               : "text-[#94A3B8] group-hover:text-[#475569]",
                           )}
                         />
@@ -2022,7 +2045,7 @@ export function Layout({
 
           <div
             className={cn(
-              "sticky bottom-0 z-20 mt-auto border-t border-slate-800/60 bg-[#0f172a]",
+              "sticky bottom-0 z-20 mt-auto border-t border-slate-800/60 bg-[var(--platform-navy,#0f172a)]",
               isSidebarCollapsed ? "p-2" : "p-3 space-y-3",
             )}
           >
@@ -2044,7 +2067,7 @@ export function Layout({
                   >
                     <div
                       className={cn(
-                        "rounded-full bg-[#0f172a] border border-slate-700 flex items-center justify-center text-slate-300 overflow-hidden shadow-sm shrink-0",
+                        "rounded-full bg-[var(--platform-navy,#0f172a)] border border-slate-700 flex items-center justify-center text-slate-300 overflow-hidden shadow-sm shrink-0",
                         isSidebarCollapsed ? "h-8 w-8" : "w-10 h-10",
                       )}
                     >
@@ -2065,7 +2088,7 @@ export function Layout({
                     </div>
                     {!isSidebarCollapsed && (
                       <div className="overflow-hidden flex-1 text-left">
-                        <p className=" font-bold text-white truncate leading-none mb-1.5 font-display group-hover:text-[#4925ee] transition-colors">
+                        <p className=" font-bold text-white truncate leading-none mb-1.5 font-display group-hover:text-[var(--platform-cobalt,#4925ee)] transition-colors">
                           {selectedCompany ? selectedCompany.name : "Setup"}
                         </p>
                         {selectedCompany && (
@@ -2112,7 +2135,7 @@ export function Layout({
                       placeholder={t("Search companies...")}
                       value={companySearchQuery}
                       onChange={(e) => setCompanySearchQuery(e.target.value)}
-                      className="w-full pl-7 pr-3 py-1.5 text-xs bg-slate-50 border-none rounded-lg focus:outline-none focus:ring-1 focus:ring-[#2563EB] text-slate-700 placeholder:text-slate-400"
+                      className="w-full pl-7 pr-3 py-1.5 text-xs bg-slate-50 border-none rounded-lg focus:outline-none focus:ring-1 focus:ring-[var(--platform-cobalt,#2563EB)] text-slate-700 placeholder:text-slate-400"
                       onClick={(e) => e.stopPropagation()}
                       onKeyDown={(e) => e.stopPropagation()}
                     />
@@ -2126,12 +2149,12 @@ export function Layout({
                       className={cn(
                         "flex items-center gap-2.5 p-2 rounded-lg cursor-pointer transition-all duration-200 mb-0.5",
                         selectedCompanyId === company.id
-                          ? "bg-[#EEF4FF] text-[#2563EB] shadow-none"
+                          ? "bg-[var(--platform-tint,#EEF4FF)] text-[var(--platform-cobalt,#2563EB)] shadow-none"
                           : "text-slate-600 hover:bg-slate-50 hover:text-slate-900",
                       )}
                     >
                       <div
-                        className={`w-6 h-6 rounded flex items-center justify-center text-[8px] font-bold relative ${selectedCompanyId === company.id ? "bg-[#DBEAFE] text-[#1D4ED8]" : "bg-slate-100 text-slate-400"}`}
+                        className={`w-6 h-6 rounded flex items-center justify-center text-[8px] font-bold relative ${selectedCompanyId === company.id ? "bg-[var(--platform-outline,#DBEAFE)] text-[var(--platform-hover,#1D4ED8)]" : "bg-slate-100 text-slate-400"}`}
                       >
                         {company.logoUrl ? (
                           <img
@@ -2149,13 +2172,13 @@ export function Layout({
                         {company.name}
                       </span>
                       {selectedCompanyId === company.id && (
-                        <div className="w-1.5 h-1.5 rounded-full bg-[#2563EB]" />
+                        <div className="w-1.5 h-1.5 rounded-full bg-[var(--platform-cobalt,#2563EB)]" />
                       )}
                     </DropdownMenuItem>
                   ))}
                   <DropdownMenuItem
                     onClick={() => setLocation("/onboarding")}
-                    className="flex items-center justify-center gap-2 p-2.5 text-white bg-[#2563EB] font-bold cursor-pointer hover:bg-[#1D4ED8] rounded-[10px] shadow-sm active:scale-95 transition-all text-xs"
+                    className="flex items-center justify-center gap-2 p-2.5 text-white bg-[var(--platform-cobalt,#2563EB)] font-bold cursor-pointer hover:bg-[var(--platform-hover,#1D4ED8)] rounded-[10px] shadow-sm active:scale-95 transition-all text-xs"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>{t("Register Enterprise")}</span>
@@ -2174,7 +2197,7 @@ export function Layout({
           )}
         >
           {/* Top Header */}
-          <header className="admin-header h-[80px] bg-[#F8FAFC]/90 backdrop-blur-md flex items-center justify-between gap-3 px-4 sm:px-6 z-40 sticky top-0 border-b border-slate-200 lg:border-b-0 lg:bg-[#F8FAFC] lg:relative lg:backdrop-blur-none">
+          <header className="admin-header h-[80px] bg-[#F8FAFC]/90 backdrop-blur-md flex items-center justify-between gap-3 px-4 sm:px-6 z-40 sticky top-0 border-b border-slate-200 lg:border-b-0 lg:bg-[var(--platform-canvas,#F8FAFC)] lg:relative lg:backdrop-blur-none">
             {/* Mobile Menu Toggle */}
             <Button
               variant="ghost"
@@ -2192,7 +2215,7 @@ export function Layout({
             {!hideHeaderTitle && (
               <div className="hidden min-w-0 flex-1 items-center gap-4 lg:flex">
                 <div className="min-w-0">
-                  <h1 className="truncate text-[24px] font-bold leading-tight tracking-[-0.015em] text-[#0F172A]">
+                  <h1 className="truncate text-[24px] font-bold leading-tight tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
                     {pageTitle}
                   </h1>
                   {pageSubtitle ? (
@@ -2205,14 +2228,14 @@ export function Layout({
             )}
 
             <div className="ml-auto flex items-center gap-2">
-              <div className="hidden xl:flex items-center h-10 px-3 rounded-[10px] border border-[#E5E7EB] bg-white min-w-[280px] shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+              <div className="hidden xl:flex items-center h-10 px-3 rounded-[10px] border border-[var(--platform-outline,#E5E7EB)] bg-white min-w-[280px] shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                 <Search className="w-4 h-4 text-[#64748B]" />
                 <input
                   aria-label={t("Search")}
                   placeholder={t("Search anything...")}
-                  className="ml-2 flex-1  text-[#0f172a] placeholder:text-[#94a3b8] bg-transparent outline-none"
+                  className="ml-2 flex-1  text-[var(--platform-navy,#0f172a)] placeholder:text-[#94a3b8] bg-transparent outline-none"
                 />
-                <span className="text-[11px] font-semibold text-[#64748B] bg-[#F8FAFC] border border-[#E5E7EB] rounded px-2 py-0.5">
+                <span className="text-[11px] font-semibold text-[#64748B] bg-[var(--platform-canvas,#F8FAFC)] border border-[var(--platform-outline,#E5E7EB)] rounded px-2 py-0.5">
                   Ctrl + K
                 </span>
               </div>
@@ -2222,7 +2245,7 @@ export function Layout({
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="relative h-10 w-10 rounded-full border border-[#E5E7EB] bg-white text-[#64748B] shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                    className="relative h-10 w-10 rounded-full border border-[var(--platform-outline,#E5E7EB)] bg-white text-[#64748B] shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
                   >
                     <Bell className="w-4 h-4" />
                     {totalNotifications > 0 && !isCashier && (
@@ -2373,7 +2396,7 @@ export function Layout({
                   className="w-64 bg-white rounded-2xl shadow-2xl border-slate-200 p-2 mt-2"
                 >
                   <div className="flex items-center justify-start gap-3 p-4 bg-slate-50 rounded-xl mb-2">
-                    <div className="h-9 w-9 rounded-full bg-[#2563EB] flex items-center justify-center text-white font-semibold ">
+                    <div className="h-9 w-9 rounded-full bg-[var(--platform-cobalt,#2563EB)] flex items-center justify-center text-white font-semibold ">
                       {user.name?.charAt(0).toUpperCase()}
                     </div>
                     <div className="flex flex-col space-y-0.5 leading-none">

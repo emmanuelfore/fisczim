@@ -252,7 +252,7 @@ export default function SalesOrderDetailsPage() {
 
   return (
     <Layout>
-      <div className="flex h-full w-full flex-col bg-[#F8FAFC]">
+      <div className="flex h-full w-full flex-col bg-[var(--platform-canvas,#F8FAFC)]">
         {/* Action Bar (Hidden when printing) */}
         <div className="sticky top-0 z-30 flex shrink-0 flex-col gap-3 border-b border-slate-200 bg-white/95 px-6 py-4 backdrop-blur lg:flex-row lg:items-center lg:justify-between print:hidden shadow-sm">
           <div className="flex items-center gap-4">

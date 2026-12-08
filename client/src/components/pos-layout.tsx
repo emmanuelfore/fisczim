@@ -6,7 +6,7 @@ export function PosLayout({ children }: { children: React.ReactNode }) {
 
   if (isLoading) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-slate-50">
+      <div className="h-screen w-screen flex items-center justify-center bg-[var(--platform-page,#f8fafc)]">
         <Loader2 className="animate-spin h-8 w-8 text-primary" />
       </div>
     );
@@ -14,5 +14,5 @@ export function PosLayout({ children }: { children: React.ReactNode }) {
 
   if (!user) return null;
 
-  return <div className="min-h-screen bg-slate-50 font-sans">{children}</div>;
+  return <div className="min-h-screen bg-[var(--platform-page,#f8fafc)] font-sans">{children}</div>;
 }

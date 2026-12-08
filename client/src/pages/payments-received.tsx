@@ -308,11 +308,11 @@ function PaymentStatCard({
   }[tone];
 
   return (
-    <Card className="rounded-[14px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+    <Card className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
       <CardContent className="flex items-center justify-between gap-3 p-3.5">
         <div className="min-w-0">
           <p className="text-xs font-medium text-[#64748B]">{label}</p>
-          <p className="mt-1 truncate text-[22px] font-bold leading-none tracking-tight text-[#0F172A]">
+          <p className="mt-1 truncate text-[22px] font-bold leading-none tracking-tight text-[var(--platform-navy,#0F172A)]">
             {value}
           </p>
           <p className="mt-1.5 truncate text-[11px] font-semibold text-[#64748B]">
@@ -429,7 +429,7 @@ export default function PaymentsReceivedPage() {
         <div className="space-y-4">
           <Button
             variant="outline"
-            className="h-9 rounded-[10px] border-[#E5E7EB] bg-white  font-semibold text-[#0F172A] shadow-none hover:bg-[#F8FAFC]"
+            className="h-9 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white  font-semibold text-[var(--platform-navy,#0F172A)] shadow-none hover:bg-[var(--platform-tint,#F8FAFC)]"
             onClick={() => setLocation("/payments-received")}
           >
             <ArrowLeft className="mr-2 h-4 w-4" /> Back to payments
@@ -454,7 +454,7 @@ export default function PaymentsReceivedPage() {
         <div className="flex justify-end">
           <Button
             variant="outline"
-            className="h-10 rounded-[10px] border-[#E5E7EB] bg-white px-4  font-semibold text-[#0F172A] shadow-none hover:bg-[#F8FAFC]"
+            className="h-10 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white px-4  font-semibold text-[var(--platform-navy,#0F172A)] shadow-none hover:bg-[var(--platform-tint,#F8FAFC)]"
             onClick={exportPayments}
           >
             <Download className="mr-2 h-4 w-4 text-[#64748B]" /> Export
@@ -488,14 +488,14 @@ export default function PaymentsReceivedPage() {
           />
         </div>
 
-        <Card className="overflow-hidden rounded-[14px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <Card className="overflow-hidden rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <CardContent className="space-y-4 p-4">
             <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
               <div className="relative min-w-0 flex-1">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
                 <Input
                   placeholder="Search invoice, customer, reference, method..."
-                  className="h-10 rounded-[10px] border-[#E5E7EB] bg-white pl-9  font-medium text-[#0F172A] placeholder:text-[#94A3B8] focus-visible:ring-[#2563EB]"
+                  className="h-10 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white pl-9  font-medium text-[var(--platform-navy,#0F172A)] placeholder:text-[#94A3B8] focus-visible:ring-[var(--platform-cobalt,#2563EB)]"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -504,14 +504,14 @@ export default function PaymentsReceivedPage() {
                 <PopoverTrigger asChild>
                   <Button
                     variant="outline"
-                    className="h-10 justify-start rounded-[10px] border-[#E5E7EB] bg-white px-3  font-semibold text-[#0F172A] shadow-none lg:w-[235px]"
+                    className="h-10 justify-start rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white px-3  font-semibold text-[var(--platform-navy,#0F172A)] shadow-none lg:w-[235px]"
                   >
-                    <CalendarIcon className="mr-2 h-4 w-4 text-[#2563EB]" />
+                    <CalendarIcon className="mr-2 h-4 w-4 text-[var(--platform-cobalt,#2563EB)]" />
                     {selectedRangeLabel}
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent
-                  className="w-auto rounded-[14px] border-[#E5E7EB] p-0 shadow-lg"
+                  className="w-auto rounded-[14px] border-[var(--platform-outline,#E5E7EB)] p-0 shadow-lg"
                   align="end"
                 >
                   <Calendar
@@ -539,7 +539,7 @@ export default function PaymentsReceivedPage() {
           </CardContent>
         </Card>
 
-        <Card className="overflow-hidden rounded-[14px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <Card className="overflow-hidden rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <CardContent className="p-0">
             {paymentsLoading ? (
               <div className="flex h-56 items-center justify-center text-[#64748B]">
@@ -547,10 +547,10 @@ export default function PaymentsReceivedPage() {
               </div>
             ) : filtered.length === 0 ? (
               <div className="flex h-56 flex-col items-center justify-center gap-3 text-[#64748B]">
-                <div className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-[#E5E7EB] bg-[#F8FAFC]">
+                <div className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-[var(--platform-canvas,#F8FAFC)]">
                   <CreditCard className="h-6 w-6 text-[#94A3B8]" />
                 </div>
-                <p className=" font-semibold text-[#0F172A]">
+                <p className=" font-semibold text-[var(--platform-navy,#0F172A)]">
                   No payments found
                 </p>
               </div>
@@ -624,7 +624,7 @@ export default function PaymentsReceivedPage() {
                   <col className="w-[10%]" />
                 </colgroup>
                 <TableHeader>
-                  <TableRow className="border-[#E5E7EB] bg-[#F8FAFC] hover:bg-[#F8FAFC]">
+                  <TableRow className="border-[var(--platform-outline,#E5E7EB)] bg-[var(--platform-canvas,#F8FAFC)] hover:bg-[var(--platform-tint,#F8FAFC)]">
                     <TableHead className="h-10 pl-4 text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
                       Date
                     </TableHead>
@@ -654,7 +654,7 @@ export default function PaymentsReceivedPage() {
                     return (
                       <TableRow
                         key={payment.id}
-                        className="h-12 cursor-pointer border-b border-[#F1F5F9] bg-white transition-colors hover:bg-[#F8FAFC]"
+                        className="h-12 cursor-pointer border-b border-[var(--platform-tint,#F1F5F9)] bg-white transition-colors hover:bg-[var(--platform-tint,#F8FAFC)]"
                         onClick={() =>
                           setLocation(`/payments-received/${payment.id}`)
                         }
@@ -668,7 +668,7 @@ export default function PaymentsReceivedPage() {
                               href={`/invoices/${payment.invoiceId}`}
                               onClick={(event) => event.stopPropagation()}
                             >
-                              <span className="block truncate font-mono text-xs font-bold text-[#2563EB] hover:underline">
+                              <span className="block truncate font-mono text-xs font-bold text-[var(--platform-cobalt,#2563EB)] hover:underline">
                                 {payment.invoiceNumber ||
                                   `#${payment.invoiceId}`}
                               </span>
@@ -680,7 +680,7 @@ export default function PaymentsReceivedPage() {
                           )}
                         </TableCell>
                         <TableCell className="py-2 pr-2">
-                          <span className="block truncate text-xs font-semibold text-[#0F172A]">
+                          <span className="block truncate text-xs font-semibold text-[var(--platform-navy,#0F172A)]">
                             {payment.customerName || "Walk-in"}
                           </span>
                           {payment.customerEmail && (
@@ -697,7 +697,7 @@ export default function PaymentsReceivedPage() {
                             {payment.reference || "N/A"}
                           </span>
                         </TableCell>
-                        <TableCell className="whitespace-nowrap py-2 text-right text-xs font-bold text-[#0F172A]">
+                        <TableCell className="whitespace-nowrap py-2 text-right text-xs font-bold text-[var(--platform-navy,#0F172A)]">
                           {currencyLabel(payment.currency)}{" "}
                           {Number(payment.amount || 0).toFixed(2)}
                         </TableCell>
@@ -709,7 +709,7 @@ export default function PaymentsReceivedPage() {
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-7 w-7 rounded-[9px] text-[#64748B] hover:bg-blue-50 hover:text-[#2563EB]"
+                              className="h-7 w-7 rounded-[9px] text-[#64748B] hover:bg-blue-50 hover:text-[var(--platform-cobalt,#2563EB)]"
                               onClick={() =>
                                 setLocation(`/payments-received/${payment.id}`)
                               }

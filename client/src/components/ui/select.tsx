@@ -129,7 +129,7 @@ const SelectTrigger = React.forwardRef<
     ref={ref}
     disabled={isDisabled}
     className={cn(
-      "flex h-10 w-full items-center justify-between rounded-[10px] border border-[#E5E7EB] bg-white px-3 py-2 font-semibold text-[#0F172A] shadow-none ring-offset-background transition-colors focus:border-[#BFDBFE] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15 disabled:cursor-not-allowed disabled:bg-[#F8FAFC] disabled:opacity-70 [&>span]:line-clamp-1 text-left",
+      "flex h-10 w-full items-center justify-between rounded-[10px] border border-[var(--platform-field-border,#E5E7EB)] bg-[var(--platform-field,#fff)] px-3 py-2 font-semibold text-[var(--platform-navy,#0F172A)] shadow-none ring-offset-background transition-colors focus:border-[var(--platform-cobalt,#BFDBFE)] focus:outline-none focus:ring-2 focus:ring-ring/[0.15] disabled:cursor-not-allowed disabled:bg-[var(--platform-canvas,#F8FAFC)] disabled:opacity-70 [&>span]:line-clamp-1 text-left",
       className
     )}
     {...props}
@@ -166,7 +166,7 @@ const SelectContent = React.forwardRef<
     <PopoverContent
       ref={ref}
       className={cn(
-        "w-[var(--radix-popover-trigger-width)] p-0 rounded-[14px] border border-[#E5E7EB] bg-white text-[#0F172A] shadow-[0_12px_32px_rgba(15,23,42,0.08)] overflow-hidden",
+        "w-[var(--radix-popover-trigger-width)] p-0 rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white text-[var(--platform-navy,#0F172A)] shadow-[0_12px_32px_rgba(15,23,42,0.08)] overflow-hidden",
         className
       )}
       align="start"
@@ -205,7 +205,7 @@ const SelectItem = React.forwardRef<
         setOpen(false);
       }}
       className={cn(
-        "relative flex w-full cursor-default select-none items-center rounded-[10px] py-2 pl-8 pr-2 font-medium outline-none data-[disabled='true']:pointer-events-none data-[disabled='true']:opacity-50 aria-selected:bg-[#EFF6FF] aria-selected:text-[#1D4ED8]",
+        "relative flex w-full cursor-default select-none items-center rounded-[10px] py-2 pl-8 pr-2 font-medium outline-none data-[disabled='true']:pointer-events-none data-[disabled='true']:opacity-50 aria-selected:bg-[var(--platform-tint,#EFF6FF)] aria-selected:text-[var(--platform-hover,#1D4ED8)]",
         className
       )}
       {...props}

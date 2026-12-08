@@ -723,7 +723,7 @@ export default function InvoiceDetailsPage() {
         </div>
 
         {/* ── RIGHT: invoice preview ── */}
-        <div className="flex min-h-[calc(100vh-104px)] min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <div className="flex min-h-[calc(100vh-104px)] min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           {isLoading ? (
             <div className="flex items-center justify-center h-full">
               <LoadingRows rows={5} />

@@ -14,6 +14,15 @@ export default {
         "4xl": "4rem",
       },
       colors: {
+        "fs-navy": "rgb(var(--fs-navy) / <alpha-value>)",
+        "fs-cobalt": "rgb(var(--fs-cobalt) / <alpha-value>)",
+        "fs-hover": "rgb(var(--fs-hover) / <alpha-value>)",
+        "fs-canvas": "rgb(var(--fs-canvas) / <alpha-value>)",
+        "fs-outline": "rgb(var(--fs-outline) / <alpha-value>)",
+        "fs-tint": "rgb(var(--fs-tint) / <alpha-value>)",
+        "fs-field": "rgb(var(--fs-field) / <alpha-value>)",
+        "fs-field-border": "rgb(var(--fs-field-border) / <alpha-value>)",
+        "fs-highlight": "rgb(var(--fs-highlight) / <alpha-value>)",
         // Flat / base colors (regular buttons)
         background: "hsl(var(--background) / <alpha-value>)",
         foreground: "hsl(var(--foreground) / <alpha-value>)",

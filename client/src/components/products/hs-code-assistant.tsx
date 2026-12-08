@@ -76,14 +76,14 @@ export function HsCodeAssistant({
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="rounded-lg bg-white px-2 py-1 font-mono  font-bold text-[#0F172A] ring-1 ring-slate-200">
+                      <span className="rounded-lg bg-white px-2 py-1 font-mono  font-bold text-[var(--platform-navy,#0F172A)] ring-1 ring-slate-200">
                         {suggestion.code}
                       </span>
                       <span className="truncate text-[11px] font-semibold text-[#64748B]">
                         {suggestion.chapter}
                       </span>
                     </div>
-                    <p className="mt-1  font-semibold text-[#0F172A]">
+                    <p className="mt-1  font-semibold text-[var(--platform-navy,#0F172A)]">
                       {suggestion.title}
                     </p>
                   </div>

@@ -123,7 +123,7 @@ export function FeatureSettings({ formData, setFormData }: Props) {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-lg font-bold text-[#0F172A]">{t("Modules & Features")}</h2>
+        <h2 className="text-lg font-bold text-[var(--platform-navy,#0F172A)]">{t("Modules & Features")}</h2>
         <p className="mt-1 text-sm text-[#64748B]">
           {t("Choose the modules this company sees. Disabled modules are hidden from the sidebar. Use App Mode to change the primary workspace.")}
         </p>
@@ -139,7 +139,7 @@ export function FeatureSettings({ formData, setFormData }: Props) {
           const isEnabled = isFeatureModuleEnabled(features, mod.key as any, featureContext);
 
           return (
-            <Card key={mod.key} className="border border-[#E5E7EB] shadow-sm">
+            <Card key={mod.key} className="border border-[var(--platform-outline,#E5E7EB)] shadow-sm">
               <CardContent className="p-5 flex items-start gap-4">
                 <div className={`mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${isEnabled ? "bg-blue-50 text-blue-600" : "bg-slate-100 text-slate-400"}`}>
                   <Icon className="h-5 w-5" />

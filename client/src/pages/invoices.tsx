@@ -549,7 +549,7 @@ function StatCard({ label, value, trend, trendTone = "green" }: StatCardProps) {
       <p className="text-[11px] font-bold uppercase tracking-wide text-[#64748B]">
         {label}
       </p>
-      <p className="mt-1 text-2xl font-black leading-none tracking-tight text-[#0F172A]">
+      <p className="mt-1 text-2xl font-black leading-none tracking-tight text-[var(--platform-navy,#0F172A)]">
         {value}
       </p>
       <p
@@ -570,20 +570,20 @@ function BillingPageActions({ onExport }: { onExport: () => void }) {
     <div className="flex w-full flex-col justify-end gap-2 sm:flex-row sm:flex-wrap">
       <Button
         variant="outline"
-        className="h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white px-4  font-semibold text-[#0F172A] shadow-none hover:bg-[#F8FAFC] sm:w-auto"
+        className="h-10 w-full rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white px-4  font-semibold text-[var(--platform-navy,#0F172A)] shadow-none hover:bg-[var(--platform-tint,#F8FAFC)] sm:w-auto"
         onClick={onExport}
       >
         <Download className="h-4 w-4 text-[#64748B]" /> Export
       </Button>
       <Button
         variant="outline"
-        className="h-10 w-full rounded-[10px] border-[#E5E7EB] bg-white px-4  font-semibold text-[#0F172A] shadow-none hover:bg-[#F8FAFC] sm:w-auto"
+        className="h-10 w-full rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white px-4  font-semibold text-[var(--platform-navy,#0F172A)] shadow-none hover:bg-[var(--platform-tint,#F8FAFC)] sm:w-auto"
         onClick={() => setLocation("/invoices/new?type=Quotation")}
       >
         <ClipboardList className="h-4 w-4 text-[#64748B]" /> New Quotation
       </Button>
       <Link href="/invoices/new">
-        <Button className="h-10 w-full rounded-[10px] border border-[#0F172A] bg-[#0F172A] px-4  font-semibold text-white shadow-[0_1px_2px_rgba(15,23,42,0.18)] hover:bg-[#1E293B] sm:w-auto">
+        <Button className="h-10 w-full rounded-[10px] border border-[var(--platform-navy,#0F172A)] bg-[var(--platform-navy,#0F172A)] px-4  font-semibold text-white shadow-[0_1px_2px_rgba(15,23,42,0.18)] hover:bg-[#1E293B] sm:w-auto">
           <Plus className="h-4 w-4" /> Create Invoice
         </Button>
       </Link>
@@ -610,10 +610,10 @@ function StatusPill({
     fiscalized: "border-[#BBF7D0] bg-[#F0FDF4] text-[#166534]",
     pending: "border-[#FED7AA] bg-[#FFF7ED] text-[#9A3412]",
     failed: "border-[#FCA5A5] bg-[#FEF2F2] text-[#991B1B]",
-    draft: "border-[#D1D5DB] bg-[#F8FAFC] text-[#64748B]",
-    issued: "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]",
-    paid: "border-[#BFDBFE] bg-[#EFF6FF] text-[#1D4ED8]",
-    unpaid: "border-[#E5E7EB] bg-[#F8FAFC] text-[#475569]",
+    draft: "border-[#D1D5DB] bg-[var(--platform-canvas,#F8FAFC)] text-[#64748B]",
+    issued: "border-[#BFDBFE] bg-[var(--platform-tint,#EFF6FF)] text-[var(--platform-hover,#1D4ED8)]",
+    paid: "border-[#BFDBFE] bg-[var(--platform-tint,#EFF6FF)] text-[var(--platform-hover,#1D4ED8)]",
+    unpaid: "border-[var(--platform-outline,#E5E7EB)] bg-[var(--platform-canvas,#F8FAFC)] text-[#475569]",
     partial: "border-[#DDD6FE] bg-[#F5F3FF] text-[#6D28D9]",
   };
 
@@ -642,7 +642,7 @@ function DocumentTypePill({ invoice }: { invoice: any }) {
   const isQuote = rawType.includes("quote") || rawType.includes("quotation");
   
   let label = "Invoice";
-  let className = "bg-[#EFF6FF] text-[#1D4ED8] border-[#BFDBFE]"; // default Invoice (Blue)
+  let className = "bg-[var(--platform-tint,#EFF6FF)] text-[var(--platform-hover,#1D4ED8)] border-[#BFDBFE]"; // default Invoice (Blue)
 
   if (isCredit) {
     label = "Credit note";
@@ -761,8 +761,8 @@ function QuickChip({
     { active: string; idle: string }
   > = {
     default: {
-      active: "border-[#CBD5E1] bg-[#0F172A] text-white",
-      idle: "border-[#E5E7EB] bg-[#F8FAFC] text-[#475569]",
+      active: "border-[#CBD5E1] bg-[var(--platform-navy,#0F172A)] text-white",
+      idle: "border-[var(--platform-outline,#E5E7EB)] bg-[var(--platform-canvas,#F8FAFC)] text-[#475569]",
     },
     green: {
       active: "border-[#86EFAC] bg-[#F0FDF4] text-[#166534]",
@@ -1164,7 +1164,7 @@ export default function InvoicesPage() {
                   <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
                   <Input
                     placeholder="Search invoice, customer, VAT number..."
-                    className="h-10 rounded-[10px] border-[#E5E7EB] bg-white pl-9  font-medium text-[#0F172A] placeholder:text-[#94A3B8] focus-visible:ring-[#94A3B8]"
+                    className="h-10 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white pl-9  font-medium text-[var(--platform-navy,#0F172A)] placeholder:text-[#94A3B8] focus-visible:ring-[#94A3B8]"
                     value={searchTerm}
                     onChange={(e) =>
                       handleFilterChange(setSearchTerm, e.target.value)
@@ -1178,7 +1178,7 @@ export default function InvoicesPage() {
                       handleFilterChange(setStatusFilter, v)
                     }
                   >
-                    <SelectTrigger className="h-10 rounded-[10px] border-[#E5E7EB] bg-white  font-semibold text-[#0F172A] lg:w-[145px]">
+                    <SelectTrigger className="h-10 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white  font-semibold text-[var(--platform-navy,#0F172A)] lg:w-[145px]">
                       <SelectValue placeholder="Status" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1194,7 +1194,7 @@ export default function InvoicesPage() {
                     value={typeFilter}
                     onValueChange={(v) => handleFilterChange(setTypeFilter, v)}
                   >
-                    <SelectTrigger className="h-10 rounded-[10px] border-[#E5E7EB] bg-white  font-semibold text-[#0F172A] lg:w-[135px]">
+                    <SelectTrigger className="h-10 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white  font-semibold text-[var(--platform-navy,#0F172A)] lg:w-[135px]">
                       <SelectValue placeholder="Type" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1211,7 +1211,7 @@ export default function InvoicesPage() {
                       handleFilterChange(setCustomerFilter, v)
                     }
                   >
-                    <SelectTrigger className="h-10 rounded-[10px] border-[#E5E7EB] bg-white  font-semibold text-[#0F172A] lg:w-[155px]">
+                    <SelectTrigger className="h-10 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white  font-semibold text-[var(--platform-navy,#0F172A)] lg:w-[155px]">
                       <SelectValue placeholder="Customer" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1228,7 +1228,7 @@ export default function InvoicesPage() {
                       <Button
                         variant="outline"
                         className={cn(
-                          "h-10 justify-start rounded-[10px] border-[#E5E7EB] bg-white px-3  font-semibold text-[#0F172A] shadow-none lg:w-[175px]",
+                          "h-10 justify-start rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white px-3  font-semibold text-[var(--platform-navy,#0F172A)] shadow-none lg:w-[175px]",
                           !dateRange && "text-[#64748B]",
                         )}
                       >
@@ -1241,7 +1241,7 @@ export default function InvoicesPage() {
                       </Button>
                     </PopoverTrigger>
                     <PopoverContent
-                      className="w-auto rounded-[14px] border-[#E5E7EB] p-0 shadow-lg"
+                      className="w-auto rounded-[14px] border-[var(--platform-outline,#E5E7EB)] p-0 shadow-lg"
                       align="start"
                     >
                       <Calendar
@@ -1258,7 +1258,7 @@ export default function InvoicesPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-10 rounded-[10px] px-3  font-semibold text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+                    className="h-10 rounded-[10px] px-3  font-semibold text-[#64748B] hover:bg-[var(--platform-tint,#F8FAFC)] hover:text-[var(--platform-navy,#0F172A)]"
                     onClick={clearFilters}
                   >
                     Clear filters
@@ -1344,16 +1344,16 @@ export default function InvoicesPage() {
                 </div>
               ) : displayedInvoices.length === 0 ? (
                 <div className="flex h-56 flex-col items-center justify-center gap-3 text-[#64748B]">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-[#E5E7EB] bg-[#F8FAFC]">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-[var(--platform-canvas,#F8FAFC)]">
                     <FileText className="h-6 w-6 text-[#94A3B8]" />
                   </div>
-                  <p className=" font-semibold text-[#0F172A]">
+                  <p className=" font-semibold text-[var(--platform-navy,#0F172A)]">
                     No invoices found
                   </p>
                   <Link href="/invoices/new">
                     <Button
                       variant="link"
-                      className="h-auto p-0  font-semibold text-[#0F172A]"
+                      className="h-auto p-0  font-semibold text-[var(--platform-navy,#0F172A)]"
                     >
                       Create your first invoice
                     </Button>
@@ -1378,7 +1378,7 @@ export default function InvoicesPage() {
                         <div
                           key={invoice.id}
                           className={cn(
-                            "flex flex-col gap-3 rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-sm transition-shadow hover:shadow-md",
+                            "flex flex-col gap-3 rounded-xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-sm transition-shadow hover:shadow-md",
                             hasError && "border-red-200 bg-red-50/40"
                           )}
                           onClick={() => setLocation(`/invoices/${invoice.id}`)}
@@ -1398,7 +1398,7 @@ export default function InvoicesPage() {
                                 </Tooltip>
                               )}
                               <div className="flex flex-col">
-                                <span className="font-mono font-bold text-[#0F172A]">
+                                <span className="font-mono font-bold text-[var(--platform-navy,#0F172A)]">
                                   {invoice.invoiceNumber}
                                 </span>
                                 <span className="text-xs text-[#64748B] font-medium">
@@ -1417,7 +1417,7 @@ export default function InvoicesPage() {
                               </div>
                             </div>
                             <div className="text-right">
-                              <span className="font-bold text-[#0F172A] block">
+                              <span className="font-bold text-[var(--platform-navy,#0F172A)] block">
                                 {formatMoney(invoice.currency, invoice.total)}
                               </span>
                               <DocumentTypePill invoice={invoice} />
@@ -1427,7 +1427,7 @@ export default function InvoicesPage() {
                           <div className="flex items-center justify-between text-sm">
                             <div className="flex flex-col">
                               <span className="text-xs font-semibold text-[#64748B] uppercase">Customer</span>
-                              <span className="font-semibold text-[#0F172A]">
+                              <span className="font-semibold text-[var(--platform-navy,#0F172A)]">
                                 {formatCustomerName(invoice.customer?.name)}
                               </span>
                             </div>
@@ -1456,7 +1456,7 @@ export default function InvoicesPage() {
                           {["issued", "fiscalized", "partial"].includes(
                             invoice.status || "",
                           ) && (
-                            <div className="flex justify-end gap-2 pt-2 border-t border-[#F1F5F9]">
+                            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--platform-tint,#F1F5F9)]">
                               <Button
                                 size="sm"
                                 variant="outline"
@@ -1489,7 +1489,7 @@ export default function InvoicesPage() {
                   <div className="hidden md:block overflow-x-auto min-w-0">
                     <table className="w-full text-left">
                     <thead>
-                      <tr className="bg-[#F8FAFC] border-b border-[#E5E7EB]">
+                      <tr className="bg-[var(--platform-canvas,#F8FAFC)] border-b border-[var(--platform-outline,#E5E7EB)]">
                         <th className="px-5 py-3 font-semibold text-[#64748B] uppercase tracking-wide text-[12px] w-[30%] md:w-auto">
                           Invoice #
                         </th>
@@ -1531,7 +1531,7 @@ export default function InvoicesPage() {
                           <tr
                             key={invoice.id}
                             className={cn(
-                              "group border-b border-[#F1F5F9] transition-colors hover:bg-[#F8FAFC] cursor-pointer",
+                              "group border-b border-[var(--platform-tint,#F1F5F9)] transition-colors hover:bg-[var(--platform-tint,#F8FAFC)] cursor-pointer",
                               hasError && "bg-red-50/40 hover:bg-red-50/70",
                             )}
                             onClick={() =>
@@ -1556,7 +1556,7 @@ export default function InvoicesPage() {
                                   </Tooltip>
                                 )}
                                 <div className="flex flex-col gap-1">
-                                  <span className="font-mono font-bold text-[#0F172A]">
+                                  <span className="font-mono font-bold text-[var(--platform-navy,#0F172A)]">
                                     {invoice.invoiceNumber}
                                   </span>
                                   <DocumentTypePill invoice={invoice} />
@@ -1574,7 +1574,7 @@ export default function InvoicesPage() {
                               <span
                                 className={cn(
                                   invoice.customerId
-                                    ? "font-semibold text-[#0F172A]"
+                                    ? "font-semibold text-[var(--platform-navy,#0F172A)]"
                                     : "font-medium text-[#64748B]",
                                 )}
                               >
@@ -1599,7 +1599,7 @@ export default function InvoicesPage() {
                             <td className="hidden lg:table-cell whitespace-nowrap px-5 py-4 font-semibold text-slate-700">
                               {invoice.createdByName || "System"}
                             </td>
-                            <td className="whitespace-nowrap px-5 py-4 text-right font-bold text-[#0F172A]">
+                            <td className="whitespace-nowrap px-5 py-4 text-right font-bold text-[var(--platform-navy,#0F172A)]">
                               {formatMoney(invoice.currency, invoice.total)}
                             </td>
                             <td className="hidden sm:table-cell px-5 py-4">
@@ -1631,7 +1631,7 @@ export default function InvoicesPage() {
                                     <Button
                                       variant="ghost"
                                       size="icon"
-                                      className="h-8 w-8 rounded-[10px] text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+                                      className="h-8 w-8 rounded-[10px] text-[#64748B] hover:bg-[var(--platform-tint,#F8FAFC)] hover:text-[var(--platform-navy,#0F172A)]"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setLocation(`/invoices/${invoice.id}`);
@@ -1647,7 +1647,7 @@ export default function InvoicesPage() {
                                     <Button
                                       variant="ghost"
                                       size="icon"
-                                      className="h-8 w-8 rounded-[10px] text-[#64748B] hover:bg-slate-100 hover:text-[#0F172A]"
+                                      className="h-8 w-8 rounded-[10px] text-[#64748B] hover:bg-slate-100 hover:text-[var(--platform-navy,#0F172A)]"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         setLocation(`/invoices/${invoice.id}?print=true`);
@@ -1663,7 +1663,7 @@ export default function InvoicesPage() {
                                     <Button
                                       variant="ghost"
                                       size="icon"
-                                      className="h-8 w-8 rounded-[10px] text-[#64748B] hover:bg-slate-100 hover:text-[#0F172A]"
+                                      className="h-8 w-8 rounded-[10px] text-[#64748B] hover:bg-slate-100 hover:text-[var(--platform-navy,#0F172A)]"
                                       onClick={(e) => {
                                         e.stopPropagation();
                                         downloadInvoicePdf(invoice);
@@ -1688,7 +1688,7 @@ export default function InvoicesPage() {
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent
                                     align="end"
-                                    className="w-48 rounded-[14px] border-[#E5E7EB] p-2 shadow-lg"
+                                    className="w-48 rounded-[14px] border-[var(--platform-outline,#E5E7EB)] p-2 shadow-lg"
                                   >
                                     <DropdownMenuItem
                                       onClick={(e) => {
@@ -1719,7 +1719,7 @@ export default function InvoicesPage() {
                                           e.stopPropagation();
                                           handleIssue(invoice);
                                         }}
-                                        className="rounded-[10px] text-xs text-[#0F172A]"
+                                        className="rounded-[10px] text-xs text-[var(--platform-navy,#0F172A)]"
                                         disabled={loadingId === invoice.id}
                                       >
                                         {loadingId === invoice.id ? (
@@ -1737,7 +1737,7 @@ export default function InvoicesPage() {
                                             e.stopPropagation();
                                             handleFiscalize(invoice.id);
                                           }}
-                                          className="rounded-[10px] text-xs text-[#0F172A]"
+                                          className="rounded-[10px] text-xs text-[var(--platform-navy,#0F172A)]"
                                           disabled={loadingId === invoice.id}
                                         >
                                           {loadingId === invoice.id ? (
@@ -1830,7 +1830,7 @@ export default function InvoicesPage() {
 
               {/* Pagination */}
               {!isLoading && displayedInvoices.length > 0 && (
-                <div className="flex flex-col items-center justify-between gap-4 border-t border-[#E5E7EB] bg-white px-5 py-4 sm:flex-row">
+                <div className="flex flex-col items-center justify-between gap-4 border-t border-[var(--platform-outline,#E5E7EB)] bg-white px-5 py-4 sm:flex-row">
                   <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
                     <span className="text-xs font-semibold text-[#64748B]">
                       Rows per page
@@ -1842,7 +1842,7 @@ export default function InvoicesPage() {
                         setPage(1);
                       }}
                     >
-                      <SelectTrigger className="h-8 w-[76px] rounded-[10px] border-[#E5E7EB] bg-white text-xs font-bold text-[#0F172A]">
+                      <SelectTrigger className="h-8 w-[76px] rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white text-xs font-bold text-[var(--platform-navy,#0F172A)]">
                         <SelectValue placeholder="20" />
                       </SelectTrigger>
                       <SelectContent>
@@ -1863,19 +1863,19 @@ export default function InvoicesPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="h-8 rounded-[10px] border-[#E5E7EB] bg-white px-3 text-xs font-semibold shadow-none"
+                      className="h-8 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white px-3 text-xs font-semibold shadow-none"
                       onClick={() => setPage((p) => Math.max(1, p - 1))}
                       disabled={page === 1 || isLoading}
                     >
                       Prev
                     </Button>
-                    <span className="rounded-[10px] border border-[#E5E7EB] bg-[#F8FAFC] px-3 py-1.5 text-xs font-bold text-[#0F172A]">
+                    <span className="rounded-[10px] border border-[var(--platform-outline,#E5E7EB)] bg-[var(--platform-canvas,#F8FAFC)] px-3 py-1.5 text-xs font-bold text-[var(--platform-navy,#0F172A)]">
                       {page} / {totalPages || 1}
                     </span>
                     <Button
                       variant="outline"
                       size="sm"
-                      className="h-8 rounded-[10px] border-[#E5E7EB] bg-white px-3 text-xs font-semibold shadow-none"
+                      className="h-8 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white px-3 text-xs font-semibold shadow-none"
                       onClick={() =>
                         setPage((p) => Math.min(totalPages, p + 1))
                       }

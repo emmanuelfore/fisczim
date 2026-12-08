@@ -47,15 +47,15 @@ export default function CashCollectionReportPage() {
               <PopoverTrigger asChild>
                 <Button
                   variant="outline"
-                  className="h-10 rounded-[10px] border-[#E5E7EB] bg-white px-3  font-semibold text-[#0F172A] shadow-none justify-start lg:w-[235px]"
+                  className="h-10 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white px-3  font-semibold text-[var(--platform-navy,#0F172A)] shadow-none justify-start lg:w-[235px]"
                 >
-                  <CalendarIcon className="mr-2 h-4 w-4 text-[#2563EB]" />
+                  <CalendarIcon className="mr-2 h-4 w-4 text-[var(--platform-cobalt,#2563EB)]" />
                   {format(dateRange.from, "dd MMM")} –{" "}
                   {format(dateRange.to, "dd MMM yyyy")}
                 </Button>
               </PopoverTrigger>
               <PopoverContent
-                className="w-auto rounded-[14px] border-[#E5E7EB] p-0 shadow-lg"
+                className="w-auto rounded-[14px] border-[var(--platform-outline,#E5E7EB)] p-0 shadow-lg"
                 align="end"
               >
                 <Calendar
@@ -79,7 +79,7 @@ export default function CashCollectionReportPage() {
 
             <Button
               variant="outline"
-              className="h-10 rounded-[10px] border-[#E5E7EB] bg-white px-4  font-semibold text-[#0F172A] shadow-none hover:bg-[#F8FAFC]"
+              className="h-10 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white px-4  font-semibold text-[var(--platform-navy,#0F172A)] shadow-none hover:bg-[var(--platform-tint,#F8FAFC)]"
               onClick={() => window.print()}
             >
               <Printer className="mr-2 h-4 w-4 text-[#64748B]" />
@@ -89,7 +89,7 @@ export default function CashCollectionReportPage() {
         </div>
 
         {/* Report content */}
-        <Card className="overflow-hidden rounded-[14px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <Card className="overflow-hidden rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           <CardContent className="p-0">
             <CashCollectionReport
               companyId={companyId}

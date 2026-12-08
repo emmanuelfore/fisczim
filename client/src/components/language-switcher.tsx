@@ -31,7 +31,7 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
           <Button
             variant="ghost"
             size="icon"
-            className="relative h-10 w-10 rounded-full border border-[#E5E7EB] bg-white text-[#64748B] shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+            className="relative h-10 w-10 rounded-full border border-[var(--platform-outline,#E5E7EB)] bg-white text-[#64748B] shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
             title={t("Language")}
           >
             <Languages className="w-4 h-4" />

@@ -15,11 +15,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 // LEKAKU Admin Sidebar — structure + theme per spec, but keeps original menu items
-const SIDEBAR_BG = "#FAF8F2";
-const SIDEBAR_BORDER = "#EDE9DD";
-const SIDEBAR_TEXT = "#10231A";
+const SIDEBAR_BG = "var(--platform-canvas, #FAF8F2)";
+const SIDEBAR_BORDER = "var(--platform-outline, #EDE9DD)";
+const SIDEBAR_TEXT = "var(--platform-navy, #10231A)";
 const SIDEBAR_MUTED = "#5A6660";
-const SIDEBAR_ACTIVE = "#1B4F9C";
+const SIDEBAR_ACTIVE = "var(--platform-cobalt, #1B4F9C)";
 
 type NavItem = {
   label: string;

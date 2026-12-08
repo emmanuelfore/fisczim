@@ -282,15 +282,15 @@ export default function Dashboard() {
   if (!activeCompany) {
     return (
       <Layout>
-        <div className="min-h-[420px] rounded-2xl border border-[#E5E7EB] bg-white p-10 flex flex-col items-center justify-center text-center">
-          <h2 className="text-xl font-bold text-[#071437]">
+        <div className="min-h-[420px] rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-10 flex flex-col items-center justify-center text-center">
+          <h2 className="text-xl font-bold text-[var(--platform-navy,#071437)]">
             {t("No company selected")}
           </h2>
           <p className=" text-[#64748B] mt-2">
             {t("Select or create a business to load dashboard metrics.")}
           </p>
           <Link href="/onboarding">
-            <Button className="mt-6 h-11 rounded-[10px] bg-[#155EEF] hover:bg-[#1D4ED8]">
+            <Button className="mt-6 h-11 rounded-[10px] bg-[var(--platform-cobalt,#155EEF)] hover:bg-[var(--platform-hover,#1D4ED8)]">
               {t("Setup Business")}
             </Button>
           </Link>
@@ -304,7 +304,7 @@ export default function Dashboard() {
       <div className="space-y-5">
         {branches.length > 1 && (
           <div className="flex items-center gap-2 text-sm text-[#475569]">
-            <span className="font-semibold text-[#0F172A]">{t("Dashboard")}</span>
+            <span className="font-semibold text-[var(--platform-navy,#0F172A)]">{t("Dashboard")}</span>
             <span aria-hidden="true">·</span>
             <span>
               {selectedBranch
@@ -317,7 +317,7 @@ export default function Dashboard() {
           <section className="mt-0 mb-0 flex justify-end">
             <div className="flex flex-wrap justify-end gap-2">
               <Link href="/invoices/new">
-                <Button className="h-10 w-[148px] rounded-[10px] bg-[#2563EB] hover:bg-[#1D4ED8] text-white font-semibold ">
+                <Button className="h-10 w-[148px] rounded-[10px] bg-[var(--platform-cobalt,#2563EB)] hover:bg-[var(--platform-hover,#1D4ED8)] text-white font-semibold ">
                   {t("Create Invoice")}
                 </Button>
               </Link>
@@ -325,7 +325,7 @@ export default function Dashboard() {
           </section>
 
           <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-            <div className="rounded-[14px] border border-[#E5E7EB] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
+            <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
               <div className="flex items-start justify-between">
                 <p className=" font-semibold text-[#64748B]">{t("Total Sales")}</p>
                 <div className="flex items-center gap-2">
@@ -344,12 +344,12 @@ export default function Dashboard() {
                       strokeLinejoin="round"
                     />
                   </svg>
-                  <div className="h-9 w-9 rounded-[10px] bg-[#EFF6FF] border border-[#DBEAFE] flex items-center justify-center text-[#1D4ED8]  font-extrabold">
+                  <div className="h-9 w-9 rounded-[10px] bg-[var(--platform-tint,#EFF6FF)] border border-[var(--platform-outline,#DBEAFE)] flex items-center justify-center text-[var(--platform-hover,#1D4ED8)]  font-extrabold">
                     $
                   </div>
                 </div>
               </div>
-              <p className="mt-3 text-[23px] leading-tight font-bold tracking-[-0.015em] text-[#0F172A]">
+              <p className="mt-3 text-[23px] leading-tight font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
                 {amountLines(totalSalesByCurrency, t("No sales yet"), visibleCurrencyCodes)}
               </p>
               <p className="mt-3  text-[#16A34A] font-semibold inline-flex items-center gap-1">
@@ -357,7 +357,7 @@ export default function Dashboard() {
               </p>
             </div>
 
-            <div className="rounded-[14px] border border-[#E5E7EB] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
+            <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
               <div className="flex items-start justify-between">
                 <p className=" font-semibold text-[#64748B]">{t("Invoices Issued")}</p>
                 <div className="flex items-center gap-2">
@@ -376,12 +376,12 @@ export default function Dashboard() {
                       strokeLinejoin="round"
                     />
                   </svg>
-                  <div className="h-9 w-9 rounded-[10px] bg-[#EFF6FF] border border-[#DBEAFE] flex items-center justify-center text-[#1D4ED8]  font-extrabold">
+                  <div className="h-9 w-9 rounded-[10px] bg-[var(--platform-tint,#EFF6FF)] border border-[var(--platform-outline,#DBEAFE)] flex items-center justify-center text-[var(--platform-hover,#1D4ED8)]  font-extrabold">
                     #
                   </div>
                 </div>
               </div>
-              <p className="mt-3 text-[26px] leading-none font-bold tracking-[-0.015em] text-[#0F172A]">
+              <p className="mt-3 text-[26px] leading-none font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
                 {invoicesTotal.toLocaleString()}
               </p>
               <p className="mt-3  text-[#16A34A] font-semibold inline-flex items-center gap-1">
@@ -389,14 +389,14 @@ export default function Dashboard() {
               </p>
             </div>
 
-            <div className="rounded-[14px] border border-[#E5E7EB] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
+            <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
               <div className="flex items-start justify-between">
                 <p className=" font-semibold text-[#64748B]">{t("VAT Collected")}</p>
-                <div className="h-9 w-9 rounded-[10px] bg-[#EFF6FF] border border-[#DBEAFE] flex items-center justify-center text-[#1D4ED8]  font-extrabold">
+                <div className="h-9 w-9 rounded-[10px] bg-[var(--platform-tint,#EFF6FF)] border border-[var(--platform-outline,#DBEAFE)] flex items-center justify-center text-[var(--platform-hover,#1D4ED8)]  font-extrabold">
                   %
                 </div>
               </div>
-              <p className="mt-3 text-[23px] leading-tight font-bold tracking-[-0.015em] text-[#0F172A]">
+              <p className="mt-3 text-[23px] leading-tight font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
                 {amountLines(vatCollectedByCurrency, t("No VAT yet"), visibleCurrencyCodes)}
               </p>
               <p className="mt-3  text-[#16A34A] font-semibold inline-flex items-center gap-1">
@@ -404,12 +404,12 @@ export default function Dashboard() {
               </p>
             </div>
 
-            <div className="rounded-[14px] border border-[#E5E7EB] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
+            <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
               <div className="flex items-start justify-between">
                 <p className=" font-semibold text-[#64748B]">{t("FDMS Status")}</p>
-                <Cloud className="w-5 h-5 text-[#2563EB]" />
+                <Cloud className="w-5 h-5 text-[var(--platform-cobalt,#2563EB)]" />
               </div>
-              <p className="mt-3 text-[26px] leading-none font-bold tracking-[-0.015em] text-[#0F172A]">
+              <p className="mt-3 text-[26px] leading-none font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
                 {connected ? t("Connected") : t("Offline")}
               </p>
               <p
@@ -424,14 +424,14 @@ export default function Dashboard() {
         </div>
 
         <section className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-          <div className="xl:col-span-2 rounded-[14px] border border-[#E5E7EB] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="xl:col-span-2 rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <div className="flex items-center justify-between mb-5">
-              <h3 className="text-[16px] font-bold text-[#0F172A]">
+              <h3 className="text-[16px] font-bold text-[var(--platform-navy,#0F172A)]">
                 {t("Sales Overview")}
               </h3>
               <Button
                 variant="outline"
-                className="h-9 rounded-[10px] border-[#E5E7EB] text-[#334155]"
+                className="h-9 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] text-[#334155]"
               >
                 {t("This Week")}
               </Button>
@@ -520,8 +520,8 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <div className="rounded-[14px] border border-[#E5E7EB] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <h3 className="mb-3  font-bold text-[#0F172A]">
+          <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <h3 className="mb-3  font-bold text-[var(--platform-navy,#0F172A)]">
               {t("Sales by Payment Method")}
             </h3>
             <div className="grid grid-cols-[minmax(128px,0.9fr)_minmax(0,1.1fr)] items-center gap-3">
@@ -562,7 +562,7 @@ export default function Dashboard() {
                       <span className="truncate font-medium">{p.label}</span>
                     </div>
                     <div className="text-right leading-tight">
-                      <p className="whitespace-nowrap text-[11px] font-semibold text-[#071437]">
+                      <p className="whitespace-nowrap text-[11px] font-semibold text-[var(--platform-navy,#071437)]">
                         {amountLines(p.byCurrency)}
                       </p>
                       <p className="text-[10px] text-[#64748B]">
@@ -573,7 +573,7 @@ export default function Dashboard() {
                     </div>
                   </div>
                 ))}
-                <div className="mt-2 flex items-center justify-between border-t border-[#E5E7EB] pt-2">
+                <div className="mt-2 flex items-center justify-between border-t border-[var(--platform-outline,#E5E7EB)] pt-2">
                   <span className="text-xs font-semibold text-[#111827]">
                     {t("Total")}
                   </span>
@@ -587,12 +587,12 @@ export default function Dashboard() {
         </section>
 
         <section className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          <div className="rounded-[14px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between">
-              <h3 className="text-[16px] font-bold text-[#0F172A]">
+          <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+            <div className="px-5 py-4 border-b border-[var(--platform-outline,#E5E7EB)] flex items-center justify-between">
+              <h3 className="text-[16px] font-bold text-[var(--platform-navy,#0F172A)]">
                 {t("Recent Invoices")}
               </h3>
-              <Link href="/invoices" className=" font-semibold text-[#2563EB]">
+              <Link href="/invoices" className=" font-semibold text-[var(--platform-cobalt,#2563EB)]">
                 {t("View all")}
               </Link>
             </div>
@@ -606,7 +606,7 @@ export default function Dashboard() {
                   <col className="w-[26%]" />
                 </colgroup>
                 <thead>
-                  <tr className="bg-[#F8FAFC] text-left text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                  <tr className="bg-[var(--platform-canvas,#F8FAFC)] text-left text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
                     <th className="px-3 py-2.5">{t("Invoice #")}</th>
                     <th className="px-3 py-2.5">{t("Customer")}</th>
                     <th className="px-2 py-2.5">{t("Date")}</th>
@@ -627,12 +627,12 @@ export default function Dashboard() {
                       return (
                         <tr
                           key={inv.id}
-                          className="border-t border-[#F1F5F9] text-xs transition-colors hover:bg-[#F8FAFC]"
+                          className="border-t border-[var(--platform-tint,#F1F5F9)] text-xs transition-colors hover:bg-[var(--platform-tint,#F8FAFC)]"
                         >
                           <td className="px-3 py-2.5">
                             <Link
                               href={`/invoices/${inv.id}`}
-                              className="block truncate font-mono font-semibold text-[#2563EB]"
+                              className="block truncate font-mono font-semibold text-[var(--platform-cobalt,#2563EB)]"
                             >
                               {inv.invoiceNumber || `INV-${inv.id}`}
                             </Link>
@@ -648,7 +648,7 @@ export default function Dashboard() {
                                 )
                               : "-"}
                           </td>
-                          <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold text-[#0F172A]">
+                          <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold text-[var(--platform-navy,#0F172A)]">
                             {currency(Number(inv.total || 0), inv.currency || "USD")}
                           </td>
                           <td className="px-3 py-2.5 pr-5">
@@ -667,19 +667,19 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <div className="rounded-[14px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between">
-              <h3 className="text-[16px] font-bold text-[#0F172A]">
+          <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+            <div className="px-5 py-4 border-b border-[var(--platform-outline,#E5E7EB)] flex items-center justify-between">
+              <h3 className="text-[16px] font-bold text-[var(--platform-navy,#0F172A)]">
                 {t("Top Selling Products")}
               </h3>
-              <Link href="/products" className=" font-semibold text-[#2563EB]">
+              <Link href="/products" className=" font-semibold text-[var(--platform-cobalt,#2563EB)]">
                 {t("View all")}
               </Link>
             </div>
             <div>
               <table className="w-full table-fixed">
                 <thead>
-                  <tr className="text-left text-[12px] font-semibold uppercase tracking-wide text-[#64748B] bg-[#F8FAFC]">
+                  <tr className="text-left text-[12px] font-semibold uppercase tracking-wide text-[#64748B] bg-[var(--platform-canvas,#F8FAFC)]">
                     <th className="px-5 py-3">{t("Product")}</th>
                     <th className="px-5 py-3">{t("Sold")}</th>
                     <th className="px-5 py-3">{t("Revenue")}</th>
@@ -689,11 +689,11 @@ export default function Dashboard() {
                   {abcAnalysis.slice(0, 6).map((product: any) => (
                     <tr
                       key={product.productId}
-                      className="border-t border-[#F1F5F9]  transition-colors hover:bg-[#F8FAFC]"
+                      className="border-t border-[var(--platform-tint,#F1F5F9)]  transition-colors hover:bg-[var(--platform-tint,#F8FAFC)]"
                     >
                       <td className="px-5 py-3 text-[#334155]">
                         <div className="flex items-center gap-2">
-                          <span className="h-7 w-7 rounded-md bg-[#EEF4FF] text-[#1D4ED8] inline-flex items-center justify-center text-xs font-bold">
+                          <span className="h-7 w-7 rounded-md bg-[var(--platform-tint,#EEF4FF)] text-[var(--platform-hover,#1D4ED8)] inline-flex items-center justify-center text-xs font-bold">
                             P
                           </span>
                           <span className="font-medium">{product.name}</span>
@@ -702,7 +702,7 @@ export default function Dashboard() {
                       <td className="px-5 py-3 text-[#334155]">
                         {Math.round(Number(product.share || 0))}
                       </td>
-                      <td className="px-5 py-3 font-semibold text-[#0F172A]">
+                      <td className="px-5 py-3 font-semibold text-[var(--platform-navy,#0F172A)]">
                         {amountLines(product.byCurrency || { USD: Number(product.revenue || 0) })}
                       </td>
                     </tr>
@@ -714,77 +714,77 @@ export default function Dashboard() {
         </section>
 
         <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-          <div className="rounded-[14px] border border-[#E5E7EB] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <div className="h-9 w-9 rounded-[10px] bg-[#EEF4FF] text-[#1D4ED8] flex items-center justify-center">
+          <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <div className="h-9 w-9 rounded-[10px] bg-[var(--platform-tint,#EEF4FF)] text-[var(--platform-hover,#1D4ED8)] flex items-center justify-center">
               <Package className="w-4 h-4" />
             </div>
             <p className="mt-4  text-[#64748B] font-semibold">
               {t("Inventory Summary")}
             </p>
-            <p className="mt-1 text-[30px] leading-none font-bold tracking-[-0.015em] text-[#0F172A]">
+            <p className="mt-1 text-[30px] leading-none font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
               {products.length.toLocaleString()}
             </p>
             <p className="mt-2  text-[#64748B]">{t("Total items")}</p>
             <Link
               href="/products"
-              className="mt-4 inline-flex items-center gap-1  font-semibold text-[#2563EB]"
+              className="mt-4 inline-flex items-center gap-1  font-semibold text-[var(--platform-cobalt,#2563EB)]"
             >
               {t("View inventory")} <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
 
-          <div className="rounded-[14px] border border-[#E5E7EB] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <div className="h-9 w-9 rounded-[10px] bg-[#FFEDD5] text-[#F97316] flex items-center justify-center">
               <AlertTriangle className="w-4 h-4" />
             </div>
             <p className="mt-4  text-[#64748B] font-semibold">
               {t("Low Stock Items")}
             </p>
-            <p className="mt-1 text-[30px] leading-none font-bold tracking-[-0.015em] text-[#0F172A]">
+            <p className="mt-1 text-[30px] leading-none font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
               {lowStockCount}
             </p>
             <p className="mt-2  text-[#64748B]">{t("Items running low")}</p>
             <Link
               href="/reports/inventory"
-              className="mt-4 inline-flex items-center gap-1  font-semibold text-[#2563EB]"
+              className="mt-4 inline-flex items-center gap-1  font-semibold text-[var(--platform-cobalt,#2563EB)]"
             >
               {t("View low stock")} <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
 
-          <div className="rounded-[14px] border border-[#E5E7EB] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <div className="h-9 w-9 rounded-[10px] bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center">
               <TriangleAlert className="w-4 h-4" />
             </div>
             <p className="mt-4  text-[#64748B] font-semibold">
               {t("Out of Stock Items")}
             </p>
-            <p className="mt-1 text-[30px] leading-none font-bold tracking-[-0.015em] text-[#0F172A]">
+            <p className="mt-1 text-[30px] leading-none font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
               {outOfStockCount}
             </p>
             <p className="mt-2  text-[#64748B]">{t("Items out of stock")}</p>
             <Link
               href="/reports/inventory"
-              className="mt-4 inline-flex items-center gap-1  font-semibold text-[#2563EB]"
+              className="mt-4 inline-flex items-center gap-1  font-semibold text-[var(--platform-cobalt,#2563EB)]"
             >
               {t("View out of stock")} <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
 
-          <div className="rounded-[14px] border border-[#E5E7EB] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
             <div className="h-9 w-9 rounded-[10px] bg-[#DCFCE7] text-[#16A34A] flex items-center justify-center">
               <Users className="w-4 h-4" />
             </div>
             <p className="mt-4  text-[#64748B] font-semibold">
               {t("Active Customers")}
             </p>
-            <p className="mt-1 text-[30px] leading-none font-bold tracking-[-0.015em] text-[#0F172A]">
+            <p className="mt-1 text-[30px] leading-none font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
               {customers.length.toLocaleString()}
             </p>
             <p className="mt-2  text-[#64748B]">{t("Total customers")}</p>
             <Link
               href="/customers"
-              className="mt-4 inline-flex items-center gap-1  font-semibold text-[#2563EB]"
+              className="mt-4 inline-flex items-center gap-1  font-semibold text-[var(--platform-cobalt,#2563EB)]"
             >
               {t("View customers")} <ArrowRight className="w-4 h-4" />
             </Link>

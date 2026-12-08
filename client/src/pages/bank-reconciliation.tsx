@@ -119,19 +119,20 @@ export default function BankReconciliationPage() {
       // Parse CSV: Date, Description, Amount (skip header, tolerate quotes)
       const parsedLines = csvText
         .trim()
-        .split("\n")
+        .split(/\r?\n/)
         .map((l, index) => {
-          const parts = l.split(",");
-          if (parts.length >= 3 && index > 0 && isNaN(Number(parts[0]))) {
-            // Header row — skip
+          const parts = l.split(",").map((p) => p.replace(/^"|"$/g, "").trim());
+          if (parts.length < 3) return null;
+          // Skip header row if first cell isn't a valid date
+          const date = new Date(parts[0]);
+          if (isNaN(date.getTime())) {
+            if (index === 0) return null;
             return null;
           }
-          const date = new Date(parts[0].trim());
-          if (isNaN(date.getTime())) return null;
           return {
             date: date.toISOString(),
-            description: parts[1]?.trim() || "",
-            amount: parts[2]?.trim() || "0",
+            description: parts[1] || "",
+            amount: parts[2] || "0",
           };
         })
         .filter(Boolean);

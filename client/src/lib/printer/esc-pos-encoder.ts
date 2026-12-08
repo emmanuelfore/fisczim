@@ -56,8 +56,9 @@ export class EscPosEncoder {
 
   /** Write raw text to buffer */
   text(value: string): this {
-    const bytes = this.encoder.encode(value);
-    this.buffer.push(...Array.from(bytes));
+    // Thermal printer code pages can misread the UTF-8 bytes for non-breaking spaces.
+    const bytes = this.encoder.encode(String(value ?? "").replace(/[\u00a0\u202f]/g, " "));
+    for (let i = 0; i < bytes.length; i++) this.buffer.push(bytes[i]);
     return this;
   }
 
@@ -94,8 +95,9 @@ export class EscPosEncoder {
    */
   qrcode(data: string, size: number = 6): this {
     const safeData = String(data || "");
-    const pL = (safeData.length + 3) % 256;
-    const pH = Math.floor((safeData.length + 3) / 256);
+    const bytes = this.encoder.encode(safeData);
+    const pL = (bytes.length + 3) % 256;
+    const pH = Math.floor((bytes.length + 3) / 256);
 
     // 1. Function 167: Set QR Model
     this.buffer.push(0x1d, 0x28, 0x6b, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00);
@@ -105,8 +107,7 @@ export class EscPosEncoder {
 
     // 3. Function 180: Store data
     this.buffer.push(0x1d, 0x28, 0x6b, pL, pH, 0x31, 0x50, 0x30);
-    const bytes = this.encoder.encode(safeData);
-    this.buffer.push(...Array.from(bytes));
+    for (let i = 0; i < bytes.length; i++) this.buffer.push(bytes[i]);
 
     // 4. Function 181: Print QR from symbol storage
     this.buffer.push(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30);
@@ -125,8 +126,8 @@ export class EscPosEncoder {
       (bytesPerRow >> 8) & 0xff,
       height & 0xff,
       (height >> 8) & 0xff,
-      ...Array.from(data)
     );
+    for (let i = 0; i < data.length; i++) this.buffer.push(data[i]);
     return this;
   }
 

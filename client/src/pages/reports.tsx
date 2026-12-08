@@ -12,12 +12,14 @@ import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Link, useRoute, useLocation } from "wouter";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { ChevronDown, BarChart3, FileText, CreditCard, ShoppingCart, ShoppingBag, Receipt, Search, Download, Calendar as CalendarIcon, Calculator, ShieldCheck, LayoutDashboard, Sparkles, ArrowRight, CalendarDays, Package } from "lucide-react";
-import { startOfMonth, endOfMonth, subMonths, startOfQuarter, endOfQuarter, format, isValid } from "date-fns";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { ChevronDown, BarChart3, FileText, CreditCard, ShoppingCart, ShoppingBag, Receipt, Search, Download, Calendar as CalendarIcon, Calculator, ShieldCheck, LayoutDashboard, Sparkles, ArrowRight, CalendarDays, Package, Star, Printer, RefreshCw } from "lucide-react";
+import { startOfMonth, endOfMonth, subMonths, startOfQuarter, endOfQuarter, startOfYear, endOfDay, startOfDay, subDays, format, isValid } from "date-fns";
+import { useQueryClient } from "@tanstack/react-query";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { Button } from "@/components/ui/button";
@@ -26,6 +28,7 @@ import { type DateRange } from "react-day-picker";
 import { downloadCsv, generateCsv, generateCsvFilename } from "@/lib/report-utils";
 import { ReportExportContext, type ReportExportDef } from "@/components/reports/report-export";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
+import { useToast } from "@/hooks/use-toast";
 
 // ── Report definitions ────────────────────────────────────────────────────────
 
@@ -177,30 +180,81 @@ interface ReportSidebarProps {
   onToggleCategory: (key: string) => void;
 }
 
+// ── Pinned reports persistence ────────────────────────────────────────────────
+
+const PINNED_REPORTS_KEY = "fisczim_pinned_reports";
+
+function usePinnedReports() {
+  const [pinned, setPinned] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(PINNED_REPORTS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const togglePin = (key: string) => {
+    setPinned((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+      try {
+        localStorage.setItem(PINNED_REPORTS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  return { pinned, togglePin };
+}
+
 // ── ReportsOverview ──────────────────────────────────────────────────────────
 
 interface ReportsOverviewProps {
   onSelectReport: (key: string) => void;
+  pinned: string[];
+  onTogglePin: (key: string) => void;
 }
 
-function ReportsOverview({ onSelectReport }: ReportsOverviewProps) {
+function ReportsOverview({ onSelectReport, pinned, onTogglePin }: ReportsOverviewProps) {
   const fa = useFiscalAuthority();
   const [searchTerm, setSearchTerm] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<string>("all");
 
-  const filteredCategories = getReportCategories(fa).map((category) => {
-    const matchingReports = category.reports.filter(
-      (r) =>
-        r.label.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        r.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        category.label.toLowerCase().includes(searchTerm.toLowerCase())
-    );
-    return { ...category, reports: matchingReports };
-  }).filter((category) => category.reports.length > 0);
+  const allCategories = getReportCategories(fa);
+  const allReportsMap = useMemo(() => {
+    const map = new Map<string, { report: ReportDefinition; categoryLabel: string }>();
+    for (const cat of allCategories) {
+      for (const r of cat.reports) {
+        map.set(r.key, { report: r, categoryLabel: cat.label });
+      }
+    }
+    return map;
+  }, [allCategories]);
+
+  const pinnedItems = pinned
+    .map((key) => allReportsMap.get(key))
+    .filter((x): x is { report: ReportDefinition; categoryLabel: string } => !!x);
+
+  const filteredCategories = allCategories
+    .filter((cat) => selectedCategory === "all" || cat.key === selectedCategory)
+    .map((category) => {
+      const matchingReports = category.reports.filter(
+        (r) =>
+          r.label.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          r.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          category.label.toLowerCase().includes(searchTerm.toLowerCase()),
+      );
+      return { ...category, reports: matchingReports };
+    })
+    .filter((category) => category.reports.length > 0);
 
   return (
     <div className="flex flex-col h-full bg-slate-50/50">
       {/* Hero section */}
-      <div className="px-8 py-8 border-b border-slate-100 bg-white relative overflow-hidden shrink-0">
+      <div className="px-8 py-7 border-b border-slate-100 bg-white relative overflow-hidden shrink-0">
         <div className="absolute top-0 right-0 w-64 h-64 bg-violet-50 rounded-full blur-3xl opacity-60 -mr-20 -mt-20 pointer-events-none" />
         <div className="absolute bottom-0 left-1/3 w-96 h-96 bg-indigo-50 rounded-full blur-3xl opacity-40 pointer-events-none" />
         
@@ -216,13 +270,18 @@ function ReportsOverview({ onSelectReport }: ReportsOverviewProps) {
             <p className="text-sm text-slate-500 font-medium">
               Access financial statements, receivables, payments, inventory audits, and localized {fa.authorityShortName} compliance reports. Sales analytics now live in the dedicated Sales Reports dashboard.
             </p>
-            <Link href="/sales-reports">
-              <Button variant="outline" size="sm" className="h-9 gap-1.5 rounded-lg border-slate-200 text-sm font-semibold">
-                <BarChart3 className="w-3.5 h-3.5" />
-                Open Sales Reports
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Button>
-            </Link>
+            <div className="pt-1 flex flex-wrap items-center gap-2">
+              <Link href="/sales-reports">
+                <Button variant="outline" size="sm" className="h-9 gap-1.5 rounded-lg border-slate-200 text-sm font-semibold">
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  Open Sales Reports
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Button>
+              </Link>
+              <span className="text-xs font-semibold text-slate-400 px-2">
+                {allReportsMap.size} reports available
+              </span>
+            </div>
           </div>
 
           <div className="relative w-full md:w-80 shrink-0">
@@ -236,10 +295,94 @@ function ReportsOverview({ onSelectReport }: ReportsOverviewProps) {
             />
           </div>
         </div>
+
+        {/* Category quick-filter pills */}
+        <div className="relative mt-5 flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setSelectedCategory("all")}
+            className={cn(
+              "rounded-full px-3 py-1 text-xs font-bold transition-colors",
+              selectedCategory === "all"
+                ? "bg-violet-600 text-white shadow-sm"
+                : "bg-slate-100 text-slate-600 hover:bg-slate-200",
+            )}
+          >
+            All Categories
+          </button>
+          {allCategories.map((cat) => (
+            <button
+              key={cat.key}
+              type="button"
+              onClick={() => setSelectedCategory(cat.key)}
+              className={cn(
+                "rounded-full px-3 py-1 text-xs font-semibold transition-colors",
+                selectedCategory === cat.key
+                  ? "bg-violet-600 text-white shadow-sm"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200",
+              )}
+            >
+              {cat.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Grid view */}
-      <div className="flex-1 overflow-y-auto px-8 py-6">
+      <div className="flex-1 overflow-y-auto px-8 py-6 space-y-8">
+        {/* Pinned Reports */}
+        {pinnedItems.length > 0 && !searchTerm && selectedCategory === "all" && (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 border-b border-amber-100 pb-2">
+              <div className="w-7 h-7 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-500 shrink-0">
+                <Star className="w-4 h-4 fill-amber-400" />
+              </div>
+              <h2 className="text-sm font-black text-slate-700 uppercase tracking-wider">
+                Pinned Reports
+              </h2>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 ml-auto">
+                {pinnedItems.length} pinned
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+              {pinnedItems.map(({ report, categoryLabel }) => {
+                const inner = (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-white px-4 py-3 hover:border-violet-300 hover:shadow-md transition-all group">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-800 group-hover:text-violet-700 truncate">
+                        {report.label}
+                      </p>
+                      <p className="text-[11px] font-medium text-slate-400 truncate">
+                        {categoryLabel}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      title="Unpin report"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onTogglePin(report.key);
+                      }}
+                      className="p-1 rounded-md text-amber-500 hover:bg-amber-50 shrink-0"
+                    >
+                      <Star className="w-4 h-4 fill-amber-400" />
+                    </button>
+                  </div>
+                );
+                return report.externalHref ? (
+                  <Link key={report.key} href={report.externalHref} className="block">
+                    {inner}
+                  </Link>
+                ) : (
+                  <div key={report.key} onClick={() => onSelectReport(report.key)} className="cursor-pointer">
+                    {inner}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {filteredCategories.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <Search className="w-12 h-12 text-slate-300 mb-3" />
@@ -266,12 +409,32 @@ function ReportsOverview({ onSelectReport }: ReportsOverviewProps) {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {category.reports.map((report) => {
+                      const isPinned = pinned.includes(report.key);
                       const cardContent = (
                         <div className="flex flex-col h-full p-4 rounded-xl border border-slate-200/80 bg-white hover:border-violet-300 hover:shadow-md hover:shadow-violet-500/5 transition-all duration-200 group relative">
                           <div className="flex-1 space-y-1">
-                            <h3 className="text-sm font-bold text-slate-800 group-hover:text-violet-700 transition-colors">
-                              {report.label}
-                            </h3>
+                            <div className="flex items-start justify-between gap-2">
+                              <h3 className="text-sm font-bold text-slate-800 group-hover:text-violet-700 transition-colors">
+                                {report.label}
+                              </h3>
+                              <button
+                                type="button"
+                                title={isPinned ? "Unpin report" : "Pin report"}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  onTogglePin(report.key);
+                                }}
+                                className={cn(
+                                  "p-1 rounded-md transition-colors shrink-0",
+                                  isPinned
+                                    ? "text-amber-500 hover:bg-amber-50"
+                                    : "text-slate-300 opacity-0 group-hover:opacity-100 hover:text-amber-500 hover:bg-slate-50",
+                                )}
+                              >
+                                <Star className={cn("w-3.5 h-3.5", isPinned && "fill-amber-400")} />
+                              </button>
+                            </div>
                             <p className="text-xs text-slate-400 font-medium leading-relaxed">
                               {report.description}
                             </p>
@@ -317,119 +480,93 @@ function ReportsOverview({ onSelectReport }: ReportsOverviewProps) {
   );
 }
 
-// ── ReportSidebar ─────────────────────────────────────────────────────────────
+// ── ReportHorizontalMenu ──────────────────────────────────────────────────────
 
-interface ReportSidebarProps {
+interface ReportHorizontalMenuProps {
   activeReport: string;
   onSelect: (key: string) => void;
-  openCategories: Set<string>;
-  onToggleCategory: (key: string) => void;
 }
 
-function ReportSidebar({ activeReport, onSelect, openCategories, onToggleCategory }: ReportSidebarProps) {
+function ReportHorizontalMenu({ activeReport, onSelect }: ReportHorizontalMenuProps) {
   const fa = useFiscalAuthority();
+  const categories = getReportCategories(fa);
+
   return (
-    <div className="sticky top-[88px] flex h-[calc(100vh-96px)] w-72 shrink-0 flex-col overflow-hidden rounded-[14px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-      {/* Sidebar header */}
-      <div className="px-4 py-3 border-b border-slate-100 shrink-0 flex items-center justify-between">
-        <span className="text-base font-black text-slate-800 uppercase tracking-tight">Reports Hub</span>
-      </div>
+    <div className="flex flex-wrap items-center gap-1.5 rounded-[14px] border border-[#E5E7EB] bg-white px-3 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <button
+        type="button"
+        onClick={() => onSelect("overview")}
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition-colors whitespace-nowrap",
+          activeReport === "overview"
+            ? "bg-violet-600 text-white shadow-sm shadow-violet-500/20"
+            : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+        )}
+      >
+        <LayoutDashboard className="h-4 w-4 shrink-0" />
+        <span>Overview</span>
+      </button>
 
-      {/* Overview Dashboard Button */}
-      <div className="px-2 pt-2 shrink-0">
-        <div
-          className={cn(
-            "flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-bold transition-all duration-150 cursor-pointer select-none",
-            activeReport === "overview"
-              ? "bg-violet-600 text-white shadow-sm shadow-violet-500/20"
-              : "text-slate-600 hover:text-slate-800 hover:bg-slate-50"
-          )}
-          onClick={() => onSelect("overview")}
-        >
-          <LayoutDashboard className="w-4 h-4 shrink-0" />
-          <span>Overview Dashboard</span>
-        </div>
-      </div>
+      <div className="mx-1 h-5 w-px bg-slate-200" />
 
-      {/* Category groups */}
-      <div className="flex-1 overflow-y-auto py-2">
-        {getReportCategories(fa).map((category) => {
-          const isOpen = openCategories.has(category.key);
-          const CategoryIcon = category.icon;
+      {categories.map((category) => {
+        const CategoryIcon = category.icon;
+        const isCategoryActive = category.reports.some((r) => r.key === activeReport);
 
-          return (
-            <Collapsible
-              key={category.key}
-              open={isOpen}
-              onOpenChange={() => onToggleCategory(category.key)}
-              className="mb-0.5"
-            >
-              <CollapsibleTrigger asChild>
-                <div className={cn(
-                  "flex items-center justify-between w-full px-3 py-2.5 text-base font-semibold transition-all duration-200 cursor-pointer select-none group",
-                  category.reports.some(r => r.key === activeReport)
-                    ? "text-violet-700 bg-violet-50"
-                    : "text-slate-500 hover:bg-slate-50 hover:text-slate-800"
-                )}>
-                  <div className="flex items-center gap-2.5">
-                    <div className={cn(
-                      "w-6 h-6 rounded-md flex items-center justify-center shrink-0 transition-colors",
-                      category.reports.some(r => r.key === activeReport)
-                        ? "bg-violet-100 text-violet-600"
-                        : "bg-slate-100 text-slate-400 group-hover:bg-slate-200 group-hover:text-slate-600"
-                    )}>
-                      <CategoryIcon className="w-5 h-5" />
-                    </div>
-                    <span className="text-base tracking-tight">{category.label}</span>
-                  </div>
-                  <ChevronDown className={cn(
-                    "w-5 h-5 transition-transform duration-200 shrink-0",
-                    isOpen ? "rotate-180 text-violet-400" : "text-slate-300"
-                  )} />
-                </div>
-              </CollapsibleTrigger>
-
-              <CollapsibleContent>
-                <div className="ml-3 pl-3 border-l-2 border-slate-100 space-y-0.5 mt-0.5 pb-1">
-                  {category.reports.map((report) => {
-                    const isActive = report.key === activeReport;
-
-                    if (report.externalHref) {
-                      return (
-                        <Link key={report.key} href={report.externalHref} className="block">
-                          <div className={cn(
-                            "flex items-center gap-2 px-3 py-2.5 rounded-lg text-base font-semibold transition-all duration-150 cursor-pointer",
-                            isActive
-                              ? "bg-violet-600 text-white shadow-sm shadow-violet-500/20"
-                              : "text-slate-500 hover:text-slate-800 hover:bg-slate-50"
-                          )}>
-                            <span className="truncate">{report.label}</span>
-                          </div>
-                        </Link>
-                      );
-                    }
-
-                    return (
-                      <div
-                        key={report.key}
+        return (
+          <DropdownMenu key={category.key}>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-semibold transition-colors whitespace-nowrap outline-none",
+                  isCategoryActive
+                    ? "bg-violet-50 text-violet-700 ring-1 ring-violet-200"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+                )}
+              >
+                <CategoryIcon className="h-4 w-4 shrink-0" />
+                <span>{category.label}</span>
+                <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-60 rounded-xl p-1.5">
+              {category.reports.map((report) => {
+                const isActive = report.key === activeReport;
+                if (report.externalHref) {
+                  return (
+                    <DropdownMenuItem key={report.key} asChild className="cursor-pointer rounded-lg px-2.5 py-2">
+                      <Link
+                        href={report.externalHref}
                         className={cn(
-                          "flex items-center gap-2 px-3 py-2.5 rounded-lg text-base font-semibold transition-all duration-150 cursor-pointer",
-                          isActive
-                            ? "bg-violet-600 text-white shadow-sm shadow-violet-500/20"
-                            : "text-slate-500 hover:text-slate-800 hover:bg-slate-50"
+                          "flex w-full items-center justify-between text-sm font-medium",
+                          isActive ? "bg-violet-50 font-semibold text-violet-700" : "text-slate-700",
                         )}
-                        onClick={() => onSelect(report.key)}
                       >
                         <span className="truncate">{report.label}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          );
-        })}
-      </div>
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-40" />
+                      </Link>
+                    </DropdownMenuItem>
+                  );
+                }
+
+                return (
+                  <DropdownMenuItem
+                    key={report.key}
+                    onClick={() => onSelect(report.key)}
+                    className={cn(
+                      "cursor-pointer rounded-lg px-2.5 py-2 text-sm font-medium",
+                      isActive ? "bg-violet-600 font-semibold text-white focus:bg-violet-600 focus:text-white" : "text-slate-700",
+                    )}
+                  >
+                    <span className="truncate">{report.label}</span>
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        );
+      })}
     </div>
   );
 }
@@ -447,12 +584,32 @@ function ReportContent({
   onHideZeroActivityChange,
   children,
   onExport,
-}: ReportContentProps) {
+  isPinned,
+  onTogglePin,
+}: ReportContentProps & { isPinned: boolean; onTogglePin: () => void }) {
+  const fa = useFiscalAuthority();
+  const queryClient = useQueryClient();
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [activePreset, setActivePreset] = useState<string>("this-month");
 
-  const handleQuickSelect = (preset: "this-month" | "last-month" | "this-quarter" | "all-time") => {
+  const reportMeta = useMemo(() => {
+    for (const cat of getReportCategories(fa)) {
+      const found = cat.reports.find((r) => r.key === reportKey);
+      if (found) return { category: cat, report: found };
+    }
+    return null;
+  }, [fa, reportKey]);
+
+  const handleQuickSelect = (preset: "today" | "7d" | "this-month" | "last-month" | "this-quarter" | "ytd" | "all-time") => {
     const now = new Date();
+    setActivePreset(preset);
     switch (preset) {
+      case "today":
+        onDateRangeChange({ from: startOfDay(now), to: endOfDay(now) });
+        break;
+      case "7d":
+        onDateRangeChange({ from: startOfDay(subDays(now, 6)), to: endOfDay(now) });
+        break;
       case "this-month":
         onDateRangeChange({ from: startOfMonth(now), to: endOfMonth(now) });
         break;
@@ -464,18 +621,88 @@ function ReportContent({
       case "this-quarter":
         onDateRangeChange({ from: startOfQuarter(now), to: endOfQuarter(now) });
         break;
+      case "ytd":
+        onDateRangeChange({ from: startOfYear(now), to: endOfDay(now) });
+        break;
       case "all-time":
         onDateRangeChange({ from: new Date("2000-01-01"), to: new Date("2099-12-31") });
         break;
     }
   };
 
+  const handleRefresh = () => {
+    queryClient.invalidateQueries({
+      predicate: (query) =>
+        Array.isArray(query.queryKey) &&
+        typeof query.queryKey[0] === "string" &&
+        query.queryKey[0].startsWith("reports/"),
+    });
+  };
+
   const calendarRange: DateRange = { from: dateRange.from, to: dateRange.to };
 
   return (
     <div className="flex flex-col h-full">
+      {/* Report Header Banner */}
+      {reportMeta && (
+        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-slate-100 bg-gradient-to-r from-slate-50/80 via-white to-violet-50/40 shrink-0">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 border border-violet-100 px-2.5 py-0.5 text-[11px] font-bold text-violet-700">
+                <reportMeta.category.icon className="w-3 h-3" />
+                {reportMeta.category.label}
+              </span>
+              {isValid(dateRange.from) && isValid(dateRange.to) && (
+                <span className="text-[11px] font-semibold text-slate-400">
+                  {format(dateRange.from, "dd MMM yyyy")} – {format(dateRange.to, "dd MMM yyyy")}
+                </span>
+              )}
+            </div>
+            <h1 className="text-xl font-black tracking-tight text-slate-900">
+              {reportMeta.report.label}
+            </h1>
+            <p className="text-xs text-slate-500 font-medium max-w-2xl">
+              {reportMeta.report.description}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 print:hidden">
+            <Button
+              variant="outline"
+              size="sm"
+              className={cn(
+                "h-9 px-3 text-xs font-semibold gap-1.5 rounded-lg border-slate-200",
+                isPinned && "border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100",
+              )}
+              onClick={onTogglePin}
+            >
+              <Star className={cn("w-3.5 h-3.5", isPinned && "fill-amber-400 text-amber-500")} />
+              {isPinned ? "Pinned" : "Pin"}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 px-3 text-xs font-semibold gap-1.5 rounded-lg border-slate-200"
+              onClick={handleRefresh}
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 px-3 text-xs font-semibold gap-1.5 rounded-lg border-slate-200"
+              onClick={() => window.print()}
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Print
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Controls bar */}
-      <div className="flex flex-wrap items-center gap-2 px-6 py-3 border-b border-slate-100 bg-white shrink-0">
+      <div className="flex flex-wrap items-center gap-2 px-6 py-3 border-b border-slate-100 bg-white shrink-0 print:hidden">
         {/* Date range picker */}
         <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
           <PopoverTrigger asChild>
@@ -500,6 +727,7 @@ function ReportContent({
               defaultMonth={dateRange.from}
               selected={calendarRange}
               onSelect={(r) => {
+                setActivePreset("custom");
                 if (r?.from && r?.to) {
                   onDateRangeChange({ from: r.from, to: r.to });
                   setCalendarOpen(false);
@@ -514,16 +742,29 @@ function ReportContent({
         </Popover>
 
         {/* Quick-select buttons */}
-        <div className="flex gap-1">
-          {(["this-month", "last-month", "this-quarter", "all-time"] as const).map((preset) => (
+        <div className="flex flex-wrap gap-1">
+          {([
+            { id: "today", label: "Today" },
+            { id: "7d", label: "7D" },
+            { id: "this-month", label: "This Month" },
+            { id: "last-month", label: "Last Month" },
+            { id: "this-quarter", label: "This Quarter" },
+            { id: "ytd", label: "YTD" },
+            { id: "all-time", label: "All Time" },
+          ] as const).map((preset) => (
             <Button
-              key={preset}
+              key={preset.id}
               variant="ghost"
               size="sm"
-              className="h-9 px-3 text-sm font-semibold text-slate-500 hover:text-violet-700 hover:bg-violet-50 rounded-lg capitalize"
-              onClick={() => handleQuickSelect(preset)}
+              className={cn(
+                "h-8 px-2.5 text-xs font-semibold rounded-lg",
+                activePreset === preset.id
+                  ? "bg-violet-50 text-violet-700 ring-1 ring-violet-200"
+                  : "text-slate-500 hover:text-violet-700 hover:bg-violet-50",
+              )}
+              onClick={() => handleQuickSelect(preset.id)}
             >
-              {preset === "this-month" ? "This Month" : preset === "last-month" ? "Last Month" : preset === "this-quarter" ? "This Quarter" : "All Time"}
+              {preset.label}
             </Button>
           ))}
         </div>
@@ -621,19 +862,18 @@ export default function ReportsPage() {
 
   const { user } = useAuth();
   const fa = useFiscalAuthority();
+  const { toast } = useToast();
   const { activeCompanyId, isLoading } = useActiveCompany(!!user);
 
   const activeReport = reportKeyFromRoute;
 
-  const [openCategories, setOpenCategories] = useState<Set<string>>(
-    new Set(["operational", "financials", "receivables", "payments-received", "stock-management"])
-  );
   const [dateRange, setDateRange] = useState<DateRangeState>({
     from: startOfMonth(new Date()),
     to: endOfMonth(new Date()),
   });
   const [search, setSearch] = useState("");
   const [hideZeroActivity, setHideZeroActivity] = useState(true);
+  const { pinned, togglePin } = usePinnedReports();
 
   // The mounted report registers a builder for its visible rows; the header
   // Export button calls it on click so the CSV always matches the screen.
@@ -649,45 +889,20 @@ export default function ReportsPage() {
 
   const handleExport = () => {
     const entry = exportBuilder.current;
-    if (!entry || entry.reportKey !== activeReport) return;
-    const { rows, columns, label } = entry.build();
-    if (rows.length === 0) return;
-    downloadCsv(generateCsvFilename(label, dateRange.from, dateRange.to), generateCsv(rows, columns));
-  };
-
-  useEffect(() => {
-    if (activeReport && activeReport !== "overview") {
-      const category = getReportCategories(fa).find(c => c.reports.some(r => r.key === activeReport));
-      if (category) {
-        setOpenCategories((prev) => {
-          if (prev.has(category.key)) return prev;
-          const next = new Set(prev);
-          next.add(category.key);
-          return next;
-        });
-      }
+    if (!entry || entry.reportKey !== activeReport) {
+      toast({ title: "Nothing to export", description: "Wait for the report to finish loading." });
+      return;
     }
-  }, [activeReport]);
-
-  const handleToggleCategory = (key: string) => {
-    setOpenCategories((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
-        next.add(key);
-      }
-      return next;
-    });
+    const { rows, columns, label } = entry.build();
+    if (rows.length === 0) {
+      toast({ title: "Nothing to export", description: "There are no rows matching the current filters." });
+      return;
+    }
+    downloadCsv(generateCsvFilename(label, dateRange.from, dateRange.to), generateCsv(rows, columns));
   };
 
   const handleSelectReport = (key: string) => {
     setLocation(key === "overview" ? "/reports" : `/reports/${key}`);
-    // Auto-expand the category containing this report
-    const category = getReportCategories(fa).find(c => c.reports.some(r => r.key === key));
-    if (category) {
-      setOpenCategories(prev => new Set([...prev, category.key]));
-    }
   };
 
   if (isLoading) {
@@ -730,10 +945,15 @@ export default function ReportsPage() {
           font-size: 0.75rem !important;
           line-height: 1rem !important;
         }
+        @media print {
+          .reports-workspace-nav {
+            display: none !important;
+          }
+        }
       `}</style>
-      <div className="reports-workspace flex flex-col lg:flex-row gap-4">
+      <div className="reports-workspace flex flex-col gap-4">
         {/* Mobile Select Navigation */}
-        <div className="lg:hidden w-full bg-white border border-slate-200/80 rounded-xl p-3 shadow-sm shrink-0 z-10 sticky top-4">
+        <div className="reports-workspace-nav md:hidden w-full bg-white border border-slate-200/80 rounded-xl p-3 shadow-sm shrink-0 z-10 sticky top-4">
           <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 py-1 mb-1.5">Reports Menu</h4>
           <select 
             value={activeReport} 
@@ -753,25 +973,27 @@ export default function ReportsPage() {
           </select>
         </div>
 
-        {/* Left: Report Sidebar */}
-        <div className="hidden lg:block shrink-0">
-          <ReportSidebar
+        {/* Top Horizontal Reports Menu */}
+        <div className="reports-workspace-nav hidden md:block">
+          <ReportHorizontalMenu
             activeReport={activeReport}
             onSelect={handleSelectReport}
-            openCategories={openCategories}
-            onToggleCategory={handleToggleCategory}
           />
         </div>
 
-        {/* Right: Report Content */}
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        {/* Report Content (Full Width) */}
+        <div className="flex min-w-0 w-full flex-1 flex-col overflow-hidden rounded-[14px] border border-[#E5E7EB] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
           {activeReport === "overview" ? (
-            <ReportsOverview onSelectReport={handleSelectReport} />
+            <ReportsOverview
+              onSelectReport={handleSelectReport}
+              pinned={pinned}
+              onTogglePin={togglePin}
+            />
           ) : !activeReport ? (
             <div className="flex items-center justify-center h-full min-h-[400px] text-slate-400">
               <div className="text-center">
                 <BarChart3 className="w-12 h-12 mx-auto mb-3 text-slate-200" />
-                <p className="font-medium text-slate-500">Select a report from the sidebar</p>
+                <p className="font-medium text-slate-500">Select a report from the menu above</p>
                 <p className="text-sm text-slate-400 mt-1">Choose a category and report to get started</p>
               </div>
             </div>
@@ -787,6 +1009,8 @@ export default function ReportsPage() {
                 hideZeroActivity={hideZeroActivity}
                 onHideZeroActivityChange={setHideZeroActivity}
                 onExport={handleExport}
+                isPinned={pinned.includes(activeReport)}
+                onTogglePin={() => togglePin(activeReport)}
               >
                 <ActiveReportComponent
                   reportKey={activeReport}

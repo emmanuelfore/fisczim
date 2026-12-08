@@ -1,3 +1,5 @@
+export const VEHICLE_PAYMENT_MONTHS = [2, 4, 6, 8, 10, 12, 18, 24, 36] as const;
+
 export type VehiclePaymentTerms = {
   agreedPrice: number;
   depositAmount: number;

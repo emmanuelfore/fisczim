@@ -5,6 +5,7 @@ export const BACKGROUND_PRINT_MAX_WAIT_MS = 45_000;
 /** True when the invoice has enough fiscal data to print a compliant receipt. */
 export function isInvoiceReadyForPrint(invoice: any): boolean {
   if (!invoice) return false;
+  if (invoice.isFiscalized === false) return true;
   const fdmsStatus = (invoice.fdmsStatus || "").toString().toLowerCase();
   return Boolean(
     invoice.qrCodeData ||
@@ -56,7 +57,7 @@ export async function ensureInvoiceReadyForPrint(
     items: items || invoice?.items || invoice?.lineItems || invoice?.invoiceItems,
   };
 
-  if (invoice?._offline || invoice?._simulation || invoice?._localSigned) {
+  if (invoice?.isFiscalized === false || invoice?._offline || invoice?._simulation || invoice?._localSigned) {
     return current;
   }
 

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { and, eq, gte, lte, ne } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, ne } from "drizzle-orm";
 import { db } from "../db.js";
 import {
   accounts,
@@ -114,8 +114,15 @@ export function createBudgetsRouter(requireAuth: any, requireCompanyAccess: any)
 
   async function withActuals(companyId: number, rows: Array<typeof budgets.$inferSelect>) {
     if (!rows.length) return [];
-    const start = new Date(rows.reduce((min, row) => (row.periodStart < min ? row.periodStart : min), rows[0].periodStart));
-    const end = new Date(`${rows.reduce((max, row) => (row.periodEnd > max ? row.periodEnd : max), rows[0].periodEnd)}T23:59:59`);
+    const start = new Date(`${rows.reduce((min, row) => (row.periodStart < min ? row.periodStart : min), rows[0].periodStart)}T00:00:00.000Z`);
+    const end = new Date(`${rows.reduce((max, row) => (row.periodEnd > max ? row.periodEnd : max), rows[0].periodEnd)}T23:59:59.999Z`);
+
+    const accountIds = Array.from(new Set(rows.map((r) => r.accountId)));
+    const accountRows = accountIds.length
+      ? await db.select({ id: accounts.id, type: accounts.type }).from(accounts)
+          .where(and(eq(accounts.companyId, companyId), inArray(accounts.id, accountIds)))
+      : [];
+    const accountTypeMap = new Map(accountRows.map((a) => [a.id, String(a.type || "EXPENSE").toUpperCase()]));
 
     const lines = await db
       .select({
@@ -123,7 +130,10 @@ export function createBudgetsRouter(requireAuth: any, requireCompanyAccess: any)
         departmentId: ledgerEntries.departmentId,
         costCenterId: ledgerEntries.costCenterId,
         type: ledgerEntries.type,
-        amount: ledgerEntries.baseAmount,
+        amount: ledgerEntries.amount,
+        baseAmount: ledgerEntries.baseAmount,
+        currency: ledgerEntries.currency,
+        entryDate: journalEntries.entryDate,
         accountType: accounts.type,
       })
       .from(ledgerEntries)
@@ -131,24 +141,31 @@ export function createBudgetsRouter(requireAuth: any, requireCompanyAccess: any)
       .innerJoin(accounts, eq(ledgerEntries.accountId, accounts.id))
       .where(and(
         eq(journalEntries.companyId, companyId),
-        ne(journalEntries.status, "VOID"),
-        // entryDate is a timestamp; string comparison against date columns is
-        // intentionally avoided here so timezone conversion cannot drop a day.
+        inArray(journalEntries.status, ["POSTED", "REVERSED"]),
         gte(journalEntries.entryDate, start),
         lte(journalEntries.entryDate, end),
       ));
 
     return rows.map((budget) => {
-      const accountType = String(
-        lines.find((line) => line.accountId === budget.accountId)?.accountType || "EXPENSE",
-      ).toUpperCase();
+      const accountType = accountTypeMap.get(budget.accountId)
+        || String(lines.find((line) => line.accountId === budget.accountId)?.accountType || "EXPENSE").toUpperCase();
       const debitNormal = !["REVENUE", "LIABILITY", "EQUITY"].includes(accountType);
+      const bStart = new Date(`${budget.periodStart}T00:00:00.000Z`).getTime();
+      const bEnd = new Date(`${budget.periodEnd}T23:59:59.999Z`).getTime();
+      const budgetCurrency = String(budget.currency || "USD").trim().toUpperCase();
+
       const actual = money(lines.reduce((sum, line) => {
         if (line.accountId !== budget.accountId) return sum;
         if (budget.departmentId && line.departmentId !== budget.departmentId) return sum;
         if (budget.costCenterId && line.costCenterId !== budget.costCenterId) return sum;
+        const entryMs = new Date(line.entryDate).getTime();
+        if (entryMs < bStart || entryMs > bEnd) return sum;
         const direction = line.type === "DEBIT" ? 1 : -1;
-        return sum + direction * Number(line.amount || 0) * (debitNormal ? 1 : -1);
+        const lineCurr = String(line.currency || "USD").trim().toUpperCase();
+        const lineAmt = lineCurr === budgetCurrency
+          ? Number(line.amount ?? line.baseAmount ?? 0)
+          : Number(line.baseAmount ?? line.amount ?? 0);
+        return sum + direction * lineAmt * (debitNormal ? 1 : -1);
       }, 0));
       const budgetAmount = money(Number(budget.amount || 0));
       const variance = money(actual - budgetAmount);
@@ -226,8 +243,8 @@ export function createBudgetsRouter(requireAuth: any, requireCompanyAccess: any)
     req.params.companyId = String(requested);
     next();
   };
-  router.get("/accounting/budgets", resolveLegacyCompany, requireCompanyAccess, ...requireView, listHandler);
-  router.post("/accounting/budgets", resolveLegacyCompany, requireCompanyAccess, ...requireManage, createHandler);
+  router.get("/accounting/budgets", requireAuth, resolveLegacyCompany, requireCompanyAccess, ...requireView.slice(2), listHandler);
+  router.post("/accounting/budgets", requireAuth, resolveLegacyCompany, requireCompanyAccess, ...requireManage.slice(2), createHandler);
 
   router.put("/companies/:companyId/accounting/budgets/:id", ...requireManage, async (req: any, res) => {
     try {

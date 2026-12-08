@@ -81,6 +81,8 @@ contextBridge.exposeInMainWorld('fiscalBridgeAPI', {
   getVatRate: (type) => ipcRenderer.invoke('get-vat-rate', type),
 
   // Folder/File Browsing
+  checkWatchFolders: () => ipcRenderer.invoke('check-watch-folders'),
+  previewStamp: (filePath, box) => ipcRenderer.invoke('preview-stamp', filePath, box),
   browseFolder: () => ipcRenderer.invoke('browse-folder'),
   browseFile: (filters) => ipcRenderer.invoke('browse-file', filters),
 

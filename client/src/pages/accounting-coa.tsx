@@ -308,6 +308,7 @@ export default function AccountingCOAPage() {
                         setFormData((p) => ({
                           ...p,
                           type,
+                          normalBalance: ["ASSET", "EXPENSE"].includes(type) ? "DEBIT" : "CREDIT",
                           category: ACCOUNT_CATEGORIES[type][0],
                           code: getNextAccountCode(
                             accounts,

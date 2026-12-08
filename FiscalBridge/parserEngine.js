@@ -421,15 +421,23 @@ function runItems(lines, profile, options) {
     }
   }
 
+  const isRuleLine = (l) => /^[-=_*~─━]{3,}$/.test(l);
+  const isSummaryLine = (l) => /^(?:sub[\s-]?total|excl\.?\s*total|total(?:\s+excl(?:usive)?|\s+incl(?:usive)?|\s+vat|\s+discount|\s+rounding)?|grand\s*total|vat|balance\s*due|bank|account\s+(?:name|no|number)|branch\s+(?:name|code)|swift)\s*[:\s]/i.test(l)
+    && (/:/.test(l) || /\d+\.\d{2}/.test(l));
+
   const slice = lines.slice(startIdx, endIdx)
     .map(l => l.trim())
-    .filter(l => l && !skip.some(r => r.test(l)));
+    .filter(l => l && !isRuleLine(l) && !skip.some(r => r.test(l)));
   const items = [];
   let current = null;  // last parsed item row (receives continuation lines)
   let prefix  = [];    // description text seen before the next item row ('auto' mode)
 
   for (let i = 0; i < slice.length; i++) {
     const line = slice[i];
+    if (isSummaryLine(line)) {
+      if (current) break;
+      continue;
+    }
     if (_isItemRow(line, dotN, cfg.row_regex)) {
       if (current) items.push(current);
       current = _parseItemRow(line, colMap, locale, cfg);
@@ -700,9 +708,11 @@ function runTotals(lines, profile) {
       let found = false;
       const idx = lUp.indexOf(normLabel);
       if (idx >= 0) {
-        const before = idx === 0 ? '' : lUp[idx - 1];
+        const beforeSlice = lUp.slice(0, idx);
         const afterChar = lUp[idx + normLabel.length] || '';
-        const okBefore = before === '' || /[\s:]/.test(before);
+        // Label must start at the beginning of the line, after a 2+ space column gap,
+        // or after a colon — never immediately after a qualifying word like "Excl. Total".
+        const okBefore = idx === 0 || /\s{2,}$/.test(beforeSlice) || /:\s*$/.test(beforeSlice);
         // After the label, allow only colon, space followed by non-alpha, or end-of-string
         // "TOTAL:" → ok; "TOTAL " followed by "M1" → ok; "TOTAL DISCOUNT" → NOT ok
         const okAfter = afterChar === '' || afterChar === ':' || (afterChar === ' ' && !/[A-Z]/i.test(lUp[idx + normLabel.length + 1] || ''));

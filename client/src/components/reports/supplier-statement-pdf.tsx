@@ -237,7 +237,7 @@ export const SupplierStatementPDF = ({
               </Text>
             </View>
             <View style={s.summaryItem}>
-              <Text style={s.summaryLabel}>Total Paid</Text>
+              <Text style={s.summaryLabel}>Payments &amp; Credits</Text>
               <Text style={s.summaryValue}>
                 {money(
                   data.transactions.reduce((acc, t) => acc + num(t.debit), 0),

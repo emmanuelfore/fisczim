@@ -73,13 +73,19 @@ export const paynowService = {
             throw new Error("Subscription not found or poll URL missing");
         }
 
+        // Prevent replay of already-paid references from repeatedly extending subscriptionEndDate
+        if (String(subscription.status || "").toLowerCase() === "paid") {
+            return "Paid";
+        }
+
         try {
             const status = await paynow.pollTransaction(subscription.pollUrl);
+            const normalizedStatus = String(status.status || "").trim().toLowerCase();
 
-            if (status.status === "Paid") {
+            if (normalizedStatus === "paid") {
                 await this.handleSuccessfulPayment(subscription);
-            } else if (status.status === "Cancelled" || status.status === "Failed") {
-                await storage.updateSubscription(subscription.id, { status: status.status.toLowerCase() });
+            } else if (normalizedStatus === "cancelled" || normalizedStatus === "failed") {
+                await storage.updateSubscription(subscription.id, { status: normalizedStatus });
             }
 
             return status.status;

@@ -147,9 +147,9 @@ export function VehicleDocumentsTab({ v, companyId, editable }: { v: any; compan
   }
   if (company && v.invoice) {
     rows.push({
-      key: "invoice", name: v.invoice.invoiceNumber + ".pdf", kind: v.accountingModel === "principal" ? "Sales invoice" : "Processing-fee invoice",
+      key: "invoice", name: v.invoice.invoiceNumber + ".pdf", kind: v.accountingModel === "principal" ? "Sales invoice" : "Import invoice",
       date: v.invoice.issueDate,
-      load: () => pdf(<InvoicePDF invoice={{ ...v.invoice, vehicle: v, vehicleCosts: v.invoice.vehicleCosts ?? v.costs }} company={company} customer={v.customer} />).toBlob(),
+      load: () => pdf(<InvoicePDF invoice={{ ...v.invoice, vehicle: v.invoice.vehicle ?? v, vehicleCosts: v.invoice.vehicleCosts ?? v.costs }} company={company} customer={v.customer} />).toBlob(),
     });
   }
   for (const payment of company ? v.payments ?? [] : []) {

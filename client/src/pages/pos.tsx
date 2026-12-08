@@ -178,7 +178,7 @@ async function refreshCachedFiscalSequence(companyId: number): Promise<any | und
 
 export default function POSPage() {
   const { user, logout } = useAuth();
-  const { selectedBranchId, setSelectedBranchId } = useBranchContext();
+  const { selectedBranch, selectedBranchId, setSelectedBranchId } = useBranchContext();
   const queryClient = useQueryClient();
   // Use state so companyId is reactive — handles the case where selectedCompanyId
   // is set just before this component mounts (offline login race condition).
@@ -282,6 +282,26 @@ export default function POSPage() {
     refreshCacheTime,
   } = useOffline(companyId);
 
+  const resolvedCompany = company ?? cachedCompanyFallback;
+  const hasFiscalDevice = Boolean(
+    companyId &&
+      ((Number(resolvedCompany?.id) === companyId && resolvedCompany.fdmsDeviceId?.trim()) ||
+        (selectedBranch?.companyId === companyId && selectedBranch.fdmsDeviceId?.trim())),
+  );
+
+  // Track whether the terminal can sign locally; re-check on company change,
+  // connectivity flips, and after each cache warm below.
+  const checkFiscalKey = useCallback(async () => {
+    if (!hasFiscalDevice) return;
+    const config = await getCachedZimraConfig(companyId);
+    const hasKey = Boolean(config?.zimraPrivateKey);
+    setFiscalKeyMissing(!hasKey);
+    return hasKey;
+  }, [companyId, hasFiscalDevice, selectedBranchId]);
+  useEffect(() => {
+    void checkFiscalKey().catch(console.warn);
+  }, [checkFiscalKey, isOnline]);
+
   // When we come back online (or first confirm online), refresh all POS data queries
   const prevIsOnlineRef = useRef<boolean | null>(null);
   const runOnIdle = useCallback((fn: () => void, timeout = 1200) => {
@@ -320,44 +340,23 @@ export default function POSPage() {
           queryKey: ["/api/tax/types", companyId],
         }),
       );
-      // Keep the offline sequence cache aligned with the live counters now
-      // that we are online again.
-      runOnIdle(() =>
-        refreshCachedFiscalSequence(companyId).catch(() => {}),
-      );
-      // Warm the full offline fiscal cache (private key + counters) so
-      // receipts can be signed locally and print instantly with QR codes,
-      // without waiting for the server round-trip.
-      runOnIdle(() => {
-        refreshOfflineFiscalCache(companyId).catch(() => {});
-      });
     }
   }, [isOnline, companyId, queryClient, runOnIdle]);
 
-  // Warm the local-signing fiscal cache on mount (while online) so the
-  // first checkout can sign instantly. No-op when offline.
+  // Cache the signing key and counters when a configured terminal comes online.
   useEffect(() => {
-    if (!companyId) return;
+    if (!hasFiscalDevice || !isOnline) return;
+    let active = true;
     runOnIdle(() => {
-      refreshOfflineFiscalCache(companyId).catch(() => {});
+      if (!active) return;
+      void refreshOfflineFiscalCache(companyId)
+        .then(() => active && checkFiscalKey())
+        .catch(console.warn);
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companyId]);
-
-  // Track whether the terminal can sign locally; re-check on company change,
-  // connectivity flips, and after each cache warm below.
-  const checkFiscalKey = useCallback(async () => {
-    if (!companyId) return;
-    try {
-      const cfg = await getCachedZimraConfig(companyId).catch(() => undefined);
-      setFiscalKeyMissing(!(cfg as any)?.zimraPrivateKey);
-    } catch {
-      /* unknown — keep previous state */
-    }
-  }, [companyId]);
-  useEffect(() => {
-    checkFiscalKey();
-  }, [checkFiscalKey, isOnline]);
+    return () => {
+      active = false;
+    };
+  }, [companyId, hasFiscalDevice, isOnline, runOnIdle, checkFiscalKey]);
 
   // Resolved data — hooks handle caching and fallback; direct IDB reads are emergency fallback
   const resolvedProducts =
@@ -366,7 +365,6 @@ export default function POSPage() {
     customers && customers.length > 0 ? customers : cachedCustomersFallback;
   const resolvedCurrencies = currencies || [];
   const resolvedTaxTypes = taxTypes?.data || [];
-  const resolvedCompany = company ?? cachedCompanyFallback;
   const { toast } = useToast();
 
   // Customer Creation State
@@ -431,11 +429,43 @@ export default function POSPage() {
   const [paymentMethod, setPaymentMethod] = useState("CASH");
   const [isProcessing, setIsProcessing] = useState(false);
   const isProcessingRef = useRef(false);
+  const checkoutKeyAction = useRef<() => void>(() => {});
   const [lastSuccessfulInvoice, setLastSuccessfulInvoice] = useState<any>(null);
   // True while this terminal holds no cached fiscal private key — sales then
   // print UNSIGNED (server signs later). Surfaced as a banner instead of
   // failing silent so unsigned receipts never go unnoticed.
   const [fiscalKeyMissing, setFiscalKeyMissing] = useState(false);
+  const [isSyncingFiscalKey, setIsSyncingFiscalKey] = useState(false);
+
+  const syncFiscalKey = async () => {
+    if (!hasFiscalDevice || isSyncingFiscalKey) return;
+    if (!isOnline) {
+      toast({
+        title: "You're offline",
+        description: "Connect to the internet, then tap Sync Now again.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsSyncingFiscalKey(true);
+    try {
+      await refreshOfflineFiscalCache(companyId);
+      if (await checkFiscalKey()) {
+        toast({ title: "Fiscal key synced" });
+      } else {
+        toast({
+          title: "Fiscal key unavailable",
+          description: "Check that a fiscal signing key is configured for this company and try again.",
+          variant: "destructive",
+        });
+      }
+    } catch {
+      toast({ title: "Fiscal key sync failed", variant: "destructive" });
+    } finally {
+      setIsSyncingFiscalKey(false);
+    }
+  };
   const [activeView, setActiveView] = useState<"products" | "cart">("products");
   const [paidAmount, setPaidAmount] = useState<string>("");
   const [splitPayments, setSplitPayments] = useState<
@@ -594,7 +624,10 @@ export default function POSPage() {
     nativeEscPos: true,
     simulationMode: localStorage.getItem("pos_simulation_mode") === "true",
     printerWidth: parseInt(localStorage.getItem("pos_printer_width") || "32"),
-    cashDrawerEnabled: localStorage.getItem("pos_cash_drawer") === "true",
+    cashDrawerEnabled:
+      (localStorage.getItem("pos_open_drawer_after_sale") ??
+        String(localStorage.getItem("pos_cash_drawer") === "true" ||
+          localStorage.getItem("pos_open_drawer_on_print") === "true")) === "true",
     autoCut: localStorage.getItem("pos_auto_cut") !== "false",
     feedLines: parseInt(localStorage.getItem("pos_feed_lines") || "1"),
     openDrawerOnPrint:
@@ -837,16 +870,83 @@ export default function POSPage() {
   );
   // ─────────────────────────────────────────────────────────────────────────
 
-  const currencyInfo = useMemo(() => {
-    if (selectedCurrencyCode === "USD") return { symbol: "$", rate: 1 };
-    const cur = (resolvedCurrencies || []).find(
-      (c: any) => c.code === selectedCurrencyCode,
+  const defaultCurrencySymbol = (code: string) => {
+    const upper = (code || "USD").toUpperCase();
+    if (upper === "USD") return "$";
+    if (upper === "ZAR") return "R";
+    if (upper === "EUR") return "€";
+    if (upper === "GBP") return "£";
+    if (upper === "BWP") return "P";
+    if (upper === "LSL") return "M";
+    return upper;
+  };
+
+  const availableCurrencies = useMemo(() => {
+    const active = (resolvedCurrencies || []).filter(
+      (c: any) => c && c.code && c.isActive !== false,
     );
-    return {
-      symbol: cur?.symbol || selectedCurrencyCode,
-      rate: Number(cur?.exchangeRate || 1),
+    if (IS_LESOTHO_BRANCH) {
+      const lsl = active.find((c: any) => String(c.code).toUpperCase() === "LSL") || {
+        code: "LSL",
+        symbol: defaultCurrencySymbol("LSL"),
+        exchangeRate: "1",
+        isBase: true,
+      };
+      return [lsl];
+    }
+    const explicitBase = active.find((c: any) => c.isBase);
+    if (explicitBase) {
+      return [explicitBase, ...active.filter((c: any) => c.code !== explicitBase.code)];
+    }
+    const defaultBaseCode = String(company?.currency || POS_DEFAULT_CURRENCY).toUpperCase();
+    const matchingBase = active.find(
+      (c: any) => String(c.code).toUpperCase() === defaultBaseCode,
+    );
+    const base = matchingBase || {
+      code: defaultBaseCode,
+      symbol: defaultCurrencySymbol(defaultBaseCode),
+      exchangeRate: "1",
+      isBase: true,
     };
-  }, [selectedCurrencyCode, resolvedCurrencies]);
+    return [
+      base,
+      ...active.filter(
+        (c: any) => String(c.code).toUpperCase() !== String(base.code).toUpperCase(),
+      ),
+    ];
+  }, [resolvedCurrencies, company?.currency]);
+
+  const baseCurrencyCode =
+    availableCurrencies[0]?.code ||
+    (IS_LESOTHO_BRANCH ? "LSL" : String(company?.currency || POS_DEFAULT_CURRENCY).toUpperCase());
+
+  const branchDefaultCurrency = availableCurrencies.find(
+    (currency: any) => currency.code === selectedBranch?.posDefaultCurrency,
+  )?.code;
+
+  useEffect(() => {
+    if (branchDefaultCurrency) setSelectedCurrencyCode(branchDefaultCurrency);
+  }, [selectedBranchId, branchDefaultCurrency]);
+
+  useEffect(() => {
+    if (IS_LESOTHO_BRANCH) return;
+    if (!availableCurrencies.some((c: any) => c.code === selectedCurrencyCode)) {
+      setSelectedCurrencyCode(branchDefaultCurrency || baseCurrencyCode);
+    }
+  }, [availableCurrencies, baseCurrencyCode, branchDefaultCurrency, selectedCurrencyCode]);
+
+  const currencyInfo = useMemo(() => {
+    const cur =
+      availableCurrencies.find((c: any) => c.code === selectedCurrencyCode) ||
+      availableCurrencies[0];
+    const code = cur?.code || baseCurrencyCode;
+    const isBase = code === baseCurrencyCode || Boolean(cur?.isBase);
+    return {
+      code,
+      symbol: cur?.symbol || defaultCurrencySymbol(code),
+      rate: isBase ? 1 : Number(cur?.exchangeRate || 1),
+    };
+  }, [selectedCurrencyCode, availableCurrencies, baseCurrencyCode]);
 
   const fmt = (val: number) => {
     const converted = val * currencyInfo.rate;
@@ -1110,13 +1210,9 @@ export default function POSPage() {
       }
 
       // Global Enter key to complete checkout when modal is open
-      if ((e.key === "Enter" || e.key === "F10") && isCheckoutOpen && !isProcessing) {
+      if ((e.key === "Enter" || e.key === "F10") && isCheckoutOpen && !e.defaultPrevented) {
         e.preventDefault();
-        if (!paidAmount) {
-          setPaidAmount(total.toString());
-        } else {
-          processOrder();
-        }
+        if (!e.repeat) checkoutKeyAction.current();
         return;
       }
 
@@ -1381,18 +1477,49 @@ export default function POSPage() {
     }
   };
 
-  const handleOpenDrawer = () => {
-    const settings = company?.posSettings as any;
-    if (settings?.requireOverrideForOpenDrawer) {
-      setPendingOverride({ type: "OPEN_DRAWER", data: null });
-    } else {
+  const sendDrawerPulse = useCallback(async (manual: boolean) => {
+    const desktop = window.electronAPI;
+    if (!desktop?.openCashDrawer) return;
+
+    try {
+      await desktop.openCashDrawer(posSettings.printerName || undefined);
+      if (manual) toast({ title: "Cash drawer command sent" });
+    } catch (error) {
       toast({
-        title: "Drawer Opened",
-        description: "Cash drawer opened successfully",
+        title: "Could not open cash drawer",
+        description: error instanceof Error ? error.message : String(error),
+        variant: "destructive",
       });
-      // triggerOpenDrawer();
     }
-  };
+  }, [posSettings.printerName, toast]);
+
+  const requireDrawerOverride = (company?.posSettings as any)?.requireOverrideForOpenDrawer;
+  const handleOpenDrawer = useCallback(() => {
+    if (requireDrawerOverride) {
+      setPendingOverride({ type: "OPEN_DRAWER", data: null });
+      return;
+    }
+    void sendDrawerPulse(true);
+  }, [requireDrawerOverride, sendDrawerPulse]);
+
+  useEffect(() => {
+    if (!window.electronAPI?.openCashDrawer) return;
+
+    const handleDrawerShortcut = (event: KeyboardEvent) => {
+      if (
+        event.key !== "F8" || event.defaultPrevented ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        isProcessingRef.current ||
+        document.querySelector('[role="dialog"], [role="alertdialog"]')
+      ) return;
+
+      event.preventDefault();
+      if (!event.repeat) handleOpenDrawer();
+    };
+
+    window.addEventListener("keydown", handleDrawerShortcut);
+    return () => window.removeEventListener("keydown", handleDrawerShortcut);
+  }, [handleOpenDrawer]);
 
   const fetchShift = async () => {
     if (isOnline) {
@@ -1675,14 +1802,17 @@ export default function POSPage() {
 
       let invoiceId = activeDraftInvoiceId;
       if (invoiceId) {
+        const { companyId: _cid, shiftId: _sid, orderStatus: _os, isPos: _ip, tableId: _tid, ...updatePayload } = payload as any;
         const res = await apiFetch(`/api/invoices/${invoiceId}`, {
-          method: "PATCH",
-          body: JSON.stringify(payload),
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(updatePayload),
         });
         if (!res.ok) throw new Error("Failed to update ticket");
       } else {
-        const res = await apiFetch("/api/invoices", {
+        const res = await apiFetch(`/api/companies/${companyId}/invoices`, {
           method: "POST",
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         });
         if (!res.ok) throw new Error("Failed to create ticket");
@@ -1740,7 +1870,6 @@ export default function POSPage() {
 
   const processOrder = async () => {
     if (isProcessingRef.current) return;
-    isProcessingRef.current = true;
     let finalCustomerId = selectedCustomerId;
     if (finalCustomerId === "null" || finalCustomerId === "undefined") {
       finalCustomerId = "";
@@ -1757,13 +1886,17 @@ export default function POSPage() {
         description: "Please select a valid customer before checkout.",
         variant: "destructive",
       });
-      isProcessingRef.current = false;
       return;
     }
     finalCustomerId = parsedCustomerId.toString();
-    setIsProcessing(true);
     let invoiceData: any = null;
     const checkoutAttemptId = `pos-${companyId}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+    const currencyInfoLocal = resolvedCurrencies?.find(
+      (c: any) => c.code === selectedCurrencyCode,
+    ) || { code: POS_DEFAULT_CURRENCY, exchangeRate: "1" };
+    const exchangeRate = Number(currencyInfoLocal.exchangeRate) || 1;
+    const displayTotal = Number((total * exchangeRate).toFixed(2));
 
     const sumTendersValue = parseFloat(paidAmount || "0");
     const isLaybySale = paymentMethod === "LAYBY";
@@ -1772,10 +1905,10 @@ export default function POSPage() {
       : paymentMethod === "CREDIT" || splitPayments.length > 0
         ? splitPayments.length > 0
           ? splitPayments.reduce((acc, p) => acc + p.amount, 0)
-          : total
+          : displayTotal
         : sumTendersValue > 0
           ? sumTendersValue
-          : total;
+          : displayTotal;
 
     // CREDIT sales require a real (non-default) customer — no walk-in credit accounts
     const isDefaultCustomer = resolvedCustomers
@@ -1789,26 +1922,19 @@ export default function POSPage() {
           "Account sales and lay-bys require a named customer. Please select a customer before proceeding.",
         variant: "destructive",
       });
-      setIsProcessing(false);
       return;
     }
-
-    const currencyInfoLocal = resolvedCurrencies?.find(
-      (c: any) => c.code === selectedCurrencyCode,
-    ) || { code: POS_DEFAULT_CURRENCY, exchangeRate: "1" };
-    const exchangeRate = Number(currencyInfoLocal.exchangeRate) || 1;
 
     if (
       paymentMethod !== "CREDIT" &&
       !isLaybySale &&
-      sumTenders < (total * exchangeRate) - 0.05
+      sumTenders < displayTotal - 0.05
     ) {
       toast({
         title: "Insufficient Payment",
         description: `Received amount is less than total payable (${fmt(total)})`,
         variant: "destructive",
       });
-      setIsProcessing(false);
       return;
     }
 
@@ -1835,6 +1961,14 @@ export default function POSPage() {
       setActiveDraftInvoiceId(undefined);
     };
 
+    const finishSale = () => {
+      if (posSettings.cashDrawerEnabled) void sendDrawerPulse(false);
+      prepareNextSaleImmediately();
+      clearPersistedSession();
+    };
+
+    isProcessingRef.current = true;
+    setIsProcessing(true);
     try {
       const currency = resolvedCurrencies?.find(
         (c: any) => c.code === selectedCurrencyCode,
@@ -1960,7 +2094,7 @@ export default function POSPage() {
         // ── LOCAL SIGNING (offline): sign the receipt locally so it prints
         // with fiscal numbers + QR immediately instead of an unsigned slip.
         let offlineFiscalData: any = null;
-        if (isFiscalized) {
+        if (isFiscalized && hasFiscalDevice) {
           try {
             offlineFiscalData = await processOfflineFiscalization(
               companyId,
@@ -2017,8 +2151,7 @@ export default function POSPage() {
           });
           setActiveView("products");
         }
-        prepareNextSaleImmediately();
-        clearPersistedSession();
+        finishSale();
 
         runOnIdle(() => {
           refreshPendingCount().catch((err) =>
@@ -2035,7 +2168,7 @@ export default function POSPage() {
       // unsigned. Falls through to server-first when no cached key exists.
       // (Skipped for restaurant draft finalizations — those already exist
       // on the server and keep their own numbers.)
-      if (!activeDraftInvoiceId && isFiscalized) {
+      if (!activeDraftInvoiceId && isFiscalized && hasFiscalDevice) {
         let localFiscalData: any = null;
         try {
           localFiscalData = await processOfflineFiscalization(companyId, invoiceData, currency.code, taxInclusive, {
@@ -2077,15 +2210,8 @@ export default function POSPage() {
             });
             setActiveView("products");
           }
-          prepareNextSaleImmediately();
-          clearPersistedSession();
+          finishSale();
 
-          // Cash drawer: open after successful sale when running in Electron and enabled
-          if (window.electronAPI && posSettings.cashDrawerEnabled) {
-            const printerName =
-              localStorage.getItem("pos_printer_name") || undefined;
-            window.electronAPI.openCashDrawer(printerName).catch(console.error);
-          }
 
           // Background: POST to server so ZIMRA gets the official receipt.
           createInvoice
@@ -2110,8 +2236,7 @@ export default function POSPage() {
                 });
               });
               runOnIdle(() => {
-                refreshOfflineFiscalCache(companyId).catch(() => {});
-                checkFiscalKey();
+                void refreshOfflineFiscalCache(companyId).then(checkFiscalKey).catch(console.warn);
               });
             })
             .catch((err: any) => {
@@ -2127,9 +2252,11 @@ export default function POSPage() {
 
       let result;
       if (activeDraftInvoiceId) {
+        const { companyId: _cid, shiftId: _sid, orderStatus: _os, isPos: _ip, tableId: _tid, waiterId: _wid, isFiscalized: _if, ...updateDraftPayload } = invoiceData as any;
         const res = await apiFetch(`/api/invoices/${activeDraftInvoiceId}`, {
-          method: "PATCH",
-          body: JSON.stringify({ ...invoiceData, status: "issued" })
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...updateDraftPayload, status: "issued" })
         });
         if (!res.ok) {
            const dbError = await res.json().catch(() => ({}));
@@ -2146,9 +2273,9 @@ export default function POSPage() {
       }
 
       // Keep the offline sequence cache aligned after a successful online sale.
-      runOnIdle(() =>
-        refreshCachedFiscalSequence(companyId).catch(() => {}),
-      );
+      if (hasFiscalDevice) {
+        runOnIdle(() => refreshCachedFiscalSequence(companyId).catch(() => {}));
+      }
 
       // Save successful online sale to offline sales history for reprinting
       try {
@@ -2170,12 +2297,6 @@ export default function POSPage() {
         });
       });
 
-      // Cash drawer: open after successful sale when running in Electron and enabled
-      if (window.electronAPI && posSettings.cashDrawerEnabled) {
-        const printerName =
-          localStorage.getItem("pos_printer_name") || undefined;
-        window.electronAPI.openCashDrawer(printerName).catch(console.error);
-      }
       if (posSettings.printingEnabled) {
         setLastSuccessfulInvoice({
           ...result,
@@ -2190,8 +2311,7 @@ export default function POSPage() {
         setActiveView("products");
       }
 
-      prepareNextSaleImmediately();
-      clearPersistedSession();
+      finishSale();
     } catch (error: any) {
       // If the error looks like a network failure, queue offline
       if (!navigator.onLine || error.message === "Failed to fetch") {
@@ -2239,7 +2359,7 @@ export default function POSPage() {
           // Sign locally so the fallback receipt still prints with fiscal
           // fields + QR instead of an unsigned slip.
           let fallbackFiscalData: any = null;
-          if (isFiscalized) {
+          if (isFiscalized && hasFiscalDevice) {
             try {
               fallbackFiscalData = await processOfflineFiscalization(
                 companyId,
@@ -2297,8 +2417,7 @@ export default function POSPage() {
             });
             setActiveView("products");
           }
-          prepareNextSaleImmediately();
-          clearPersistedSession();
+          finishSale();
 
           runOnIdle(() => {
             refreshPendingCount().catch((err) =>
@@ -2358,6 +2477,17 @@ export default function POSPage() {
       setIsProcessing(false);
     }
   };
+
+  useEffect(() => {
+    checkoutKeyAction.current = () => {
+      if (isProcessingRef.current) return;
+      if (paidAmount || paymentMethod === "CREDIT" || splitPayments.length > 0) {
+        void processOrder();
+      } else {
+        setPaidAmount((total * (currencyInfo.rate || 1)).toFixed(2));
+      }
+    };
+  });
 
   const holdOrder = async () => {
     if (cart.length === 0) return;
@@ -2489,7 +2619,9 @@ export default function POSPage() {
           prev.secondaryPrinterName || settings.secondaryPrinterName || "",
         nativeEscPos: prev.nativeEscPos || (settings.nativeEscPos ?? false),
         printerWidth: settings.printerWidth ?? prev.printerWidth,
-        cashDrawerEnabled: settings.cashDrawerEnabled ?? false,
+        cashDrawerEnabled: localStorage.getItem("pos_open_drawer_after_sale") === null
+          ? prev.cashDrawerEnabled || settings.cashDrawerEnabled === true
+          : prev.cashDrawerEnabled,
         quantityDecimalPlaces: settings.quantityDecimalPlaces ?? 2,
         variableWeightBarcodeRules:
           settings.variableWeightBarcodeRules ??
@@ -2729,10 +2861,6 @@ export default function POSPage() {
       posSettings.printerWidth.toString(),
     );
     localStorage.setItem(
-      "pos_cash_drawer",
-      posSettings.cashDrawerEnabled ? "true" : "false",
-    );
-    localStorage.setItem(
       "pos_quantity_decimals",
       posSettings.quantityDecimalPlaces.toString(),
     );
@@ -2741,7 +2869,9 @@ export default function POSPage() {
     posSettings.terminalId,
     posSettings.silentPrinting,
     posSettings.printServerUrl,
-    posSettings.cashDrawerEnabled,
+    posSettings.nativeEscPos,
+    posSettings.simulationMode,
+    posSettings.printerWidth,
     posSettings.quantityDecimalPlaces,
   ]);
 
@@ -2822,7 +2952,7 @@ export default function POSPage() {
             width: posSettings.printerWidth,
             autoCut: posSettings.autoCut,
             feedLines: posSettings.feedLines,
-            openDrawer: posSettings.openDrawerOnPrint,
+            openDrawer: !window.electronAPI && posSettings.openDrawerOnPrint,
             doubleHeightHeader: posSettings.doubleHeightHeader,
           },
         );
@@ -3384,7 +3514,7 @@ export default function POSPage() {
 
   // ── X / Z Report ─────────────────────────────────────────────────────────
   const handleLoadReport = async (type: "x" | "z") => {
-    if (type === "z" && !canViewZReport) {
+    if (type === "z" && (!canViewZReport || isFiscalDayOpen)) {
       const needsClose: string[] = [];
       if (currentShift) needsClose.push("the open shift");
       if (isFiscalDayOpen) needsClose.push("the fiscal day");
@@ -3493,17 +3623,19 @@ export default function POSPage() {
         description: `Void approved by ${manager.name}`,
       });
     } else if (pendingOverride.type === "REMOVE_ITEM") {
-      const productId = pendingOverride.data;
-      setCart((prev) => prev.filter((item) => item.productId !== productId));
+      const cartItemId = String(pendingOverride.data);
+      setCart((prev) =>
+        prev.filter((item) => (item.cartItemId || String(item.productId)) !== cartItemId),
+      );
       toast({
         title: "Item Removed",
         description: `Approved by ${manager.name}`,
       });
     } else if (pendingOverride.type === "PRICE_CHANGE") {
-      const { productId, price } = pendingOverride.data;
+      const { cartItemId, price } = pendingOverride.data;
       setCart((prev) =>
         prev.map((item) =>
-          item.productId === productId ? { ...item, price } : item,
+          (item.cartItemId || String(item.productId)) === String(cartItemId) ? { ...item, price } : item,
         ),
       );
       toast({
@@ -3511,11 +3643,7 @@ export default function POSPage() {
         description: `Approved by ${manager.name}`,
       });
     } else if (pendingOverride.type === "OPEN_DRAWER") {
-      toast({
-        title: "Drawer Opened",
-        description: `Approved by ${manager.name}`,
-      });
-      // triggerOpenDrawer();
+      void sendDrawerPulse(true);
     } else if (pendingOverride.type === "TOGGLE_FISCAL") {
       setIsFiscalized((prev) => !prev);
       toast({
@@ -4087,21 +4215,17 @@ export default function POSPage() {
         )}
 
         {/* ─── Missing fiscal key — sales print UNSIGNED until synced ─── */}
-        {fiscalKeyMissing && (
-          <div className="px-3 md:px-6 py-2 pt-10 md:pt-2 shrink-0 z-40 print:hidden bg-red-600 text-white flex items-center justify-center gap-2 text-[10px] font-bold uppercase tracking-tighter animate-pulse">
-            <AlertTriangle className="h-3 w-3" />
-            No fiscal key cached — receipts print unsigned. Connect and sync to enable local signing.
-            <Button
-              variant="link"
-              className="h-auto p-0 text-white underline text-[10px] font-black"
-              onClick={() => {
-                refreshOfflineFiscalCache(companyId).catch(() => {});
-                checkFiscalKey();
-              }}
-            >
-              Sync Now
-            </Button>
-          </div>
+        {hasFiscalDevice && fiscalKeyMissing && (
+          <button
+            type="button"
+            disabled={isSyncingFiscalKey}
+            onClick={() => void syncFiscalKey()}
+            className="flex w-full shrink-0 flex-wrap items-center justify-center gap-x-2 gap-y-1 bg-red-600 px-3 py-2 pt-10 text-center text-[10px] font-bold uppercase text-white hover:bg-red-700 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-white disabled:cursor-wait md:px-6 md:pt-2 print:hidden"
+          >
+            <AlertTriangle aria-hidden="true" className="h-3 w-3" />
+            <span>No fiscal key cached. Receipts print unsigned.</span>
+            <span className="underline">{isSyncingFiscalKey ? "Syncing…" : "Sync Now"}</span>
+          </button>
         )}
 
         {/* High-End Command Center Header */}
@@ -4162,17 +4286,21 @@ export default function POSPage() {
                 )}
               </div>
 
-              {/* Open Drawer Button (Visible next to logo) - Commented out for now
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-8 px-2 min-[1232px]:px-3 rounded-lg border border-slate-200/50 text-slate-600 hover:bg-white hover:shadow-sm hover:border-slate-300 transition-all font-black text-[10px] gap-1.5 bg-slate-50/30 group"
-                                    onClick={handleOpenDrawer}
-                                >
-                                    <Banknote className="h-3.5 w-3.5 text-emerald-500 group-hover:scale-110 transition-transform" />
-                                    <span className="hidden min-[1232px]:inline tracking-tight">Open Drawer</span>
-                                </Button>
-                            */}
+              {window.electronAPI?.openCashDrawer && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleOpenDrawer}
+                  disabled={isProcessing}
+                  title="Open cash drawer (F8)"
+                  aria-label="Open cash drawer"
+                  aria-keyshortcuts="F8"
+                  className="h-8 gap-1.5"
+                >
+                  <Banknote className="h-4 w-4" />
+                  <span className="hidden lg:inline">Open Drawer (F8)</span>
+                </Button>
+              )}
               {/* Mobile Holds Button (Visible next to logo) */}
               <Button
                 variant="outline"
@@ -4525,20 +4653,20 @@ export default function POSPage() {
               </div>
 
               {/* Global Currency Switcher - Hyper Compact */}
-              {!IS_LESOTHO_BRANCH && (
+              {!IS_LESOTHO_BRANCH && availableCurrencies.length > 0 && (
                 <div className="flex bg-slate-100/60 p-0.5 rounded-lg shrink-0 border border-slate-200/30">
-                  {["USD", "ZWG"].map((cc) => (
+                  {availableCurrencies.map((cur: any) => (
                     <button
-                      key={cc}
-                      onClick={() => setSelectedCurrencyCode(cc)}
+                      key={cur.code}
+                      onClick={() => setSelectedCurrencyCode(cur.code)}
                       className={cn(
                         "px-2 py-1 rounded-md text-[9px] font-black transition-all",
-                        selectedCurrencyCode === cc
+                        selectedCurrencyCode === cur.code
                           ? "bg-white text-primary shadow-sm border border-slate-100"
                           : "text-slate-400 hover:text-slate-600",
                       )}
                     >
-                      {cc}
+                      {cur.code}
                     </button>
                   ))}
                 </div>
@@ -5448,7 +5576,7 @@ export default function POSPage() {
                     <div className="absolute inset-0 bg-primary/5 rounded-2xl blur-xl opacity-0 group-focus-within:opacity-100 transition-opacity" />
                     <div className="relative">
                       <span className="absolute left-0 top-1/2 -translate-y-1/2 text-xl sm:text-2xl font-black text-slate-200 group-focus-within:text-primary transition-colors">
-                        {IS_LESOTHO_BRANCH ? currencyInfo.symbol : "$"}
+                        {currencyInfo.symbol || "$"}
                       </span>
                       <Input
                         id="checkout-paid-amount"
@@ -5459,8 +5587,11 @@ export default function POSPage() {
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === "F10") {
                             e.preventDefault();
-                            if (!isProcessing && (paymentMethod === "CREDIT" || paidAmount || splitPayments.length > 0)) {
+                            if (isProcessing) return;
+                            if (paymentMethod === "CREDIT" || paidAmount || splitPayments.length > 0) {
                               processOrder();
+                            } else {
+                              setPaidAmount((total * (currencyInfo.rate || 1)).toFixed(2));
                             }
                           }
                         }}
@@ -5489,7 +5620,7 @@ export default function POSPage() {
                       </button>
                     ))}
                     <button
-                        onClick={() => setPaidAmount(total.toString())}
+                        onClick={() => setPaidAmount((total * (currencyInfo.rate || 1)).toFixed(2))}
                         className="px-3 py-1.5 bg-primary/10 hover:bg-primary/20 text-primary font-black rounded-lg text-xs transition-colors shrink-0 shadow-sm active:scale-95"
                     >
                       Exact
@@ -5595,7 +5726,7 @@ export default function POSPage() {
                             {splitPayments.map((p, i) => (
                               <div key={i} className="flex justify-between items-center bg-white px-4 py-2 rounded-xl text-xs font-black border border-slate-100 shadow-sm animate-in fade-in slide-in-from-bottom-2">
                                 <span className="text-slate-500 uppercase tracking-widest text-[9px]">{p.method}</span>
-                                <span className="text-slate-900 text-sm">{fmt(p.amount)}</span>
+                                <span className="text-slate-900 text-sm">{currencyInfo.symbol || selectedCurrencyCode} {p.amount.toFixed(2)}</span>
                                 <button
                                   onClick={() => setSplitPayments(splitPayments.filter((_, idx) => idx !== i))}
                                   className="text-slate-300 hover:text-red-500 transition-colors p-1"
@@ -5639,10 +5770,9 @@ export default function POSPage() {
                             <h3 className="text-xl sm:text-2xl font-black text-emerald-700">
                               {(() => {
                                 const sumParams =
-                                  splitPayments.reduce(
-                                    (a, b) => a + b.amount,
-                                    0,
-                                  ) + parseFloat(paidAmount || "0");
+                                  splitPayments.length > 0
+                                    ? splitPayments.reduce((a, b) => a + b.amount, 0)
+                                    : parseFloat(paidAmount || "0");
                                 const req =
                                   total *
                                   Number(
@@ -6047,7 +6177,7 @@ export default function POSPage() {
                     onClick={() => {
                       if (!qtyDialog) return;
                       const val = parseFloat(qtyDialogInput);
-                      if (isNaN(val) || val < 0) return;
+                      if (isNaN(val) || val <= 0) return;
                       if (qtyDialog.mode === "qty") {
                         setCart((prev) =>
                           prev.map((it) =>
@@ -6250,16 +6380,18 @@ export default function POSPage() {
                       </div>
                       <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-indigo-50">
                         <Label className="text-[9px] font-black text-slate-500 uppercase">
-                          Cash Drawer
+                          {window.electronAPI ? "Open drawer after sale" : "Open drawer on print"}
                         </Label>
                         <Switch
-                          checked={posSettings.openDrawerOnPrint}
-                          onCheckedChange={(v) =>
-                            setPosSettings((prev) => ({
-                              ...prev,
-                              openDrawerOnPrint: v,
-                            }))
-                          }
+                          checked={window.electronAPI ? posSettings.cashDrawerEnabled : posSettings.openDrawerOnPrint}
+                          onCheckedChange={(enabled) => {
+                            if (window.electronAPI) {
+                              localStorage.setItem("pos_open_drawer_after_sale", String(enabled));
+                              setPosSettings((prev) => ({ ...prev, cashDrawerEnabled: enabled }));
+                            } else {
+                              setPosSettings((prev) => ({ ...prev, openDrawerOnPrint: enabled }));
+                            }
+                          }}
                           className="scale-75 data-[state=checked]:bg-indigo-600"
                         />
                       </div>

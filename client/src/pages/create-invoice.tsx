@@ -31,7 +31,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import {
   Plus,
@@ -164,11 +164,20 @@ export default function CreateInvoicePage() {
   useEffect(() => {
     if (!isEditing || !user || !editId) return;
 
+    let acquiredLock = false;
+    let cancelled = false;
+
     const lockInvoice = async () => {
       try {
         const res = await apiFetch(`/api/invoices/${editId}/lock`, {
           method: "POST",
         });
+        if (cancelled) {
+          if (res.ok) {
+            apiFetch(`/api/invoices/${editId}/unlock`, { method: "POST" }).catch(console.error);
+          }
+          return;
+        }
         if (res.status === 409) {
           setIsLockedByOther(true);
           setLockStatus(
@@ -180,6 +189,9 @@ export default function CreateInvoicePage() {
               "This invoice is currently being edited by another user.",
             variant: "destructive",
           });
+        } else if (res.ok) {
+          acquiredLock = true;
+          setIsLockedByOther(false);
         }
       } catch (error) {
         console.error("Lock error", error);
@@ -188,15 +200,16 @@ export default function CreateInvoicePage() {
 
     lockInvoice();
 
-    // Unlock on unmount
+    // Unlock on unmount only if we actually acquired the lock
     return () => {
-      if (!isLockedByOther) {
+      cancelled = true;
+      if (acquiredLock) {
         apiFetch(`/api/invoices/${editId}/unlock`, { method: "POST" }).catch(
           console.error,
         );
       }
     };
-  }, [isEditing, user, editId, isLockedByOther]);
+  }, [isEditing, user, editId]);
 
   // Pre-fill form when editing or duplicating
   useEffect(() => {
@@ -323,16 +336,18 @@ export default function CreateInvoicePage() {
   const [accountNumber, setAccountNumber] = useState("");
   const [branchCode, setBranchCode] = useState("");
 
-  // Effect to load defaults from company
+  // Effect to load defaults from company once per company for new invoices
+  const companyDefaultsAppliedRef = useRef<number | null>(null);
   useEffect(() => {
-    if (company) {
-      setBankName(company.bankName || "");
-      setAccountName(company.accountName || "");
-      setAccountNumber(company.accountNumber || "");
-      setBranchCode(company.branchCode || "");
-      setTaxInclusive(company.vatEnabled ?? false);
-    }
-  }, [company]);
+    if (!company || isEditing || isDuplicating) return;
+    if (companyDefaultsAppliedRef.current === company.id) return;
+    companyDefaultsAppliedRef.current = company.id;
+    setBankName(company.bankName || "");
+    setAccountName(company.accountName || "");
+    setAccountNumber(company.accountNumber || "");
+    setBranchCode(company.branchCode || "");
+    setTaxInclusive(company.vatEnabled ?? false);
+  }, [company, isEditing, isDuplicating]);
 
   // Currency State
   const [currencyCode, setCurrencyCode] = useState("USD");
@@ -434,7 +449,7 @@ export default function CreateInvoicePage() {
         if (state.currencyCode) setCurrencyCode(state.currencyCode);
         if (state.exchangeRate) setExchangeRate(state.exchangeRate);
         if (state.paymentMethod) setPaymentMethod(state.paymentMethod);
-        if (state.taxInclusive) setTaxInclusive(state.taxInclusive);
+        if (typeof state.taxInclusive === "boolean") setTaxInclusive(state.taxInclusive);
         
         // Removed restoring of issueDate and dueDate to ensure a new drafting session always defaults to today
         
@@ -710,6 +725,7 @@ export default function CreateInvoicePage() {
           description: "Invoice saved as draft successfully.",
         });
       }
+      clearAutoSave();
       setLocation("/invoices");
     } catch (error: any) {
       toast({
@@ -750,10 +766,9 @@ export default function CreateInvoicePage() {
         ? existingInvoice.invoiceNumber
         : `QT-${Date.now().toString().slice(-6)}`;
     const invoiceData = {
-      companyId,
+      ...(!isEditing && { companyId, partnerId: partnerId === "none" ? null : parseInt(partnerId) }),
       invoiceNumber,
       customerId: parseInt(customerId),
-      partnerId: partnerId === "none" ? null : parseInt(partnerId),
       bankName,
       accountName,
       accountNumber,
@@ -806,6 +821,7 @@ export default function CreateInvoicePage() {
           description: "Quotation saved successfully.",
         });
       }
+      clearAutoSave();
       setLocation("/invoices");
     } catch (error: any) {
       toast({
@@ -853,9 +869,8 @@ export default function CreateInvoicePage() {
 
 
     const newTransactionType = existingInvoice?.transactionType === "Quotation" ? "FiscalInvoice" : (existingInvoice?.transactionType || "FiscalInvoice");
-    const isNote = newTransactionType === "CreditNote" || newTransactionType === "DebitNote";
     const invoiceNumber =
-      isEditing && existingInvoice && (existingInvoice.status === "issued" || isNote)
+      isEditing && existingInvoice
         ? existingInvoice.invoiceNumber
         : `INV-${Date.now().toString().slice(-6)}`;
 
@@ -906,6 +921,8 @@ export default function CreateInvoicePage() {
       } else {
         savedInvoice = await createInvoice.mutateAsync(invoiceData as any);
       }
+
+      clearAutoSave();
 
       if (savedInvoice?.approval || savedInvoice?.requiresApproval) {
         toast({
@@ -979,16 +996,6 @@ export default function CreateInvoicePage() {
   };
 
   const handleActionClick = (action: InvoiceAction) => {
-    if (action === "issueAndFiscalize" && existingInvoice && canFiscalizeSavedDocument) {
-      setLoadingAction("issueAndFiscalize");
-      void fiscalizeInvoice.mutateAsync(existingInvoice.id)
-        .then(() => setLocation(`/invoices/${existingInvoice.id}`))
-        .catch(() => {
-          // The fiscalization mutation displays the gateway error.
-        })
-        .finally(() => setLoadingAction(null));
-      return;
-    }
     const warnings = validateInvoice(action);
     if (warnings.length > 0) {
       setValidationWarnings(warnings);
@@ -1156,7 +1163,7 @@ export default function CreateInvoicePage() {
             </Button>
             <Button
               onClick={() => handleActionClick("issue")}
-              disabled={loadingAction !== null || isLockedByOther || existingInvoice?.hasPostedJournal}
+              disabled={loadingAction !== null || isLockedByOther}
               className="h-9 gap-2 bg-[#2563EB] text-white shadow-sm hover:bg-[#1D4ED8]"
             >
               {loadingAction === "issue" ? (
@@ -1164,7 +1171,9 @@ export default function CreateInvoicePage() {
               ) : (
                 <Send className="w-4 h-4" />
               )}
-              {hasDirectAccess ? "Issue Invoice" : "Request Approval"}
+              {existingInvoice && ["issued", "partial", "paid", "fiscalized"].includes(existingInvoice.status || "")
+                ? "Save Changes"
+                : hasDirectAccess ? "Issue Invoice" : "Request Approval"}
             </Button>
             {(hasDirectAccess || canFiscalizeSavedDocument) && (
               <Button
@@ -2606,14 +2615,16 @@ export default function CreateInvoicePage() {
                       variant="outline"
                       className="h-11 rounded-xl gap-2 border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 hover:text-blue-800"
                       onClick={() => handleActionClick("issue")}
-                      disabled={loadingAction !== null || isLockedByOther || existingInvoice?.hasPostedJournal}
+                      disabled={loadingAction !== null || isLockedByOther}
                     >
                       {loadingAction === "issue" ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
                         <Send className="h-4 w-4" />
                       )}
-                      {hasDirectAccess ? "Review & Issue Invoice" : "Review & Request Approval"}
+                      {existingInvoice && ["issued", "partial", "paid", "fiscalized"].includes(existingInvoice.status || "")
+                        ? "Review & Save Changes"
+                        : hasDirectAccess ? "Review & Issue Invoice" : "Review & Request Approval"}
                     </Button>
                     {(hasDirectAccess || canFiscalizeSavedDocument) && (
                       <Button

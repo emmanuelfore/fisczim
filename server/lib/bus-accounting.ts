@@ -2,13 +2,13 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { accounts, busReconciliations, busTickets, companies, journalEntries, ledgerEntries } from "../../shared/schema.js";
 import { storage } from "../storage.js";
 
-const BUS_DEFAULT_ACCOUNTS: Array<{ code: string; name: string; type: string; category: string }> = [
-  { code: "1000", name: "Cash on Hand", type: "ASSET", category: "Current Assets" },
-  { code: "1060", name: "Conductor Cash Clearing", type: "ASSET", category: "Current Assets" },
-  { code: "1070", name: "Mobile Money Clearing", type: "ASSET", category: "Current Assets" },
-  { code: "4110", name: "Passenger Transport Revenue", type: "REVENUE", category: "Revenue" },
-  { code: "4920", name: "Cash Overage Income", type: "REVENUE", category: "Other Income" },
-  { code: "5920", name: "Cash Shortage Expense", type: "EXPENSE", category: "Other Expenses" },
+const BUS_DEFAULT_ACCOUNTS: Array<{ code: string; name: string; type: string; normalBalance: "DEBIT" | "CREDIT"; category: string }> = [
+  { code: "1000", name: "Cash on Hand", type: "ASSET", normalBalance: "DEBIT", category: "Current Assets" },
+  { code: "1060", name: "Conductor Cash Clearing", type: "ASSET", normalBalance: "DEBIT", category: "Current Assets" },
+  { code: "1070", name: "Mobile Money Clearing", type: "ASSET", normalBalance: "DEBIT", category: "Current Assets" },
+  { code: "4110", name: "Passenger Transport Revenue", type: "REVENUE", normalBalance: "CREDIT", category: "Revenue" },
+  { code: "4920", name: "Cash Overage Income", type: "REVENUE", normalBalance: "CREDIT", category: "Other Income" },
+  { code: "5920", name: "Cash Shortage Expense", type: "EXPENSE", normalBalance: "DEBIT", category: "Other Expenses" },
 ];
 
 const BUS_ACCOUNTING_DEFAULTS = {
@@ -95,15 +95,8 @@ async function ensureBusAccounts(companyId: number, tx: any) {
       ...account,
       isSystem: true,
       isActive: true,
-    }).onConflictDoUpdate({
+    }).onConflictDoNothing({
       target: [accounts.companyId, accounts.code],
-      set: {
-        name: account.name,
-        type: account.type,
-        category: account.category,
-        isSystem: true,
-        isActive: true,
-      },
     });
   }
 }
@@ -308,12 +301,14 @@ export async function postBusReconciliationAccounting(
       settings.busCashShortageAccountCode,
       settings.busCashOverageAccountCode,
     ], tx);
-    const debitLines: JournalLine[] = [
-      { accountCode: settings.busCashOnHandAccountCode, type: "DEBIT", amount: cashReceived },
-    ];
-    const creditLines: JournalLine[] = [
-      { accountCode: settings.busConductorCashAccountCode, type: "CREDIT", amount: expectedCash },
-    ];
+    const debitLines: JournalLine[] = [];
+    if (cashReceived > 0) {
+      debitLines.push({ accountCode: settings.busCashOnHandAccountCode, type: "DEBIT", amount: cashReceived });
+    }
+    const creditLines: JournalLine[] = [];
+    if (expectedCash > 0) {
+      creditLines.push({ accountCode: settings.busConductorCashAccountCode, type: "CREDIT", amount: expectedCash });
+    }
 
     if (variance < 0) {
       debitLines.push({

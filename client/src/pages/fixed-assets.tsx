@@ -45,8 +45,13 @@ import {
 } from "@/components/ui/select";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { useActiveCompany } from "@/hooks/use-active-company";
+import { accountingKey, fetchAccounting, invalidateAccountingCache } from "@/lib/accounting-query";
 
 export default function FixedAssetsPage() {
+  const { activeCompany } = useActiveCompany();
+  const companyId = activeCompany?.id;
+  const companyCurrency = activeCompany?.currency || "USD";
   const [isRegisterOpen, setIsRegisterOpen] = useState(false);
   const [runDate, setRunDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const { toast } = useToast();
@@ -67,11 +72,15 @@ export default function FixedAssetsPage() {
   });
 
   const { data: assets, isLoading, isError, refetch } = useQuery<any[]>({
-    queryKey: ["/api/accounting/fixed-assets"],
+    queryKey: accountingKey("fixed-assets", companyId),
+    enabled: !!companyId,
+    queryFn: () => fetchAccounting<any[]>("/api/accounting/fixed-assets"),
   });
 
   const { data: accounts } = useQuery<any[]>({
-    queryKey: ["/api/accounting/accounts"],
+    queryKey: accountingKey("accounts", companyId),
+    enabled: !!companyId,
+    queryFn: () => fetchAccounting<any[]>("/api/accounting/accounts"),
   });
 
   const registerMutation = useMutation({
@@ -96,9 +105,7 @@ export default function FixedAssetsPage() {
         description: "Fixed asset registered successfully.",
       });
       setIsRegisterOpen(false);
-      queryClient.invalidateQueries({
-        queryKey: ["/api/accounting/fixed-assets"],
-      });
+      invalidateAccountingCache(queryClient);
     },
     onError: (err: any) => {
       toast({
@@ -121,12 +128,9 @@ export default function FixedAssetsPage() {
     onSuccess: (data) => {
       toast({
         title: "Depreciation Complete",
-        description: `Successfully depreciated ${data.depreciatedCount} assets for a total of ${formatCurrency(data.amount)}.`,
+        description: `Successfully depreciated ${data.depreciatedCount} assets for a total of ${formatCurrency(data.amount, companyCurrency)}.`,
       });
-      queryClient.invalidateQueries({
-        queryKey: ["/api/accounting/fixed-assets"],
-      });
-      queryClient.invalidateQueries({ queryKey: ["/api/accounting/ledger"] });
+      invalidateAccountingCache(queryClient);
     },
     onError: (err: any) => {
       toast({
@@ -407,7 +411,10 @@ export default function FixedAssetsPage() {
                         registerMutation.isPending ||
                         !formData.name ||
                         !formData.purchasePrice ||
-                        !formData.assetAccountId
+                        Number(formData.usefulLifeYears) <= 0 ||
+                        !formData.assetAccountId ||
+                        !formData.depreciationExpenseAccountId ||
+                        !formData.accumulatedDepreciationAccountId
                       }
                     >
                       {registerMutation.isPending

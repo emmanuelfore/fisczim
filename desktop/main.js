@@ -262,8 +262,7 @@ function registerIpcHandlers(mainWindow) {
     return printHtmlToWindow(testHtml, printerName);
   });
 
-  // print-raw — receive raw ESC/POS bytes from renderer and send to printer
-  ipcMain.handle('print-raw', async (_event, data, printerName) => {
+  async function sendRawPrint(data, printerName) {
     const validationError = validateIpcInput({ printerName });
     if (validationError) {
       return Promise.reject(validationError.error);
@@ -277,22 +276,26 @@ function registerIpcHandlers(mainWindow) {
 
     log.info(`[Main] print-raw: Received ${bytes.length} bytes for printer: ${printerName || 'System Default'}`);
 
-    const ts = Date.now();
+    if (process.platform !== 'win32') {
+      throw new Error('Raw ESC/POS printing requires the Windows desktop app.');
+    }
+
+    const ts = crypto.randomUUID();
     const binPath = path.join(app.getPath('userData'), `receipt_${ts}.bin`);
     const ps1Path = path.join(app.getPath('userData'), `print_${ts}.ps1`);
 
     try {
       fs.writeFileSync(binPath, bytes);
 
-      // Determine the printer name — fall back to the system default via WMI
-      const printerLine = printerName
-        ? `$printerName = ${JSON.stringify(printerName)}`
-        : `$printerName = (Get-CimInstance -ClassName Win32_Printer | Where-Object { $_.Default -eq $true } | Select-Object -First 1 -ExpandProperty Name)
-if (-not $printerName) { $printerName = (Get-WmiObject -Query "SELECT * FROM Win32_Printer WHERE Default = TRUE").Name }
+      const printerLine = `$printerName = $env:FISCALSTACK_RAW_PRINTER
+if (-not $printerName) {
+    $printerName = (Get-CimInstance -ClassName Win32_Printer | Where-Object { $_.Default } | Select-Object -First 1 -ExpandProperty Name)
+}
 if (-not $printerName) { throw "No default printer is configured." }`;
 
       // Write a proper multi-line .ps1 file — avoids all -Command quoting/newline issues
       const psScript = `
+$ErrorActionPreference = 'Stop'
 $code = @'
 using System;
 using System.Runtime.InteropServices;
@@ -333,13 +336,14 @@ public class RawPrint {
         EndDocPrinter(h);
         ClosePrinter(h);
         if (!ok) return "FAIL: WritePrinter failed. Win32 Error: " + Marshal.GetLastWin32Error();
+        if (w != bytes.Length) return "FAIL: Incomplete write to printer.";
         return "OK: " + w + " bytes written to [" + printer + "]";
     }
 }
 '@
 Add-Type -TypeDefinition $code
 ${printerLine}
-$binFile = ${JSON.stringify(binPath)}
+$binFile = $env:FISCALSTACK_RAW_FILE
 $result = [RawPrint]::Send($printerName, [System.IO.File]::ReadAllBytes($binFile))
 Write-Output $result
 `.trimStart();
@@ -348,8 +352,14 @@ Write-Output $result
       log.info(`[print-raw] Script written to: ${ps1Path}`);
 
       return new Promise((resolve, reject) => {
-        require('child_process').exec(
-          `powershell -ExecutionPolicy Bypass -NonInteractive -File "${ps1Path}"`,
+        require('child_process').execFile(
+          'powershell.exe',
+          ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-NonInteractive', '-File', ps1Path],
+          {
+            windowsHide: true,
+            timeout: 30000,
+            env: { ...process.env, FISCALSTACK_RAW_PRINTER: printerName || '', FISCALSTACK_RAW_FILE: binPath },
+          },
           (err, stdout, stderr) => {
             // Cleanup temp files
             for (const f of [binPath, ps1Path]) {
@@ -362,9 +372,9 @@ Write-Output $result
               log.error('[print-raw] Error:', err.message);
               return reject(err.message);
             }
-            if (output.startsWith('FAIL:')) {
+            if (!output.startsWith('OK:')) {
               log.error('[print-raw] Printer failure:', output);
-              return reject(output);
+              return reject(output || 'No confirmation from the printer spooler.');
             }
             log.info('[print-raw] Success:', output);
             resolve(true);
@@ -378,28 +388,12 @@ Write-Output $result
       log.error('[print-raw] Exception:', err.message);
       return Promise.reject(err.message);
     }
-  });
+  }
 
-
-
-  // Task 6.1: open-cash-drawer — send ESC/POS kick bytes [0x1B, 0x70, 0x00, 0x19, 0xFA] to the printer
-  ipcMain.handle('open-cash-drawer', async (_event, printerName) => {
-    if (printerName !== undefined) {
-      const validationError = validateIpcInput({ printerName });
-      if (validationError) {
-        return Promise.reject(validationError.error);
-      }
-    }
-    try {
-      // Build HTML containing the raw ESC/POS cash drawer kick sequence as text content.
-      // The bytes ESC p 0 25 250 (0x1B 0x70 0x00 0x19 0xFA) are embedded as actual characters.
-      const kickBytes = String.fromCharCode(0x1B, 0x70, 0x00, 0x19, 0xFA);
-      const drawerHtml = `<html><body><pre style="font-family:monospace">${kickBytes}</pre></body></html>`;
-      return await printHtmlToWindow(drawerHtml, printerName);
-    } catch (err) {
-      return Promise.reject(typeof err === 'string' ? err : (err && err.message) ? err.message : 'Failed to open cash drawer');
-    }
-  });
+  ipcMain.handle('print-raw', (_event, data, printerName) => sendRawPrint(data, printerName));
+  ipcMain.handle('open-cash-drawer', (_event, printerName) =>
+    sendRawPrint([0x1B, 0x70, 0x00, 0x19, 0xFA], printerName),
+  );
 
   // Task 9.2: get-serial-ports — return available serial ports mapped to { path, manufacturer }
   ipcMain.handle('get-serial-ports', async () => {
@@ -472,8 +466,8 @@ Write-Output $result
     log.info(`[cache-manager-pins] Cached ${hashes.length} PIN hash(es) for company ${companyId}`);
   });
 
-  // Task 8.1: verify-manager-pin — validate PIN and companyId; try online, fall back to cached scrypt hashes
-  ipcMain.handle('verify-manager-pin', async (_event, pin, companyId) => {
+  // Task 8.1: verify-manager-pin — validate PIN and companyId; try online (when authToken is supplied), fall back to cached scrypt hashes
+  ipcMain.handle('verify-manager-pin', async (_event, pin, companyId, authToken) => {
     // Validate PIN format; companyId is optional — we'll handle 0/missing gracefully
     const pinError = validateIpcInput({ pin });
     if (pinError) return Promise.reject(pinError.error);
@@ -490,8 +484,9 @@ Write-Output $result
       }
     }
 
-    // Try online verification first (if we have a valid companyId)
-    if (effectiveCompanyId) {
+    // Try online verification first only when an auth token is supplied;
+    // otherwise the server always rejects unauthenticated requests with 401.
+    if (effectiveCompanyId && typeof authToken === 'string' && authToken.trim()) {
       try {
         const startUrl = resolveStartUrl();
         const baseUrl = new URL(startUrl);
@@ -499,7 +494,10 @@ Write-Output $result
 
         const response = await fetch(apiUrl, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${authToken.trim()}`,
+          },
           body: JSON.stringify({ pin }),
           signal: AbortSignal.timeout(5000),
         });
@@ -509,14 +507,22 @@ Write-Output $result
           return true;
         }
         if (response.status === 401) {
-          log.warn(`[verify-manager-pin] Online verification denied for company ${effectiveCompanyId}`);
-          return false;
+          const body = await response.json().catch(() => ({}));
+          if (body && body.authorized === false) {
+            log.warn(`[verify-manager-pin] Online verification denied for company ${effectiveCompanyId}`);
+            return false;
+          }
+          log.warn(`[verify-manager-pin] Online auth rejected (401), falling back to offline cache`);
+        } else {
+          // Non-401 error (5xx etc.) — fall through to offline cache
+          log.warn(`[verify-manager-pin] Online returned ${response.status}, falling back to cache`);
         }
-        // Non-401 error (5xx etc.) — fall through to offline cache
-        log.warn(`[verify-manager-pin] Online returned ${response.status}, falling back to cache`);
       } catch (err) {
         log.warn('[verify-manager-pin] Online check failed, trying cache:', err.message);
       }
+    }
+
+    if (effectiveCompanyId) {
 
       // Offline: verify against scrypt hashes cached from the server
       const entry = cache[effectiveCompanyId];

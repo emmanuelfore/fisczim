@@ -323,11 +323,13 @@ export default function ProductsPage() {
                   companyId={companyId}
                   defaultType="service"
                   triggerLabel="Add Service"
+                  branchId={selectedBranchId}
                 />
                 <CreateProductDialog
                   companyId={companyId}
                   defaultType="good"
                   triggerLabel="Add Product"
+                  branchId={selectedBranchId}
                 />
               </>
             ) : (

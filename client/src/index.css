@@ -324,3 +324,138 @@ body:hover::-webkit-scrollbar-thumb {
   scrollbar-color: hsl(var(--primary)) transparent;
 }
 
+/* ── Modern Web Guidance: Landing Page Primitives ─────────────────────────── */
+html {
+  scroll-padding-top: 4.5rem;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+/* Visually hidden utility (reveals on :focus-within / :active for skip links) */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Compositor-driven reading progress bar */
+@keyframes landing-grow-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.landing-scroll-progress {
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
+    .landing-scroll-progress {
+      animation: landing-grow-progress auto linear;
+      animation-timeline: scroll(root block);
+    }
+  }
+}
+
+/* State-aware sticky header via CSS Scroll-State Container Queries */
+.landing-sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  container-type: scroll-state;
+  container-name: landing-header;
+}
+
+.landing-sticky-surface {
+  border-bottom: 1px solid #e4ecff;
+  transition: box-shadow 200ms ease, border-color 200ms ease;
+}
+
+@container landing-header scroll-state(stuck: top) {
+  .landing-sticky-surface {
+    border-bottom-color: #dce8ff;
+    box-shadow: 0 4px 12px -2px rgb(11 19 64 / 0.08);
+  }
+}
+
+/* Native <details> FAQ accordion with smooth intrinsic-size animation */
+.landing-faq-summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.landing-faq-summary::-webkit-details-marker {
+  display: none;
+}
+
+.landing-faq-item[open] > .landing-faq-summary .landing-faq-chevron {
+  rotate: 180deg;
+}
+
+.landing-faq-item[open] > .landing-faq-summary .landing-faq-index {
+  color: #0047ff;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-faq-chevron {
+    transition: rotate 200ms ease;
+  }
+}
+
+.landing-faq-item::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.landing-faq-item:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-faq-item::details-content {
+    transition:
+      block-size 0.25s ease-in-out,
+      content-visibility 0.25s ease-in-out,
+      display 0.25s ease-in-out;
+    transition-behavior: allow-discrete;
+  }
+}
+
+/* Non-color active tab indicator (WCAG 1.4.1 + Forced Colors Mode) */
+.landing-preview-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0.75rem 2px;
+  border-block-end: 2px solid currentColor;
+  border-radius: 9999px;
+  pointer-events: none;
+}
+
+/* Defer off-screen rendering for below-the-fold sections */
+.landing-deferred-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 640px;
+}
+
+.landing-deferred-footer {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 120px;
+}
+
+

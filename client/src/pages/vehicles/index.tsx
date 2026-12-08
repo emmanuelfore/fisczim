@@ -190,6 +190,7 @@ export default function VehiclesPage() {
                           <Link href={`/vehicles/${v.id}`} className="font-semibold text-blue-700 hover:underline">{v.year} {v.make} {v.model}</Link>
                           <div className="text-xs text-slate-600">{v.stockNumber} · {v.accountingModel === "principal" ? "Vehicle sale" : "Customer import"}</div>
                           <div className="text-xs text-slate-600 sm:hidden">{v.customerName || "Unassigned"}</div>
+                          {v.createdAt && <div className="text-xs text-slate-500">Recorded {format(new Date(v.createdAt), "d MMM yyyy")}</div>}
                         </TableCell>
                         <TableCell><div className="flex flex-wrap gap-1"><Badge className={stageTone[v.stage] ?? ""}>{stageLabel(v.stage)}</Badge><Badge className={`capitalize ${statusTone[v.status] ?? ""}`}>{v.status}</Badge></div></TableCell>
                         <TableCell className="hidden sm:table-cell">{v.customerName || <span className="text-slate-500">Unassigned</span>}</TableCell>

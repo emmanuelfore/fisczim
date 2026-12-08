@@ -67,7 +67,7 @@ export function VehicleDealPreview({
           <div className="flex justify-between gap-2"><dt>Tax</dt><dd>{moneyOnInvoice(invoice.tax)}</dd></div>
           <div className="flex justify-between gap-2 border-t pt-2 font-semibold"><dt>Invoice total</dt><dd>{moneyOnInvoice(invoice.total)}</dd></div>
         </dl>
-        {agency && <p className="mt-3 text-xs text-slate-600">This invoice bills the processing fee. The deal summary includes customer-funded costs.</p>}
+
         {!agency && hasSchedule && invoiceCurrency === currency && Math.round((invoice.total - summary.total) * 100) !== 0 && <p className="mt-3 text-xs text-amber-800">
           The invoice and payment schedule have different totals. Check the schedule against the intended payment terms before issuing.
         </p>}

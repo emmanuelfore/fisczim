@@ -7,7 +7,8 @@ import { refreshOfflineFiscalCache } from "../lib/fiscalStorage";
 const memCache: Record<string, any> = {};
 
 const CACHE_KEYS = {
-  products: (companyId: number) => `pos:cache:products:${companyId}`,
+  products: (companyId: number, branchId?: number | null) =>
+    `pos:cache:products:${companyId}:${branchId ?? "all"}`,
   customers: (companyId: number) => `pos:cache:customers:${companyId}`,
   suppliers: (companyId: number) => `pos:cache:suppliers:${companyId}`,
   currencies: (companyId: number) => `pos:cache:currencies:${companyId}`,
@@ -25,12 +26,13 @@ function normalizeProductImage<T extends Record<string, any>>(product: T): T {
   return { ...product, imageUrl } as T;
 }
 
-export function useProducts(companyId: number | null) {
-  const key = CACHE_KEYS.products(companyId || 0);
+export function useProducts(companyId: number | null, branchId?: number | null) {
+  const key = CACHE_KEYS.products(companyId || 0, branchId);
   const [data, setData] = useState<any[] | null>(() => memCache[key] ?? null);
   const [isLoading, setLoading] = useState(!memCache[key]);
   const [error, setError] = useState<string | null>(null);
   const [fromCache, setFromCache] = useState(!!memCache[key]);
+  const productsUrl = `/api/companies/${companyId}/products${branchId ? `?branchId=${branchId}` : ""}`;
 
   useEffect(() => {
     if (!companyId) return;
@@ -66,7 +68,7 @@ export function useProducts(companyId: number | null) {
 
       // 2. Fetch from network in background
       try {
-        const resRaw = await apiJson<any[]>(`/api/companies/${companyId}/products`);
+        const resRaw = await apiJson<any[]>(productsUrl);
         const res = Array.isArray(resRaw) ? resRaw.map(normalizeProductImage) : resRaw;
         if (!cancelled) {
           memCache[key] = res;
@@ -85,12 +87,12 @@ export function useProducts(companyId: number | null) {
 
     load();
     return () => { cancelled = true; };
-  }, [companyId]);
+  }, [companyId, branchId, key, productsUrl]);
 
   const refresh = async () => {
     try {
       setLoading(true);
-      const resRaw = await apiJson<any[]>(`/api/companies/${companyId}/products`);
+      const resRaw = await apiJson<any[]>(productsUrl);
       const res = Array.isArray(resRaw) ? resRaw.map(normalizeProductImage) : resRaw;
       memCache[key] = res;
       setData(res);
@@ -103,7 +105,39 @@ export function useProducts(companyId: number | null) {
     }
   };
 
-  return { data, isLoading, error, fromCache, refresh };
+  const decrementLocalStock = (soldItems: { productId: number; quantity: number }[]) => {
+    if (!soldItems || soldItems.length === 0) return;
+    const qtyByProduct = new Map<number, number>();
+    for (const item of soldItems) {
+      const id = Number(item.productId);
+      const q = Number(item.quantity || 0);
+      if (!Number.isFinite(id) || !Number.isFinite(q) || q <= 0) continue;
+      qtyByProduct.set(id, (qtyByProduct.get(id) ?? 0) + q);
+    }
+    if (qtyByProduct.size === 0) return;
+
+    setData((prev) => {
+      if (!Array.isArray(prev)) return prev;
+      const updated = prev.map((p: any) => {
+        if (!p || !p.isTracked) return p;
+        const soldQty = qtyByProduct.get(Number(p.id));
+        if (!soldQty) return p;
+        const next: any = { ...p };
+        if (p.branchStock !== undefined && p.branchStock !== null) {
+          next.branchStock = +(Number(p.branchStock) - soldQty).toFixed(3);
+        }
+        if (p.stockLevel !== undefined && p.stockLevel !== null) {
+          next.stockLevel = +(Number(p.stockLevel) - soldQty).toFixed(3);
+        }
+        return next;
+      });
+      memCache[key] = updated;
+      AsyncStorage.setItem(key, JSON.stringify(updated)).catch(() => {});
+      return updated;
+    });
+  };
+
+  return { data, isLoading, error, fromCache, refresh, decrementLocalStock };
 }
 
 export function useCustomers(companyId: number | null) {

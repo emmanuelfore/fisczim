@@ -60,14 +60,14 @@ export default function SupplierStatements() {
   const { data: suppliers } = useSuppliers(activeCompanyId);
 
   const { data: stmt, isLoading } = useQuery<any>({
-    queryKey: ["/api/accounting/statements/suppliers", selectedSupplierId, dateFrom, dateTo],
+    queryKey: ["/api/accounting/statements/suppliers", activeCompanyId, selectedSupplierId, dateFrom, dateTo],
     queryFn: async () => {
       const params = new URLSearchParams({ startDate: dateFrom, endDate: dateTo });
       const res = await apiFetch(`/api/accounting/statements/suppliers/${selectedSupplierId}?${params}`);
       if (!res.ok) throw new Error("Failed to fetch supplier statement");
       return res.json();
     },
-    enabled: !!selectedSupplierId,
+    enabled: !!activeCompanyId && !!selectedSupplierId,
   });
 
   /* ── derived ── */
@@ -225,21 +225,28 @@ export default function SupplierStatements() {
           </div>
 
           {/* ══ Summary Boxes ══ */}
-          <div className="grid grid-cols-1 md:grid-cols-4 divide-x divide-slate-200 border-b border-slate-200">
-            {[
-              { label: "Opening Balance", value: stmt.openingBalance, color: "text-slate-700" },
-              { label: "Total Billed", value: stmt.period_total_billed, color: "text-slate-700" },
-              { label: "Total Paid", value: stmt.period_total_paid, color: "text-green-700" },
-              { label: "Amount Owed", value: stmt.balance_due ?? stmt.closingBalance, color: "text-red-600 font-black" },
-            ].map((box) => (
-              <div key={box.label} className="px-6 py-5">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">{box.label}</p>
-                <p className={cn("text-xl font-bold", box.color)}>
-                  {currencyLabel(currency)} {fmt(box.value)}
-                </p>
+          {(() => {
+            const txList: any[] = Array.isArray(stmt.transactions) ? stmt.transactions : [];
+            const totalCreditsAndPayments = txList.reduce((acc, t) => acc + Number(t.debit || 0), 0);
+            const totalBilledPeriod = txList.reduce((acc, t) => acc + Number(t.credit || 0), 0);
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-4 divide-x divide-slate-200 border-b border-slate-200">
+                {[
+                  { label: "Opening Balance", value: stmt.openingBalance, color: "text-slate-700" },
+                  { label: "Total Billed", value: stmt.period_total_billed ?? totalBilledPeriod, color: "text-slate-700" },
+                  { label: "Payments & Credits", value: totalCreditsAndPayments || stmt.period_total_paid, color: "text-green-700" },
+                  { label: "Amount Owed", value: stmt.balance_due ?? stmt.closingBalance, color: "text-red-600 font-black" },
+                ].map((box) => (
+                  <div key={box.label} className="px-6 py-5">
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">{box.label}</p>
+                    <p className={cn("text-xl font-bold", box.color)}>
+                      {currencyLabel(currency)} {fmt(box.value)}
+                    </p>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            );
+          })()}
 
           {/* ══ Transaction Ledger ══ */}
           <div className="px-0">

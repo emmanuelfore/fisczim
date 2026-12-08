@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { addVehiclePaymentMonths, calculateVehiclePaymentPlan } from "../../shared/vehicle-payment-plan.js";
+import { addVehiclePaymentMonths, calculateVehiclePaymentPlan, VEHICLE_PAYMENT_MONTHS } from "../../shared/vehicle-payment-plan.js";
 import { db } from "../db.js";
 import {
   vehicles,
@@ -76,7 +76,7 @@ type AgencyLedgerInput = {
   description: string;
   referenceType: string;
   referenceId: string;
-  postingKey: string;
+  postingKey?: string;
   createdBy?: string;
   lines: Array<{ accountCode: string; type: "DEBIT" | "CREDIT"; amount: number; memo?: string }>;
 };
@@ -183,8 +183,12 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
   const need = (permission: string) => [
     ...base,
     async (req: any, res: any, next: any) => {
-      if (await can(req, permission)) return next();
-      res.status(403).json({ error: `Permission required: ${permission}` });
+      try {
+        if (await can(req, permission)) return next();
+        res.status(403).json({ error: `Permission required: ${permission}` });
+      } catch (err) {
+        next(err);
+      }
     },
   ];
 
@@ -496,7 +500,7 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
     amount: number;
   };
 
-  async function customerStatementCosts(tx: any, vehicleId: number) {
+  async function customerStatementCosts(tx: any, vehicleId: number): Promise<(typeof vehicleCosts.$inferSelect)[]> {
     return tx
       .select()
       .from(vehicleCosts)
@@ -516,6 +520,35 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
     ));
   }
   const chargeOf = (cost: any) => round2(Number(cost.customerChargeBaseAmount || cost.baseAmount || 0));
+
+  async function agencyInvoiceLines(tx: any, vehicle: typeof vehicles.$inferSelect, fee: number) {
+    const costs = (await customerStatementCosts(tx, vehicle.id)).map((cost: typeof vehicleCosts.$inferSelect) => ({
+      description: [cost.category.replace(/_/g, " "), cost.description].filter(Boolean).join(" · "),
+      amount: fromBase(chargeOf(cost), vehicle.saleExchangeRate),
+    })).filter((cost: { amount: number }) => cost.amount > 0);
+    const disbursements = round2(costs.reduce((sum: number, cost: { amount: number }) => sum + cost.amount, 0));
+    const lines = fee > 0 ? [...costs, { description: "Vehicle import processing fee", amount: fee }] : costs;
+    return { disbursements, lines };
+  }
+
+  function agencyInvoicePostingKey(vehicleId: number) {
+    return `vehicle-agency-invoice:${vehicleId}`;
+  }
+
+  async function agencyInvoiceAccounts(tx: any, companyId: number, vehicleId: number, amount: number) {
+    const [company] = await tx.select({ vatRegistered: companies.vatRegistered }).from(companies).where(eq(companies.id, companyId));
+    if (company?.vatRegistered) {
+      throw Object.assign(new Error("Itemized agency invoicing requires configured fiscal tax treatment for VAT-registered companies"), { status: 400 });
+    }
+    return {
+      revenueAccountCode: await storage.getSystemAccountCode(companyId, "deferredVehicleFeeRevenueAccountCode", tx),
+      agencyDisbursements: {
+        amount,
+        accountCode: await storage.getSystemAccountCode(companyId, "customerFundsHeldAccountCode", tx),
+        postingKey: agencyInvoicePostingKey(vehicleId),
+      },
+    };
+  }
   const estimateOf = (cost: any) => round2(Number(cost.estimatedBaseAmount || cost.baseAmount || 0));
 
   async function upsertCustomerAccount(
@@ -1133,6 +1166,16 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
     }
   });
 
+  router.get("/companies/:companyId/vehicles/overdue-schedule", ...need("vehicles.view"), async (req: any, res) => {
+    try {
+      const rows = await db.select({ count: sql<number>`count(*)` }).from(vehiclePaymentSchedules).innerJoin(vehicles, eq(vehicles.id, vehiclePaymentSchedules.vehicleId)).where(and(eq(vehicles.companyId, Number(req.params.companyId)), eq(vehiclePaymentSchedules.status, "overdue")));
+      res.json({ count: Number(rows[0]?.count || 0) });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: "Failed to fetch overdue schedule count" });
+    }
+  });
+
   router.get("/companies/:companyId/vehicles/:id", ...need("vehicles.view"), async (req: any, res) => {
     try {
       const companyId = parseInt(req.params.companyId);
@@ -1177,11 +1220,19 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
         .from(vehicleSalesAgreements)
         .where(eq(vehicleSalesAgreements.vehicleId, v.id));
       const feeBase = agreementRow ? toBase(agreementRow.processingFeeAmount, agreementRow.exchangeRate) : 0;
+      const [agencyPosting] = invoice && isAgencyVehicle(v)
+        ? await db.select({ id: journalEntries.id }).from(journalEntries).where(and(
+            eq(journalEntries.companyId, companyId),
+            eq(journalEntries.referenceType, "INVOICE"),
+            eq(journalEntries.referenceId, String(invoice.id)),
+            eq(journalEntries.postingKey, agencyInvoicePostingKey(v.id)),
+          ))
+        : [];
       const enrichedInvoice = invoice
         ? {
             ...invoice,
             vehicleCosts: costs.filter((c: any) => c.status !== "cancelled"),
-            vehicle: v,
+            vehicle: { ...v, itemizedAgencyInvoice: Boolean(agencyPosting) },
           }
         : null;
       res.json(redact({
@@ -2278,9 +2329,13 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
         }
 
         let allocation = null;
-        if (v.invoiceId && !isAgency) {
+        if (v.invoiceId) {
           const [invoice] = await tx.select().from(invoices).where(and(eq(invoices.id, v.invoiceId), eq(invoices.companyId, companyId)));
-          if (invoice) allocation = await applyVehiclePaymentsToInvoice(tx, companyId, v.id, invoice, req.user?.id);
+          if (invoice && !isAgency) allocation = await applyVehiclePaymentsToInvoice(tx, companyId, v.id, invoice, req.user?.id);
+          if (invoice && isAgency) {
+            const [account] = await tx.select().from(vehicleCustomerAccounts).where(eq(vehicleCustomerAccounts.vehicleId, v.id));
+            if (account) await clearAgencyFeeInvoice(tx, companyId, invoice, account, req.user?.id);
+          }
         }
         if (v.status === "available") {
           await tx.update(vehicles).set({ status: "reserved", updatedAt: new Date() }).where(eq(vehicles.id, v.id));
@@ -2608,7 +2663,11 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
             );
           }
         }
-        await refreshCustomerAccountTotals(tx, account.id);
+        const refreshed = await refreshCustomerAccountTotals(tx, account.id);
+        if (v.invoiceId && refreshed) {
+          const [invoice] = await tx.select().from(invoices).where(and(eq(invoices.id, v.invoiceId), eq(invoices.companyId, companyId)));
+          if (invoice) await clearAgencyFeeInvoice(tx, companyId, invoice, refreshed, req.user?.id);
+        }
         return allocations;
       });
       res.json({ allocations: result });
@@ -2726,7 +2785,53 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
     account: any,
     userId?: string,
   ) {
-    // Settlement of the fee invoice is independent of revenue recognition.
+    const [posting] = await tx.select({ id: journalEntries.id }).from(journalEntries).where(and(
+      eq(journalEntries.companyId, companyId),
+      eq(journalEntries.referenceType, "INVOICE"),
+      eq(journalEntries.referenceId, String(invoice.id)),
+      eq(journalEntries.postingKey, agencyInvoicePostingKey(account.vehicleId)),
+    ));
+    if (posting) {
+      const [feeLine] = await tx.select({ amount: invoiceItems.lineTotal }).from(invoiceItems).where(and(
+        eq(invoiceItems.invoiceId, invoice.id),
+        eq(invoiceItems.description, "Vehicle import processing fee"),
+      ));
+      const rate = invoice.exchangeRate;
+      const fee = toBase(feeLine?.amount, rate);
+      const cost = toBase(invoice.total, rate) - fee;
+      const previousFee = Number(account.feeInvoiceSettledAmount);
+      const previousCost = toBase(invoice.paidAmount, rate) - previousFee;
+      const allocatedFee = Number(account.amountAllocatedToFee);
+      const paidFee = Math.min(fee, allocatedFee);
+      const paidCost = Math.max(0, Math.min(cost + fee, Number(account.amountCollected)) - paidFee);
+      const feeDelta = round2(paidFee - previousFee);
+      const costDelta = round2(paidCost - previousCost);
+      if (!feeDelta && !costDelta) return null;
+      const deferred = await storage.getSystemAccountCode(companyId, "deferredVehicleFeeRevenueAccountCode", tx);
+      const funds = await storage.getSystemAccountCode(companyId, "customerFundsHeldAccountCode", tx);
+      const ar = await storage.getSystemAccountCode(companyId, "accountsReceivableCode", tx);
+      const line = (accountCode: string, debit: number) => ({
+        accountCode, type: debit >= 0 ? "DEBIT" as const : "CREDIT" as const, amount: Math.abs(debit),
+      });
+      const settled = await postAgencyLedger(companyId, {
+        entryDate: new Date(),
+        description: `Apply customer funds to invoice ${invoice.invoiceNumber}`,
+        referenceType: "VEHICLE_AGENCY_INVOICE_SETTLEMENT",
+        referenceId: String(invoice.id),
+        createdBy: userId,
+        lines: [line(deferred, feeDelta), line(funds, costDelta), line(ar, -round2(feeDelta + costDelta))],
+      }, tx);
+      const paid = Math.min(Number(invoice.total), fromBase(paidFee + paidCost, rate));
+      await tx.update(invoices).set({
+        paidAmount: paid.toFixed(2),
+        status: paid + 0.005 >= Number(invoice.total) ? "paid" : paid > 0 ? "partial" : "issued",
+      }).where(eq(invoices.id, invoice.id));
+      await tx.update(vehicleCustomerAccounts).set({
+        feeInvoiceSettledAmount: paidFee.toFixed(2), updatedAt: new Date(),
+      }).where(eq(vehicleCustomerAccounts.id, account.id));
+      return settled;
+    }
+    // Settlement of a legacy fee invoice is independent of revenue recognition.
     // on_collection deals have already recognised the fee but their invoice AR
     // still has to be cleared against the fee the customer paid.
     const available = round2(Number(account.amountAllocatedToFee || 0) - Number(account.feeInvoiceSettledAmount || 0));
@@ -2745,7 +2850,7 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
       description: `Apply collected processing fee to invoice ${invoice.invoiceNumber}`,
       referenceType: "VEHICLE_FEE_INVOICE_SETTLEMENT",
       referenceId: String(invoice.id),
-      postingKey: `vehicle-fee-invoice-settlement:${invoice.id}`,
+      postingKey: `vehicle-fee-invoice-settlement:${invoice.id}:${alreadySettled}`,
       createdBy: userId,
       lines: [
         { accountCode: deferredCode, type: "DEBIT", amount },
@@ -2783,13 +2888,14 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
           dueDate: z.coerce.date().optional(),
           notes: z.string().max(4000).optional().nullable(),
           taxTypeId: z.coerce.number().int().positive().nullable().optional(),
+          replaceFeeInvoiceId: z.number().int().positive().optional(),
         })
         .parse(req.body ?? {});
 
       const result = await db.transaction(async (tx: any) => {
         const v = await lockedVehicle(tx, companyId, vehicleId);
         if (!v) throw Object.assign(new Error("Vehicle not found"), { status: 404 });
-        if (v.invoiceId) throw Object.assign(new Error("Vehicle already has an invoice"), { status: 409 });
+        if (v.invoiceId && v.invoiceId !== body.replaceFeeInvoiceId) throw Object.assign(new Error("Vehicle already has an invoice"), { status: 409 });
         if (!v.customerId) throw Object.assign(new Error("Assign a customer to this vehicle first"), { status: 400 });
         if (v.salePrice == null) throw Object.assign(new Error("Set an agreed sale price before invoicing"), { status: 400 });
 
@@ -2798,14 +2904,39 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
           eq(vehicleSalesAgreements.vehicleId, v.id),
         ));
         const isAgency = isAgencyVehicle(v);
-        // Agency deals invoice only Prime Imports' fee. The cost sheet is a
-        // customer statement, not company revenue. Principal deals keep the
-        // existing gross sale invoice and COGS flow.
-        const subtotal = round2(isAgency ? Number(agreement?.processingFeeAmount ?? 0) : Number(v.salePrice));
+        const fee = round2(Number(agreement?.processingFeeAmount ?? 0));
+        const agencyBilling = isAgency ? await agencyInvoiceLines(tx, v, fee) : null;
+        const subtotal = agencyBilling ? round2(agencyBilling.disbursements + fee) : round2(Number(v.salePrice));
         if (subtotal <= 0) throw Object.assign(
-          new Error(isAgency ? "Set a processing fee on the sales agreement before invoicing" : "The agreed sale price must be greater than zero"),
+          new Error(isAgency ? "Add customer charges or a processing fee before invoicing" : "The agreed sale price must be greater than zero"),
           { status: 400 },
         );
+        if (body.replaceFeeInvoiceId) {
+          const cannotReplace = () => Object.assign(new Error("Only an unpaid, unfiscalized legacy processing-fee invoice can be replaced here"), { status: 409 });
+          if (!agencyBilling?.disbursements || v.invoiceId !== body.replaceFeeInvoiceId) throw cannotReplace();
+          if (!req.user?.isSuperAdmin && !await userHasPermission(req.user?.id, companyId, "invoices.void")) {
+            throw Object.assign(new Error("Invoice void permission is required to replace a posted invoice"), { status: 403 });
+          }
+          const [original] = await tx.select().from(invoices).where(and(
+            eq(invoices.id, v.invoiceId), eq(invoices.companyId, companyId),
+          )).for("update");
+          if (!original || original.status !== "issued" || original.isFiscalized || original.syncedWithFdms ||
+              original.fiscalCode || original.fiscalSignature || original.receiptGlobalNo || original.lockedAt ||
+              Number(original.paidAmount) || Number(original.total) !== fee) throw cannotReplace();
+          const [journals, receipts, adjustments, items] = await Promise.all([
+            tx.select().from(journalEntries).where(and(eq(journalEntries.companyId, companyId),
+              eq(journalEntries.referenceType, "INVOICE"), eq(journalEntries.referenceId, String(original.id)),
+              eq(journalEntries.status, "POSTED"))),
+            tx.select({ id: payments.id }).from(payments).where(eq(payments.invoiceId, original.id)).limit(1),
+            tx.select({ id: invoices.id }).from(invoices).where(eq(invoices.relatedInvoiceId, original.id)).limit(1),
+            tx.select({ description: invoiceItems.description }).from(invoiceItems).where(eq(invoiceItems.invoiceId, original.id)),
+          ]);
+          if (journals.length !== 1 || receipts.length || adjustments.length || items.length !== 1 ||
+              !items[0].description?.startsWith("Vehicle import processing fee")) throw cannotReplace();
+          await reverseJournalEntry(tx, companyId, journals[0].id,
+            `Reverse ${original.invoiceNumber} for itemized vehicle invoice`, req.user?.id);
+          await tx.update(invoices).set({ status: "cancelled" }).where(eq(invoices.id, original.id));
+        }
 
         let taxType: any = null;
         if (!isAgency && body.taxTypeId) {
@@ -2824,7 +2955,7 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
           `Stock ${v.stockNumber}`,
           v.vin ? `VIN ${v.vin}` : null,
         ].filter(Boolean).join(" — ");
-        const description = isAgency ? `Vehicle import processing fee — ${vehicleLabel}` : vehicleLabel;
+        const description = isAgency ? `Vehicle import — ${vehicleLabel}` : vehicleLabel;
 
         const created = await storage.createInvoice({
           companyId,
@@ -2841,31 +2972,25 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
           exchangeRate: exchangeRate.toFixed(6),
           isFiscalized: false,
           notes: body.notes ?? description,
+          relatedInvoiceId: body.replaceFeeInvoiceId,
           createdBy: req.user?.id,
-          // One invoice per vehicle deal; agency deals post only the fee.
-          postingKey: isAgency ? `vehicle-fee-invoice:${v.id}:invoice` : `vehicle-sale:${v.id}:invoice`,
-          // storage.createInvoice otherwise credits sales revenue directly.
-          // Agency invoices credit deferred fee income; collection/handover
-          // journals move it to revenue at the right time.
-          ...(isAgency
-            ? { revenueAccountCode: await storage.getSystemAccountCode(companyId, "deferredVehicleFeeRevenueAccountCode", tx) }
-            : {}),
-          items: [{
-            description,
+          ...(agencyBilling ? await agencyInvoiceAccounts(tx, companyId, v.id, agencyBilling.disbursements) : {}),
+          items: (agencyBilling?.lines ?? [{ description, amount: subtotal }]).map(line => ({
+            description: line.description,
             quantity: "1",
-            unitPrice: subtotal.toFixed(2),
+            unitPrice: line.amount.toFixed(2),
             discountAmount: "0.00",
             taxRate: taxRate.toFixed(2),
             taxTypeId: taxType?.id ?? null,
-            lineTotal: subtotal.toFixed(2),
-          }],
+            lineTotal: line.amount.toFixed(2),
+          })),
         } as any, tx);
 
-        await tx.update(vehicles).set({
+        const [vehicleRow] = await tx.update(vehicles).set({
           invoiceId: created.id,
           status: ["available", "reserved"].includes(v.status) ? "sold" : v.status,
           updatedAt: new Date(),
-        }).where(eq(vehicles.id, v.id));
+        }).where(eq(vehicles.id, v.id)).returning();
 
         let paymentResult: any = null;
         let cogs: any = { posted: false, journalEntryId: null, amount: 0 };
@@ -2892,56 +3017,39 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
         // Auto-accrue the salesperson's commission statement when AR is posted.
         let commission: any = null;
         try {
-          commission = await accrueVehicleCommission(tx, { companyId, vehicleId: v.id, userId: req.user?.id });
+          commission = await tx.transaction((commissionTx: typeof tx) => accrueVehicleCommission(commissionTx, {
+            companyId, vehicleId: v.id, userId: req.user?.id,
+            commissionableAmount: agencyBilling ? toBase(fee, exchangeRate) : undefined,
+          }));
         } catch (error) {
           console.error(`[CRM] Failed to accrue commission for vehicle ${v.id}`, error);
         }
-        return { invoice: created, ...paymentResult, cogs, enquiry, commission };
+        const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, created.id));
+        const vehicleCostsRows = await tx.select()
+          .from(vehicleCosts)
+          .where(and(eq(vehicleCosts.vehicleId, vehicleId), ne(vehicleCosts.status, "cancelled")))
+          .orderBy(asc(vehicleCosts.costDate), asc(vehicleCosts.id));
+        return { invoice: { ...invoice, vehicle: vehicleRow, vehicleCosts: vehicleCostsRows }, ...paymentResult, cogs, enquiry, commission };
       });
 
       // Fiscalization runs after the sale commits. Report a saved invoice
       // separately from a failed submission so staff don't retry creation.
-      let invoice: typeof invoices.$inferSelect;
+      let invoice = result.invoice;
       let fiscalizationWarning: string | undefined;
       try {
-        invoice = await ensureVehicleInvoiceFiscalized(
+        const fiscalizedInvoice = await ensureVehicleInvoiceFiscalized(
           result.invoice.id,
           companyId,
           req.user?.id,
           req.user?.isSuperAdmin,
         );
+        invoice = { ...invoice, ...fiscalizedInvoice };
       } catch (error) {
         console.error("Vehicle invoice fiscalization failed after creation", { companyId, vehicleId, invoiceId: result.invoice.id }, error);
-        const [savedInvoice] = await db.select().from(invoices).where(and(
-          eq(invoices.id, result.invoice.id), eq(invoices.companyId, companyId),
-        ));
-        if (!savedInvoice) {
-          throw Object.assign(new Error("Could not confirm that the vehicle invoice was saved. Refresh the vehicle before retrying."), { status: 500 });
-        }
-        invoice = savedInvoice;
-        if (!savedInvoice.isFiscalized && !savedInvoice.syncedWithFdms) {
-          fiscalizationWarning = "The invoice was saved. Open it to review or retry fiscalization.";
-        }
+        fiscalizationWarning = "The invoice was saved. Open it to check its fiscalization status.";
       }
 
-      const vehicleCostsRows = await db
-        .select()
-        .from(vehicleCosts)
-        .where(and(eq(vehicleCosts.vehicleId, vehicleId), ne(vehicleCosts.status, "cancelled")))
-        .orderBy(asc(vehicleCosts.costDate), asc(vehicleCosts.id));
-
-      const [vehicleRow] = await db
-        .select()
-        .from(vehicles)
-        .where(and(eq(vehicles.id, vehicleId), eq(vehicles.companyId, companyId)));
-
-      const fullInvoice = {
-        ...invoice,
-        vehicle: vehicleRow ?? null,
-        vehicleCosts: vehicleCostsRows,
-      };
-
-      res.status(201).json({ ...result, invoice: fullInvoice, fiscalizationWarning });
+      res.status(201).json({ ...result, invoice, fiscalizationWarning });
     } catch (error: any) {
       console.error(error);
       if (error instanceof z.ZodError) return res.status(400).json({ error: error.errors });
@@ -3113,6 +3221,7 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
     if (!isAgencyVehicle(v)) return;
     const targets: Array<{ type: string; refId: string; description: string }> = [];
     if (invoice) {
+      targets.push({ type: "VEHICLE_AGENCY_INVOICE_SETTLEMENT", refId: String(invoice.id), description: `Reverse customer funds applied to ${invoice.invoiceNumber}` });
       targets.push({ type: "VEHICLE_FEE_INVOICE_SETTLEMENT", refId: String(invoice.id), description: `Reverse fee invoice settlement ${invoice.invoiceNumber}` });
       targets.push({ type: "VEHICLE_FEE_INVOICE_RECLASS", refId: String(invoice.id), description: `Reverse fee invoice reclassification ${invoice.invoiceNumber}` });
     }
@@ -3485,7 +3594,7 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
    * client can open it synchronously inside the click handler — opening it
    * after an await is eaten by popup blockers.
    */
-  router.get("/companies/:companyId/invoices/:invoiceId/payment-thankyou", ...base, async (req: any, res) => {
+  router.get("/companies/:companyId/invoices/:invoiceId/payment-thankyou", ...need("vehicles.view"), async (req: any, res) => {
     try {
       const companyId = parseInt(req.params.companyId);
       const invoiceId = parseInt(req.params.invoiceId);
@@ -3536,7 +3645,7 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
    * vehicle's reminder history alongside payment reminders. Only logs when the
    * invoice is linked to a vehicle; generic invoices have nothing to attach to.
    */
-  router.post("/companies/:companyId/invoices/:invoiceId/payment-thankyou", ...base, async (req: any, res) => {
+  router.post("/companies/:companyId/invoices/:invoiceId/payment-thankyou", ...need("vehicles.edit"), async (req: any, res) => {
     try {
       const companyId = parseInt(req.params.companyId);
       const invoiceId = parseInt(req.params.invoiceId);
@@ -3623,6 +3732,9 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
         const plan = calculateVehiclePaymentPlan(body);
         let [existing] = await tx.select().from(vehicleSalesAgreements).where(eq(vehicleSalesAgreements.vehicleId, vehicleId)).for("update");
         if (existing && existing.status !== "draft") throw Object.assign(new Error("Only draft agreements can be replaced"), { status: 409 });
+        if (body.months !== existing?.months && !VEHICLE_PAYMENT_MONTHS.some(months => months === body.months)) {
+          throw Object.assign(new Error(`Choose ${VEHICLE_PAYMENT_MONTHS.join(", ")} monthly instalments`), { status: 400 });
+        }
         // An existing vehicle/agreement model wins: saving a draft agreement must
         // never silently turn a principal buy/resale into an agency deal.
         const accountingModel = String(existing?.accountingModel ?? v.accountingModel ?? body.accountingModel ?? "agent");
@@ -3710,7 +3822,6 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
       };
     }));
   });
-  router.get("/companies/:companyId/vehicles/overdue-schedule", ...need("vehicles.view"), async (req: any, res) => { const rows = await db.select({ count: sql<number>`count(*)` }).from(vehiclePaymentSchedules).innerJoin(vehicles, eq(vehicles.id, vehiclePaymentSchedules.vehicleId)).where(and(eq(vehicles.companyId, Number(req.params.companyId)), eq(vehiclePaymentSchedules.status, "overdue"))); res.json({ count: Number(rows[0]?.count || 0) }); });
   router.get("/companies/:companyId/vehicles/:id/payments/:paymentId/receipt", ...need("vehicles.view"), async (req: any, res) => {
     const companyId = Number(req.params.companyId), vehicleId = Number(req.params.id), paymentId = Number(req.params.paymentId);
     const [row] = await db.select({ payment: payments, vehicle: vehicles, customer: customers }).from(payments).innerJoin(vehicles, eq(vehicles.id, payments.vehicleId)).leftJoin(customers, eq(customers.id, payments.customerId)).where(and(eq(payments.id, paymentId), eq(payments.companyId, companyId), eq(payments.vehicleId, vehicleId)));
@@ -3758,8 +3869,8 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
           months: z.coerce
             .number()
             .int()
-            .refine((m) => [2, 4, 6, 12, 18, 24, 30, 36].includes(m), {
-              message: "Months must be one of 2, 4, 6, 12, 18, 24, 30 or 36",
+            .refine((m) => VEHICLE_PAYMENT_MONTHS.some(months => months === m), {
+              message: `Months must be one of ${VEHICLE_PAYMENT_MONTHS.join(", ")}`,
             }),
           deposit: z.coerce.number().positive(),
           startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").optional(),
@@ -3772,11 +3883,7 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
         eq(vehicleSalesAgreements.companyId, companyId),
         eq(vehicleSalesAgreements.vehicleId, v.id),
       ));
-      // Schedule instalments always follow the customer's total price. For
-      // agency deals that is the full cost sheet + fee; the auto-created
-      // invoice is only the fee and must not shrink the schedule.
       const subtotal = round2(Number(v.salePrice));
-      const invoiceSubtotal = round2(isAgency ? Number(agreement?.processingFeeAmount ?? 0) : subtotal);
       if (subtotal <= 0) return res.status(400).json({ error: "The agreed sale price must be greater than zero" });
 
       const startDate = body.startDate || new Date().toISOString().slice(0, 10);
@@ -3808,17 +3915,18 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
           const currency = locked.saleCurrency || "USD";
           const exchangeRate = Number(locked.saleExchangeRate || 1) || 1;
           const taxAmount = 0;
-          const total = round2(invoiceSubtotal + taxAmount);
-          const invoicePostingKey = isAgency
-            ? `vehicle-fee-invoice:${locked.id}:invoice`
-            : `vehicle-sale:${locked.id}:invoice`;
+          const fee = round2(Number(agreement?.processingFeeAmount ?? 0));
+          const agencyBilling = isAgency ? await agencyInvoiceLines(tx, locked, fee) : null;
+          const invoiceSubtotal = agencyBilling ? round2(agencyBilling.disbursements + fee) : subtotal;
+          if (invoiceSubtotal <= 0) throw Object.assign(new Error("Add customer charges or a processing fee before invoicing"), { status: 400 });
+          const total = invoiceSubtotal;
 
           const vehicleLabel = [
             `${locked.year ?? ""} ${locked.make} ${locked.model}`.replace(/\s+/g, " ").trim(),
             `Stock ${locked.stockNumber}`,
             locked.vin ? `VIN ${locked.vin}` : null,
           ].filter(Boolean).join(" — ");
-          const description = isAgency ? `Vehicle import processing fee — ${vehicleLabel}` : vehicleLabel;
+          const description = isAgency ? `Vehicle import — ${vehicleLabel}` : vehicleLabel;
 
           invoice = await storage.createInvoice({
             companyId,
@@ -3837,19 +3945,16 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
             isFiscalized: false,
             notes: description,
             createdBy: req.user?.id,
-            postingKey: invoicePostingKey,
-            ...(isAgency
-              ? { revenueAccountCode: await storage.getSystemAccountCode(companyId, "deferredVehicleFeeRevenueAccountCode", tx) }
-              : {}),
-            items: [{
-              description,
+            ...(agencyBilling ? await agencyInvoiceAccounts(tx, companyId, locked.id, agencyBilling.disbursements) : {}),
+            items: (agencyBilling?.lines ?? [{ description, amount: invoiceSubtotal }]).map(line => ({
+              description: line.description,
               quantity: "1",
-              unitPrice: invoiceSubtotal.toFixed(2),
+              unitPrice: line.amount.toFixed(2),
               discountAmount: "0.00",
               taxRate: "0.00",
               taxTypeId: null,
-              lineTotal: invoiceSubtotal.toFixed(2),
-            }],
+              lineTotal: line.amount.toFixed(2),
+            })),
           } as any, tx);
 
           await tx.update(vehicles).set({
@@ -3887,7 +3992,10 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
 
           // Accrue salesperson commission.
           try {
-            await accrueVehicleCommission(tx, { companyId, vehicleId: locked.id, userId: req.user?.id });
+            await tx.transaction((commissionTx: typeof tx) => accrueVehicleCommission(commissionTx, {
+              companyId, vehicleId: locked.id, userId: req.user?.id,
+              commissionableAmount: agencyBilling ? toBase(fee, exchangeRate) : undefined,
+            }));
           } catch (err) {
             console.error(`[CRM] Failed to accrue commission for vehicle ${locked.id}`, err);
           }
@@ -4317,6 +4425,7 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
         return {
           id: c.id,
           referenceNumber: c.referenceNumber,
+          createdAt: c.createdAt,
           shippingMethod: c.shippingMethod,
           status: c.status,
           forwarderId: c.forwarderId,

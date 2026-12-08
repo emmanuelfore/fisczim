@@ -96,6 +96,7 @@ export type VehicleReminder = {
 };
 
 export type Vehicle = {
+  createdAt: string | null;
   id: number;
   stockNumber: string;
   vin: string | null;

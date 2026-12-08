@@ -36,5 +36,10 @@ export async function fetchAccounting<T>(
 
 /** Invalidate every accounting query for the current company and any variants. */
 export function invalidateAccountingCache(queryClient: QueryClient) {
-  queryClient.invalidateQueries({ queryKey: ["/api/accounting"] });
+  queryClient.invalidateQueries({
+    predicate: (query) => {
+      const first = query.queryKey?.[0];
+      return typeof first === "string" && first.startsWith("/api/accounting");
+    },
+  });
 }

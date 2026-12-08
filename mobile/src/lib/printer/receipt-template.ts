@@ -66,15 +66,18 @@ export class ReceiptTemplate {
       return " ".repeat(padding) + trimmed;
     };
 
+    const isFiscalReceipt = invoice.isFiscalized !== false;
     let documentTitle = "INVOICE";
     if (invoice.transactionType === 'CreditNote' || invoice.type === 'credit_note') documentTitle = "CREDIT NOTE";
     else if (invoice.transactionType === 'DebitNote' || invoice.type === 'debit_note') documentTitle = "DEBIT NOTE";
     
     // For fiscal tax invoices (VAT registered or with fiscal data), use FISCAL TAX INVOICE
-    if (isVatPayer && !suppressTaxDetails) {
+    if (isFiscalReceipt && isVatPayer && !suppressTaxDetails) {
       documentTitle = "FISCAL TAX INVOICE";
-    } else if (invoice._offline || invoice._simulation) {
+    } else if (isFiscalReceipt && (invoice._offline || invoice._simulation)) {
       documentTitle = isVatPayer ? "FISCAL TAX INVOICE" : "FISCAL INVOICE";
+    } else if (!isFiscalReceipt && isVatPayer && !suppressTaxDetails && documentTitle === "INVOICE") {
+      documentTitle = "TAX INVOICE";
     }
     if (suppressTaxDetails) {
       documentTitle = invoice.receiptTitle || "BUS TICKET";
@@ -149,7 +152,7 @@ export class ReceiptTemplate {
       encoder.tableRow("INVOICE NO:", `${counterStr}/${globalStr}`, width);
 
       // Always show fiscal info for fiscal tax invoices (VAT registered or offline/simulation)
-      if (isVatPayer || invoice._offline || invoice._simulation || invoice.fiscalCode) {
+      if (isFiscalReceipt && (isVatPayer || invoice._offline || invoice._simulation || invoice.fiscalCode)) {
         encoder.tableRow("FISCAL DAY NO:", (invoice.fiscalDayNo || "---").toString(), width);
         encoder.tableRow("DEVICE SERIAL NO:", (activeCompany.fdmsDeviceSerialNo || activeCompany.deviceSerialNo || "stack1"), width);
         encoder.tableRow("DEVICE ID:", (activeCompany.fdmsDeviceId || activeCompany.deviceId || "33697"), width);

@@ -1,6 +1,6 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { insertProductSchema, type InsertProduct } from "@shared/schema";
+import { insertProductSchema, type InsertProduct, type TaxType } from "@shared/schema";
 import { useUpdateProduct } from "@/hooks/use-products";
 import { useCostCenters } from "@/hooks/use-cost-centers";
 import { useTaxConfig } from "@/hooks/use-tax-config";
@@ -43,6 +43,7 @@ import { BatchVariationManager } from "./batch-variation-manager";
 import { ChefHat, Pill, FlaskConical, Boxes } from "lucide-react";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { HsCodeAssistant } from "@/components/products/hs-code-assistant";
+import { ServiceHsCodes } from "@/components/products/service-hs-codes";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
 
 interface Props {
@@ -160,7 +161,7 @@ export function EditProductDialog({ product, trigger, children }: Props) {
 
   // Sync with initial product once taxTypes load (or dialog opens)
   useEffect(() => {
-    if (!open || !taxTypes.data) return;
+    if (!open || !taxTypes.data || selectedTaxTypeId) return;
     // First try explicit taxTypeId from database
     if (product.taxTypeId) {
       setSelectedTaxTypeId(product.taxTypeId.toString());
@@ -168,7 +169,7 @@ export function EditProductDialog({ product, trigger, children }: Props) {
     }
     // Fallback to heuristic for legacy data: match by rate
     const initial = taxTypes.data?.find((t: any) => {
-      if (t.rate === product.taxRate?.toString()) {
+      if (Number(t.rate) === Number(product.taxRate)) {
         if (t.rate === "0" || t.rate === "0.00") {
           const isExempt =
             product.name?.toLowerCase().includes("exempt") ||
@@ -876,33 +877,29 @@ export function EditProductDialog({ product, trigger, children }: Props) {
                       <FormLabel className="text-xs uppercase tracking-wide text-blue-700 font-semibold">
                         {fa.authorityShortName} Tax Type
                       </FormLabel>
-                      <Select
-                        onValueChange={(val) => {
-                          setSelectedTaxTypeId(val);
-                          const selectedType = taxTypes.data?.find(
-                            (t: any) => t.id.toString() === val,
-                          );
-                          if (selectedType) {
+                      <FormControl>
+                        <select
+                          className="h-10 w-full rounded-xl border border-blue-200 bg-white px-3 text-sm text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                          value={selectedTaxTypeId || ""}
+                          onChange={(event) => {
+                            const selectedType = taxTypes.data?.find(
+                              (tax: TaxType) => String(tax.id) === event.target.value,
+                            );
+                            if (!selectedType) return;
+                            setSelectedTaxTypeId(String(selectedType.id));
                             field.onChange(selectedType.rate);
                             form.setValue("taxTypeId", selectedType.id);
                             form.setValue("taxCategoryId", null);
-                          }
-                        }}
-                        value={selectedTaxTypeId || ""}
-                      >
-                        <FormControl>
-                          <SelectTrigger className="rounded-xl bg-white border-blue-200 focus:ring-blue-500/20 text-slate-700">
-                            <SelectValue placeholder="Select Tax Type" />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent position="popper" className="rounded-xl shadow-xl z-[9999]">
-                          {taxTypes.data?.map((t: any) => (
-                            <SelectItem key={t.id} value={t.id.toString()}>
-                              {t.name} ({t.rate}%)
-                            </SelectItem>
+                          }}
+                        >
+                          <option value="" disabled>Select Tax Type</option>
+                          {taxTypes.data?.map((tax: TaxType) => (
+                            <option key={tax.id} value={String(tax.id)}>
+                              {tax.name} ({tax.rate}%)
+                            </option>
                           ))}
-                        </SelectContent>
-                      </Select>
+                        </select>
+                      </FormControl>
                       <FormMessage />
                     </FormItem>
                   )}
@@ -936,21 +933,33 @@ export function EditProductDialog({ product, trigger, children }: Props) {
                         </FormControl>
                         <FormMessage />
                       </FormItem>
-                      <HsCodeAssistant
-                        getQuery={() => [
-                          form.getValues("name"),
-                          form.getValues("category"),
-                          form.getValues("description"),
-                        ]
-                          .filter(Boolean)
-                          .join(" ")}
-                        onSelect={(code) =>
-                          form.setValue("hsCode", code, {
-                            shouldDirty: true,
-                            shouldValidate: true,
-                          })
-                        }
-                      />
+                      {isService && fa.isZimbabwe ? (
+                        <ServiceHsCodes
+                          value={field.value}
+                          onSelect={(code) =>
+                            form.setValue("hsCode", code, {
+                              shouldDirty: true,
+                              shouldValidate: true,
+                            })
+                          }
+                        />
+                      ) : (
+                        <HsCodeAssistant
+                          getQuery={() => [
+                            form.getValues("name"),
+                            form.getValues("category"),
+                            form.getValues("description"),
+                          ]
+                            .filter(Boolean)
+                            .join(" ")}
+                          onSelect={(code) =>
+                            form.setValue("hsCode", code, {
+                              shouldDirty: true,
+                              shouldValidate: true,
+                            })
+                          }
+                        />
+                      )}
                     </div>
                   )}
                 />

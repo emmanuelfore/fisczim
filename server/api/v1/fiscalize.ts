@@ -5,7 +5,6 @@ import { getCompanyZimraConfig } from "../../lib/fiscalization.js";
 import { baseCurrencyOf, canonicalCurrency, isLotiFiscalAccount } from "../../../shared/currency.js";
 import { logAction } from "../../audit.js";
 import {
-  assertDeclaredTotals,
   assertUserCompanyAccess,
   createAuthoritativeInvoice,
   fiscalizeIssuedInvoice,
@@ -202,7 +201,8 @@ const gatewayRoleFor = (taxType: "STANDARD" | "ZERO_RATED" | "EXEMPT"): "VAT" | 
 const catalogueKey = (value?: string | null) =>
   String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
 
-router.post("/", async (req, res) => {
+router.post("/", async (req, res, next) => {
+  try {
   // ── 1. Schema validation ─────────────────────────────────────────────────
   const parsed = passThroughFiscalizeSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -460,6 +460,12 @@ router.post("/", async (req, res) => {
     let lineTotal = item.quantity * unitPriceExcl;
 
     if (item.discount && item.discount > 0) {
+      if (item.discount > lineTotal + 0.0001) {
+        throw Object.assign(
+          new Error(`Discount (${item.discount}) exceeds line subtotal (${lineTotal.toFixed(2)}) for item '${item.name}'`),
+          { statusCode: 400, errorCode: "VALIDATION_ERROR" },
+        );
+      }
       lineTotal -= item.discount;
     }
 
@@ -497,18 +503,6 @@ router.post("/", async (req, res) => {
     taxAmount += Math.round(bucketNet * (rate / 100) * 100) / 100;
   }
   const total = parseFloat((subtotal + taxAmount).toFixed(2));
-
-  // Client-supplied totals are never trusted; they are only checked here before
-  // any approval request or business record is created.
-  try {
-    assertDeclaredTotals(
-      { subtotal: body.subtotal, taxAmount: body.taxAmount, total: body.total },
-      { subtotal, taxAmount, total },
-    );
-  } catch (err: any) {
-    const errorBody = toErrorBody(err);
-    return res.status(errorBody.statusCode).json(errorBody);
-  }
 
   // ── 6. Resolve related invoice (Credit/Debit Notes) ──────────────────────
   let relatedInvoiceId: number | undefined;
@@ -648,6 +642,13 @@ router.post("/", async (req, res) => {
 
   // ── 10. Date ─────────────────────────────────────────────────────────────
   const issueDate    = body.date ? new Date(body.date) : new Date();
+  if (Number.isNaN(issueDate.getTime())) {
+    return res.status(400).json({
+      error: "VALIDATION_ERROR",
+      message: `Invalid date value '${body.date}'`,
+      statusCode: 400,
+    });
+  }
   const issueDateStr = issueDate.toISOString().split("T")[0];
   
   // Calculate due date based on company payment terms
@@ -737,7 +738,6 @@ router.post("/", async (req, res) => {
           modifiers: item.additionalTaxes ? { additionalTaxes: item.additionalTaxes } : undefined,
         })),
       },
-      { subtotal: body.subtotal, taxAmount: body.taxAmount, total: body.total },
       // Storage draws its own number; rename it before the receipt is signed.
       { deferFiscalization: true },
     );
@@ -952,6 +952,16 @@ router.post("/", async (req, res) => {
       statusCode: 422,
       hint,
     });
+  }
+  } catch (err: any) {
+    if (err?.statusCode === 400) {
+      return res.status(400).json({
+        error: err.errorCode || "VALIDATION_ERROR",
+        message: err.message || "Validation error",
+        statusCode: 400,
+      });
+    }
+    return next(err);
   }
 });
 

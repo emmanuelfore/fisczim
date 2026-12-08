@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { type Branch, type InsertBranch } from "@shared/schema";
 import { apiFetch } from "@/lib/api";
+import { refreshProductQueries } from "./use-products";
 
 export function useBranches(companyId: number) {
   return useQuery<Branch[]>({
@@ -50,6 +51,45 @@ export function useUpdateBranch(companyId: number) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/companies", companyId, "branches"] });
+    },
+  });
+}
+
+export interface BranchCatalog {
+  enabled: boolean;
+  productIds: number[];
+}
+
+export function useBranchCatalog(companyId: number, branchId?: number | null) {
+  return useQuery<BranchCatalog>({
+    queryKey: ["/api/branches", branchId, "catalog"],
+    queryFn: async () => {
+      const res = await apiFetch(`/api/branches/${branchId}/catalog`);
+      if (!res.ok) throw new Error("Failed to fetch branch catalogue");
+      return res.json();
+    },
+    enabled: !!companyId && !!branchId,
+  });
+}
+
+export function useUpdateBranchCatalog(companyId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ branchId, productIds, enabled = true }: { branchId: number; productIds: number[]; enabled?: boolean }) => {
+      const res = await apiFetch(`/api/branches/${branchId}/catalog`, {
+        method: "PUT",
+        body: JSON.stringify({ productIds, enabled }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.message || "Failed to update branch catalogue");
+      }
+      return res.json() as Promise<BranchCatalog>;
+    },
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/branches", variables.branchId, "catalog"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/branches", variables.branchId, "stock"] });
+      refreshProductQueries(queryClient, companyId);
     },
   });
 }

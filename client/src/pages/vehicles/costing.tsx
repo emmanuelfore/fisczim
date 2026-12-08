@@ -1,6 +1,7 @@
 import { Layout } from "@/components/layout";
 import { VehicleModuleNav } from "@/components/vehicles/module-nav";
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { format } from "date-fns";
 import { Link } from "wouter";
 import { QuickAddCostDialog } from "@/components/vehicles/quick-add-cost-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -72,6 +73,7 @@ type CostingRow = {
 };
 
 type ConsignmentRow = {
+  createdAt?: string | null;
   id: number;
   referenceNumber: string;
   shippingMethod: string;
@@ -393,6 +395,7 @@ export default function VehicleCostingPage() {
                       : consignments.slice(shownConsignmentPage * pageSize, (shownConsignmentPage + 1) * pageSize).map(c => <TableRow key={c.id}>
                         <TableCell className="break-words px-2 sm:px-4">
                           <div className="font-semibold">{c.referenceNumber}</div>
+                          {c.createdAt && <div className="text-xs text-slate-500">Recorded {format(new Date(c.createdAt), "d MMM yyyy")}</div>}
                           <div className="text-xs text-slate-600">{[c.supplierName, c.vehicleCount + " vehicles"].filter(Boolean).join(" · ")}</div>
                           <details className="mt-1 text-xs text-slate-600">
                             <summary className="cursor-pointer">Freight breakdown</summary>

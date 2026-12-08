@@ -673,7 +673,7 @@ async function reverseCommissionAccrual(
  */
 export async function accrueVehicleCommission(
   executor: Executor,
-  input: { companyId: number; vehicleId: number; userId?: string | null },
+  input: { companyId: number; vehicleId: number; userId?: string | null; commissionableAmount?: number },
 ) {
   const tx = executor ?? db;
   const [vehicle] = await tx
@@ -710,7 +710,7 @@ export async function accrueVehicleCommission(
 
   // GL convention: base = foreign / exchangeRate.
   const saleAmount =
-    invoiceTotal ??
+    input.commissionableAmount ?? invoiceTotal ??
     round2(Number(vehicle.salePrice ?? 0) / (Number(vehicle.saleExchangeRate || 1) || 1) || 0);
   const costAmount = round2(Number(vehicle.cogsAmount ?? 0));
   const rule = await resolveCommissionRule(input.companyId, salespersonId, tx);

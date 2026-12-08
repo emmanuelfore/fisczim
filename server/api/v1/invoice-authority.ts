@@ -26,9 +26,8 @@ import { requireApprovalOrContinue } from "../../lib/approval-gate.js";
 import { resolveInvoiceAnalytics } from "../../lib/departmental.js";
 import { processInvoiceFiscalization } from "../../lib/fiscalization.js";
 import {
-  CORRECTABLE_INVOICE_STATUSES,
   DRAFT_INVOICE_STATUSES,
-  invoiceImmutableReasons,
+  invoiceFiscalEvidence,
 } from "../../lib/invoice-lifecycle.js";
 
 export class InvoiceAuthorityError extends Error {
@@ -182,32 +181,6 @@ export function enforceDiscountApproval(
   return gateInvoiceAction("discount", context, input);
 }
 
-export function assertDeclaredTotals(
-  declared: { subtotal?: unknown; taxAmount?: unknown; total?: unknown },
-  computed: { subtotal: number; taxAmount: number; total: number },
-): void {
-  const mismatches: Array<{ field: string; expected: string; received: string }> = [];
-  const check = (field: "subtotal" | "taxAmount" | "total", received: unknown, expected: number) => {
-    if (received === undefined || received === null || received === "") return;
-    const value = Number(received);
-    if (!Number.isFinite(value) || Math.abs(value - expected) > 0.011) {
-      mismatches.push({ field, expected: expected.toFixed(2), received: String(received) });
-    }
-  };
-  check("subtotal", declared.subtotal, computed.subtotal);
-  check("taxAmount", declared.taxAmount, computed.taxAmount);
-  check("total", declared.total, computed.total);
-
-  if (mismatches.length) {
-    throw new InvoiceAuthorityError(
-      "AMOUNT_MISMATCH",
-      "Client-supplied amounts do not match the server-computed invoice amounts",
-      422,
-      mismatches,
-    );
-  }
-}
-
 /** One active invoice per sales order; mirrors the DB partial unique index. */
 export async function assertSalesOrderAvailable(
   companyId: number,
@@ -319,15 +292,8 @@ function isUniqueViolation(err: any): boolean {
 export async function createAuthoritativeInvoice(
   context: InvoiceContext,
   input: AuthoritativeInvoiceInput,
-  declaredTotals: { subtotal?: unknown; taxAmount?: unknown; total?: unknown } = {},
   options: { deferFiscalization?: boolean } = {},
 ): Promise<CreationResult> {
-  assertDeclaredTotals(declaredTotals, {
-    subtotal: input.subtotal,
-    taxAmount: input.taxAmount,
-    total: input.total,
-  });
-
   const dimensions = await resolveInvoiceDimensions(context, input, input.items);
   await assertSalesOrderAvailable(context.companyId, input.salesOrderId);
 
@@ -487,10 +453,22 @@ export async function fiscalizeIssuedInvoice(
   let jobId: number | undefined;
   try {
     const [latest] = await db
-      .select({ id: fiscalizationJobs.id, status: fiscalizationJobs.status })
+      .select({
+        id: fiscalizationJobs.id,
+        status: fiscalizationJobs.status,
+        leaseUntil: fiscalizationJobs.leaseUntil,
+      })
       .from(fiscalizationJobs)
       .where(eq(fiscalizationJobs.invoiceId, invoiceId))
       .orderBy(desc(fiscalizationJobs.id));
+
+    if (latest?.status === "processing" && latest.leaseUntil && new Date(latest.leaseUntil) > now) {
+      throw new InvoiceAuthorityError(
+        "FISCALIZATION_IN_PROGRESS",
+        "Fiscalization is already in progress for this invoice",
+        409,
+      );
+    }
 
     if (latest?.id) {
       jobId = latest.id;
@@ -516,6 +494,7 @@ export async function fiscalizeIssuedInvoice(
       jobId = created?.id;
     }
   } catch (err: any) {
+    if (err instanceof InvoiceAuthorityError) throw err;
     // A missing job row must never silently skip fiscalization: surface it as a
     // retryable failure and let the worker sweep pick the invoice up.
     await logAction(
@@ -586,13 +565,13 @@ export async function fiscalizeIssuedInvoice(
 }
 
 async function assertInvoiceUnposted(companyId: number, invoice: any): Promise<void> {
-  const immutableReasons = invoiceImmutableReasons(invoice);
-  if (immutableReasons.length > 0) {
+  const fiscalEvidence = invoiceFiscalEvidence(invoice);
+  if (fiscalEvidence.length > 0) {
     throw new InvoiceAuthorityError(
       "INVOICE_ALREADY_FISCALIZED",
       "Cannot modify an invoice that has been fiscalized or posted",
       422,
-      { reasons: immutableReasons },
+      { reasons: fiscalEvidence },
     );
   }
 
@@ -631,22 +610,6 @@ async function assertInvoiceUnposted(companyId: number, invoice: any): Promise<v
       { journalEntries: postedJournal.length, payments: linkedPayments.length },
     );
   }
-}
-
-/**
- * Issued invoices remain correctable until fiscal/ledger evidence exists. This
- * is what lets a failed ZIMRA preflight be repaired and submitted again.
- */
-export async function assertEditableInvoice(companyId: number, invoice: any): Promise<void> {
-  const status = String(invoice?.status || "").toLowerCase();
-  if (!CORRECTABLE_INVOICE_STATUSES.has(status)) {
-    throw new InvoiceAuthorityError(
-      "INVOICE_NOT_EDITABLE",
-      `Cannot modify an invoice in ${invoice?.status || "unknown"} status; only draft, quote or unposted issued invoices are editable`,
-      422,
-    );
-  }
-  await assertInvoiceUnposted(companyId, invoice);
 }
 
 /** Stricter guard for destructive operations: only true drafts may be deleted. */

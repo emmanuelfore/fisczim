@@ -1735,7 +1735,7 @@ async function _writeStampedFiscalPdf({ sourcePath, invoiceData, fiscal, fileNam
     targetDir: config.targetFolder,
     baseName: base,
     fiscal: descriptor,
-    box: config.pdfStampBox || undefined,
+    box: activeStampBox() || undefined,
   });
   if (!r || !r.success) throw new Error((r && r.error) || 'PDF stamping failed');
   return r.path;
@@ -3346,7 +3346,83 @@ function downloadZReport() {
 
 
 // ─── Settings ─────────────────────────────────────────────────────────────────
+function activeStampBox() {
+  return (config.parserMode === 'pinned' && config.pdfStampBoxes?.[config.pinnedProfileId]) || config.pdfStampBox;
+}
+
+function setupStampAndChecks() {
+  const x = document.getElementById('stamp-x');
+  const y = document.getElementById('stamp-y');
+  const result = document.getElementById('stamp-result');
+  const readBox = () => {
+    if (!x.value || !y.value || !x.checkValidity() || !y.checkValidity()) {
+      throw new Error('Enter valid offsets of at least 4 points.');
+    }
+    return { width: 360, height: 98, ...activeStampBox(), x: Number(x.value), y: Number(y.value) };
+  };
+  let sample;
+  const selectPdf = () => window.fiscalBridgeAPI.browseFile([{ name: 'PDF', extensions: ['pdf'] }]);
+  document.getElementById('stamp-preview').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      const box = readBox();
+      sample ||= await selectPdf();
+      if (!sample) return;
+      const encoded = await window.fiscalBridgeAPI.previewStamp(sample, box);
+      const bytes = Uint8Array.from(atob(encoded), value => value.charCodeAt(0));
+      openPdfModal(URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })),
+        { title: 'Stamp placement preview', meta: 'Sample fiscal data' });
+    } catch (error) {
+      sample = undefined;
+      result.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  document.getElementById('stamp-save').addEventListener('click', async () => {
+    try {
+      const box = readBox();
+      const profile = config.parserMode === 'pinned' && config.pinnedProfileId;
+      if (profile) config.pdfStampBoxes = { ...config.pdfStampBoxes, [profile]: box };
+      else config.pdfStampBox = box;
+      await saveConfig();
+      result.textContent = profile ? 'Saved for the selected parser profile.' : 'Saved as the default position.';
+    } catch (error) {
+      result.textContent = error.message;
+    }
+  });
+  document.getElementById('cfg-check-setup').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    const result = document.getElementById('cfg-setup-result');
+    button.disabled = true;
+    result.textContent = 'Checking saved settings…';
+    try {
+      const file = await selectPdf();
+      const api = window.fiscalBridgeAPI;
+      const checks = await Promise.allSettled([
+        api.checkWatchFolders(), api.getDeviceStatus(), api.getPrinters(),
+        file ? api.parsePdfWithProfile(file, config.parserMode === 'pinned' ? config.pinnedProfileId : null) : null
+      ]);
+      const [folders, device, printers, parsed] = checks.map(check => check.status === 'fulfilled' ? check.value : null);
+      const printer = Array.isArray(printers) && printers.find(item =>
+        config.printerName ? item.name === config.printerName : item.isDefault);
+      result.textContent = [
+        folders?.success ? 'Folders ready' : (folders?.error || 'Folder check failed'),
+        device?.success ? 'FiscalStack connected' : 'FiscalStack connection check failed',
+        printer ? 'Printer available · ' + printer.name : 'Configured printer is unavailable',
+        !file ? 'Sample PDF skipped' : parsed?.success && parsed.fiscal?.items?.length
+          ? 'Sample parsed · ' + parsed.fiscal.items.length + ' item(s)'
+          : 'Sample needs review · ' + (parsed?.error || 'no invoice items found')
+      ].join('\n');
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 function setupSettings() {
+  setupStampAndChecks();
   document.querySelectorAll('.settings-nav-item').forEach(item => {
     item.addEventListener('click', () => {
       document.querySelectorAll('.settings-nav-item').forEach(i => i.classList.remove('active'));
@@ -3600,6 +3676,8 @@ async function populateSettings() {
   if (s('cfg-print-format')) s('cfg-print-format').value = config.printFormat || 'thermal';
   if (s('cfg-show-logo'))    s('cfg-show-logo').value    = config.showLogo === false ? '0' : '1';
   if (s('cfg-show-qr'))      s('cfg-show-qr').value      = config.showQR   === false ? '0' : '1';
+  if (s('stamp-x')) s('stamp-x').value = activeStampBox()?.x ?? 26;
+  if (s('stamp-y')) s('stamp-y').value = activeStampBox()?.y ?? 100;
   if (s('cfg-pdf-action'))   s('cfg-pdf-action').value   = config.pdfInvoiceAction || 'fiscalCopy';
   if (s('cfg-non-receipt'))  s('cfg-non-receipt').value  = config.nonReceiptAction || 'print';
 

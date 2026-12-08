@@ -14,6 +14,7 @@ import { PremiumColors as C } from "../ui/PremiumColors";
 import { ManagerPinModal } from "../ui/ManagerPinModal";
 import { apiFetch } from "../lib/api";
 import { addPendingNote } from "../lib/offlineQueue";
+import { getFiscalizationEnabled } from "../lib/storage";
 import { usePrinter } from "../hooks/usePrinter";
 import { DoneTextInput as TextInput } from "../ui/DoneTextInput";
 
@@ -209,8 +210,9 @@ export function NoteModal({
 
       const note = await res.json();
 
-      // Fiscalise for VAT companies
-      if (isFiscal(company)) {
+      // Fiscalise for VAT companies when fiscalisation is enabled
+      const fiscalEnabled = company?.id ? await getFiscalizationEnabled(company.id) : true;
+      if (isFiscal(company) && fiscalEnabled) {
         try {
           await apiFetch(`/api/invoices/${note.id}/fiscalize`, { method: "POST" });
         } catch {

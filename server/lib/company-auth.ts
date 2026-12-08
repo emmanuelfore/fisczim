@@ -55,22 +55,37 @@ function normalizePath(req: Pick<Request, "originalUrl" | "path">): string {
 // Deprecated: use user.isSuperAdmin instead of email-based check
 export function isSystemAdminEmail(email?: string | null): boolean {
   if (!email) return false;
-  return email.endsWith("@zimra.co.zw");
+  return email.trim().toLowerCase() === "admin@zimra.co.zw";
+}
+
+function extractCompanyPathSegment(req: Pick<Request, "originalUrl" | "path">): string | undefined {
+  const path = normalizePath(req);
+  const match = path.match(/^\/api\/companies\/([^/]+)(?:\/|$)/);
+  return match ? match[1] : undefined;
+}
+
+function isCanonicalNumericSegment(segment: string): boolean {
+  return /^\d+$/.test(segment);
 }
 
 export function resolveRequestedCompanyId(
   req: Pick<Request, "params" | "originalUrl" | "path">,
 ): number | undefined {
   const companyIdParam = req.params?.companyId;
-  if (companyIdParam) {
+  if (companyIdParam !== undefined) {
     const parsed = Number(companyIdParam);
     return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
   }
 
-  const path = normalizePath(req);
-  const companyPathMatch = path.match(/^\/api\/companies\/(\d+)(?:\/|$)/);
-  if (companyPathMatch) {
-    const parsed = Number(companyPathMatch[1]);
+  const rawSegment = extractCompanyPathSegment(req);
+  if (rawSegment !== undefined) {
+    let decoded = rawSegment;
+    try {
+      decoded = decodeURIComponent(rawSegment);
+    } catch {
+      return undefined;
+    }
+    const parsed = Number(decoded);
     return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
   }
 
@@ -124,6 +139,10 @@ export function createRequireAuthOrApiKey(storage: CompanyAuthStorage) {
     next: NextFunction,
   ) {
     const apiKey = req.headers["x-api-key"];
+    const rawCompanySegment = extractCompanyPathSegment(req);
+    if (rawCompanySegment !== undefined && !isCanonicalNumericSegment(rawCompanySegment)) {
+      return res.status(400).json({ message: "Invalid company ID" });
+    }
     const requestedCompanyId = resolveRequestedCompanyId(req);
 
     if (typeof apiKey === "string" && apiKey.trim()) {
@@ -146,6 +165,10 @@ export function createRequireAuthOrApiKey(storage: CompanyAuthStorage) {
 
     if (!req.isAuthenticated || !req.isAuthenticated()) {
       return res.status(401).json({ message: "Unauthorized: Authentication required" });
+    }
+
+    if (rawCompanySegment !== undefined && !requestedCompanyId) {
+      return res.status(400).json({ message: "Invalid company ID" });
     }
 
     if (requestedCompanyId) {
@@ -172,7 +195,15 @@ export function createRequireOwner(storage: CompanyAuthStorage) {
       return res.status(401).json({ message: "Unauthorized: Authentication required" });
     }
 
+    const rawCompanySegment = extractCompanyPathSegment(req);
+    if (rawCompanySegment !== undefined && !isCanonicalNumericSegment(rawCompanySegment)) {
+      return res.status(400).json({ message: "Invalid company ID" });
+    }
+
     const companyId = resolveRequestedCompanyId(req);
+    if (rawCompanySegment !== undefined && !companyId) {
+      return res.status(400).json({ message: "Invalid company ID" });
+    }
     if (companyId) {
       const hasAccess = await checkCompanyAccess(storage, req.user, companyId);
       if (!hasAccess) {

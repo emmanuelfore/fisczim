@@ -96,8 +96,9 @@ router.get("/invoice", async (req, res) => {
     // Generate PDF
     const pdfBytes = await renderInvoicePdf(fullInvoice, company, fullInvoice.customer, qrCodeUrl, taxTypes);
 
+    const safeFilename = String(invoice.invoiceNumber || "invoice").replace(/[^a-zA-Z0-9._-]/g, "_");
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `inline; filename="${invoice.invoiceNumber}.pdf"`);
+    res.setHeader("Content-Disposition", `inline; filename="${safeFilename}.pdf"`);
     return res.status(200).send(pdfBytes);
   } catch (err: any) {
     console.error("[PublicFiscalInvoice] Failed to render invoice:", err.message);

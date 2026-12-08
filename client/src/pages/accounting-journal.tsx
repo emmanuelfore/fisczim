@@ -167,7 +167,9 @@ export default function AccountingJournalPage() {
   const hasDirectAccess =
     canPostJournal && !requiresApproval("journal_post", voucherTotal);
   const getDraftTotal = (draft: JournalDraft) =>
-    draft.lines.reduce((sum, line) => sum + Number(line.amount || 0), 0);
+    draft.lines
+      .filter((line) => line.type === "DEBIT")
+      .reduce((sum, line) => sum + Number(line.amount || 0), 0);
   const hasDirectDraftAccess = (draft: JournalDraft) =>
     canPostJournal && !requiresApproval("journal_post", getDraftTotal(draft));
   const isBalanced =
@@ -178,12 +180,14 @@ export default function AccountingJournalPage() {
     const lines = voucher.lines.flatMap((line) => {
       const debit = Number(line.debit || 0);
       const credit = Number(line.credit || 0);
+      if (!Number.isFinite(debit) || !Number.isFinite(credit) || debit < 0 || credit < 0)
+        throw new Error("Line amounts must be non-negative numbers");
       if (!line.accountId && (debit > 0 || credit > 0))
         throw new Error("Each amount needs an account");
       if (!line.accountId) return [];
       if (debit > 0 && credit > 0)
         throw new Error("A line cannot have both debit and credit");
-      if (debit <= 0 && credit <= 0) return [];
+      if (debit === 0 && credit === 0) return [];
       return [
         {
           accountId: Number(line.accountId),
@@ -222,7 +226,7 @@ export default function AccountingJournalPage() {
       const res = await apiRequest(
         "POST",
         "/api/accounting/journal-drafts",
-        buildPayload(true),
+        buildPayload(false),
       );
       return res.json();
     },
@@ -250,10 +254,15 @@ export default function AccountingJournalPage() {
         "/api/accounting/journal",
         buildPayload(),
       );
-      return res.json();
+      const data = await res.json();
+      return { status: res.status, data };
     },
-    onSuccess: () => {
-      toast({ title: hasDirectAccess ? "Journal voucher posted" : "Voucher submitted for approval" });
+    onSuccess: ({ status, data }) => {
+      const submittedForApproval = status === 202 || Boolean(data?.requiresApproval);
+      toast({
+        title: submittedForApproval ? "Voucher submitted for approval" : "Journal voucher posted",
+        description: submittedForApproval ? data?.message : undefined,
+      });
       setIsVoucherOpen(false);
       resetVoucher();
       invalidateAccountingCache(queryClient);
@@ -268,18 +277,20 @@ export default function AccountingJournalPage() {
   });
 
   const postDraftMutation = useMutation({
-    mutationFn: async ({ draftId, direct }: { draftId: number; direct: boolean }) => {
+    mutationFn: async ({ draftId }: { draftId: number; direct: boolean }) => {
       const res = await apiRequest(
         "POST",
         `/api/accounting/journal-drafts/${draftId}/post`,
       );
-      return res.json();
+      const data = await res.json();
+      return { status: res.status, data };
     },
-    onSuccess: (_data, variables) => {
+    onSuccess: ({ status, data }) => {
+      const submittedForApproval = status === 202 || Boolean(data?.requiresApproval);
       toast({
-        title: variables.direct
-          ? "Draft posted to ledger"
-          : "Draft submitted for approval",
+        title: submittedForApproval
+          ? "Draft submitted for approval"
+          : "Draft posted to ledger",
       });
       queryClient.invalidateQueries({
         queryKey: accountingKey("journal-drafts", companyId),

@@ -34,7 +34,7 @@ import { VehicleAgreementPDF, VehiclePaymentSchedulePDF } from "@/components/veh
 import { VehicleAccountStatementPDF } from "@/components/vehicles/vehicle-account-statement-pdf";
 import { InvoicePDF } from "@/components/invoices/pdf-document";
 import { addDays, format } from "date-fns";
-import { calculateVehiclePaymentPlan } from "@shared/vehicle-payment-plan";
+import { calculateVehiclePaymentPlan, VEHICLE_PAYMENT_MONTHS } from "@shared/vehicle-payment-plan";
 import { ArrowLeft, Bell, Download, Eye, FileText, Landmark, Lock, Mail, MessageCircle, MoreHorizontal, Pencil, Plus, Trash2, Undo2 } from "lucide-react";
 import {
   type Vehicle,
@@ -91,7 +91,7 @@ export default function VehicleDetailPage() {
   const supplierBalance = agency ? account?.totals.supplierOutstanding : showCosts
     ? Number(v.summary.pendingCosts || 0) + Number(v.summary.disputedCosts || 0)
     : undefined;
-  const processingFee = Number(account?.agreement?.processingFeeAmount ?? 0);
+  const agencyCharges = Number(account?.agreement?.processingFeeAmount ?? 0) + Number(account?.totals?.costSheetTotal ?? 0);
   const canContinue = v.status !== "cancelled";
 
   const goTo = (value: string, action?: "edit" | "invoice") => {
@@ -106,9 +106,9 @@ export default function VehicleDetailPage() {
   let nextAction: { label: string; detail: string; run: () => void } | undefined;
   if (canContinue && !v.customerId && editable) {
     nextAction = { label: "Assign customer", detail: "Link the customer before setting the price or taking payments.", run: () => goTo("vehicle", "edit") };
-  } else if (canContinue && !v.invoiceId && editable && (dealTotal == null || (agency && account && processingFee <= 0))) {
+  } else if (canContinue && !v.invoiceId && editable && (dealTotal == null || (agency && account && agencyCharges <= 0))) {
     nextAction = { label: "Set price and payment plan", detail: "Enter the agreed amount, deposit and any interest.", run: () => goTo("plan") };
-  } else if (canContinue && !v.invoiceId && editable && (!agency || processingFee > 0)) {
+  } else if (canContinue && !v.invoiceId && editable && (!agency || agencyCharges > 0)) {
     nextAction = { label: "Review invoice", detail: agency ? "Review the processing fee and the customer’s import cost breakdown." : "Review the agreed sale price and any tax before issuing the invoice.", run: () => goTo("vehicle", "invoice") };
   } else if (canContinue && canRecordPayments && customerBalance != null && customerBalance > 0.004) {
     nextAction = { label: "Record customer payment", detail: nextDue ? "The next unpaid instalment is shown above." : "Record a deposit or other payment received from the customer.", run: () => goTo("payments") };
@@ -126,6 +126,7 @@ export default function VehicleDetailPage() {
           <h1 className="mt-1 text-2xl font-bold text-slate-900">{v.year} {v.make} {v.model}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-slate-600">
             <span className="font-mono">{v.stockNumber}</span>
+            {v.createdAt && <span>Recorded {format(new Date(v.createdAt), "d MMM yyyy")}</span>}
             <span>{v.customer?.name || "No customer assigned"}</span>
             <Badge className={stageTone[v.stage] ?? ""}>{stageLabel(v.stage)}</Badge>
             <Badge className={statusTone[v.status] ?? ""}>{v.status}</Badge>
@@ -155,7 +156,7 @@ export default function VehicleDetailPage() {
                 <div>
                   <h2 className="font-semibold text-slate-900">{v.invoice ? "Invoice " + v.invoice.invoiceNumber : "Invoice pending"}</h2>
                   <p className="mt-1 text-sm text-slate-600">{nextAction?.detail ?? (v.invoice ? "Invoice and receipts are in Documents." : "Review the price and payment plan for this vehicle.")}</p>
-                  {v.invoice && <p className="mt-1 text-sm text-slate-600">{agency ? "Processing-fee invoice" : "Sale invoice"} · {fmtMoney(v.invoice.total, v.invoice.currency || currency)} · {fmtMoney(Math.max(Number(v.invoice.total) - Number(v.invoice.paidAmount || 0), 0), v.invoice.currency || currency)} outstanding</p>}
+                  {v.invoice && <p className="mt-1 text-sm text-slate-600">{agency ? "Import invoice" : "Sale invoice"} · {fmtMoney(v.invoice.total, v.invoice.currency || currency)} · {fmtMoney(Math.max(Number(v.invoice.total) - Number(v.invoice.paidAmount || 0), 0), v.invoice.currency || currency)} outstanding</p>}
                 </div>
                 {nextAction && <Button onClick={nextAction.run}>{nextAction.label}</Button>}
               </CardContent>
@@ -233,7 +234,7 @@ function AgreementTab({ v, companyId, editable }: { v: any; companyId: number; e
     feeRecognition: String(agreement.feeRecognition || "on_handover"),
     termsText: String(agreement.termsText ?? ""),
   } : {
-    agreedPrice: String(v.salePrice ?? ""), depositAmount: "0", months: "1",
+    agreedPrice: String(v.salePrice ?? ""), depositAmount: "0", months: String(VEHICLE_PAYMENT_MONTHS[0]),
     startDate: format(new Date(), "yyyy-MM-dd"), interestType: "none", interestRate: "0",
     adminFee: "0", lateFee: "0", processingFeeAmount: "", feeRecognition: "on_handover", termsText: "",
   };
@@ -315,7 +316,7 @@ function AgreementTab({ v, companyId, editable }: { v: any; companyId: number; e
           exchangeRate={rate} costs={agency ? costs : undefined} processingFee={agency ? Number(agreement?.processingFeeAmount ?? 0) : undefined}
           interest={agreedInterest(agreement)} adminFee={Number(agreement?.adminFee ?? 0)}
           invoice={v.invoice
-            ? { subtotal: Number(v.invoice.subtotal ?? v.invoice.total), tax: Number(v.invoice.taxAmount || 0), total: Number(v.invoice.total), kind: agency ? "Processing-fee invoice" : "Sales invoice", currency: v.invoice.currency || currency }
+            ? { subtotal: Number(v.invoice.subtotal ?? v.invoice.total), tax: Number(v.invoice.taxAmount || 0), total: Number(v.invoice.total), kind: agency ? "Import invoice" : "Sales invoice", currency: v.invoice.currency || currency }
             : undefined}
         />
       </DialogContent>
@@ -335,7 +336,17 @@ function AgreementTab({ v, companyId, editable }: { v: any; companyId: number; e
           <Field label={"Agreed total (" + currency + ")"} value={form.agreedPrice} onChange={value => update("agreedPrice", value)} />
           {agency && <Field label={"Processing fee included in the total (" + currency + ")"} value={form.processingFeeAmount} onChange={value => update("processingFeeAmount", value)} />}
           <Field label={"Deposit (" + currency + ")"} value={form.depositAmount} onChange={value => update("depositAmount", value)} />
-          <Field label="Monthly instalments" value={form.months} onChange={value => update("months", value)} />
+          <div>
+            <Label htmlFor="vehicle-instalment-months">Monthly instalments</Label>
+            <Select disabled={!canEdit} value={form.months} onValueChange={value => update("months", value)}>
+              <SelectTrigger id="vehicle-instalment-months"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {agreement && !VEHICLE_PAYMENT_MONTHS.some(months => months === agreement.months) &&
+                  <SelectItem value={String(agreement.months)}>{agreement.months} (current term)</SelectItem>}
+                {VEHICLE_PAYMENT_MONTHS.map(months => <SelectItem key={months} value={String(months)}>{months}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
           <Field label="Plan start date" type="date" value={form.startDate} onChange={value => update("startDate", value)} />
           <div><Label htmlFor="vehicle-interest-type">Interest</Label><Select disabled={!canEdit} value={form.interestType} onValueChange={value => update("interestType", value)}><SelectTrigger id="vehicle-interest-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No interest</SelectItem><SelectItem value="percent_pa">Reducing balance (% per year)</SelectItem><SelectItem value="flat_rate">Flat rate (% per year)</SelectItem><SelectItem value="fixed_amount">Fixed interest amount</SelectItem></SelectContent></Select></div>
           {form.interestType !== "none" && <Field label={form.interestType === "fixed_amount" ? "Interest amount (" + currency + ")" : "Annual interest rate (%)"} value={form.interestRate} onChange={value => update("interestRate", value)} />}
@@ -747,7 +758,7 @@ function DetailsTab({ v, companyId, editable, initialAction }: { v: any; company
   const processingFee = Math.round(
     Number(accountData?.agreement?.processingFeeAmount ?? accountData?.totals?.processingFee ?? 0) * 100,
   ) / 100;
-  const invoiceSubtotal = Math.round(Number(isAgencyDeal ? processingFee : v.salePrice || 0) * 100) / 100;
+  const invoiceSubtotal = Math.round(Number(isAgencyDeal ? processingFee + invoiceCosts.reduce((sum, line) => sum + Math.round(line.customerCharge * saleRate * 100) / 100, 0) : v.salePrice || 0) * 100) / 100;
   const invoiceTax = Math.round(invoiceSubtotal * (invoiceTaxRate / 100) * 100) / 100;
   const invoiceTotal = Math.round((invoiceSubtotal + invoiceTax) * 100) / 100;
 
@@ -1035,7 +1046,7 @@ function DetailsTab({ v, companyId, editable, initialAction }: { v: any; company
                     {f("saleCurrency", "Currency", {}, lockCommercial)}
                   </div>
                   {form.saleCurrency && form.saleCurrency !== "USD" &&
-                    f("saleExchangeRate", `USD per 1 ${form.saleCurrency}`, { type: "number", step: "0.000001" }, lockCommercial)}
+                    f("saleExchangeRate", `${form.saleCurrency} per 1 USD`, { type: "number", step: "0.000001" }, lockCommercial)}
                   {lockCommercial && (
                     <p className="flex items-center gap-1 text-[11px] text-amber-600">
                       <Lock className="h-3 w-3" /> Sale price, currency and FX rate are locked because an invoice exists.
@@ -1143,7 +1154,7 @@ function DetailsTab({ v, companyId, editable, initialAction }: { v: any; company
                         <PDFDownloadLink
                           document={
                             <InvoicePDF
-                              invoice={{ ...v.invoice, vehicleCosts: v.invoice.vehicleCosts ?? v.costs, vehicle: v }}
+                              invoice={{ ...v.invoice, vehicleCosts: v.invoice.vehicleCosts ?? v.costs, vehicle: v.invoice.vehicle ?? v }}
                               company={company}
                               customer={v.customer}
                             />
@@ -1197,7 +1208,7 @@ function DetailsTab({ v, companyId, editable, initialAction }: { v: any; company
                 ) : editable ? (
                   <div className="space-y-2">
                     <Button id="vehicle-create-invoice" variant="outline" className="w-full" onClick={() => setInvoiceOpen(true)} disabled={pending || !v.customerId || v.salePrice == null}>
-                      <FileText className="w-4 h-4 mr-1" />{isAgencyDeal ? "Review processing-fee invoice" : "Review sale invoice"}
+                      <FileText className="w-4 h-4 mr-1" />{isAgencyDeal ? "Review import invoice" : "Review sale invoice"}
                     </Button>
                     <div className="flex gap-2">
                       <Input id="vehicle-attach-invoice" placeholder="Existing invoice number" value={invoiceNumber} onChange={(e) => setInvoiceNumber(e.target.value)} />
@@ -1236,7 +1247,7 @@ function DetailsTab({ v, companyId, editable, initialAction }: { v: any; company
       <Dialog open={invoiceOpen} onOpenChange={setInvoiceOpen}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
-            <DialogTitle>{isAgencyDeal ? "Review processing-fee invoice" : "Review sale invoice"}</DialogTitle>
+            <DialogTitle>{isAgencyDeal ? "Review import invoice" : "Review sale invoice"}</DialogTitle>
             <DialogDescription>
               {v.stockNumber} · {v.make} {v.model}{v.customer?.name ? " · " + v.customer.name : ""}
             </DialogDescription>
@@ -1247,7 +1258,7 @@ function DetailsTab({ v, companyId, editable, initialAction }: { v: any; company
               exchangeRate={saleRate} costs={isAgencyDeal ? invoiceCosts : undefined}
               processingFee={isAgencyDeal ? processingFee : undefined}
               interest={agreedInterest(accountData?.agreement)} adminFee={Number(accountData?.agreement?.adminFee ?? 0)}
-              invoice={{ subtotal: invoiceSubtotal, tax: invoiceTax, total: invoiceTotal, kind: isAgencyDeal ? "Processing-fee invoice" : "Sales invoice" }}
+              invoice={{ subtotal: invoiceSubtotal, tax: invoiceTax, total: invoiceTotal, kind: isAgencyDeal ? "Import invoice" : "Sales invoice" }}
             />
             <div className={isAgencyDeal ? "grid grid-cols-1 gap-3" : "grid grid-cols-2 gap-3"}>
               <div className="space-y-1.5">
@@ -1289,14 +1300,14 @@ function DetailsTab({ v, companyId, editable, initialAction }: { v: any; company
             </div>
             <p className="text-xs text-slate-400">
               {isAgencyDeal
-                ? "Set the processing fee on the Sales Agreement before invoicing. The fee is booked to deferred income and recognised on collection or handover; customer-funded costs are never added to invoice VAT."
+                ? "The invoice includes customer charges and the processing fee. Recorded customer payments reduce the invoice balance."
                 : `The invoice is raised in ${invoiceCurrency} and goes through the normal sales VAT path, so it appears on the VAT return.`}
             </p>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setInvoiceOpen(false)}>Cancel</Button>
             <Button id="vehicle-invoice-create-submit" onClick={createInvoice} disabled={pending || invoiceTotal <= 0}>
-              <FileText className="w-4 h-4 mr-1" />{isAgencyDeal && processingFee <= 0 ? "Set processing fee first" : "Create invoice"}
+              <FileText className="w-4 h-4 mr-1" />{"Create invoice"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1596,6 +1607,7 @@ function CostsTab({ v, companyId }: { v: any; companyId: number }) {
                     <TableCell>
                       <div className="font-medium">{costLabel(c.category)}</div>
                       <p className="text-xs text-slate-600">{[c.description, c.supplierId ? supplierName(c.supplierId) : c.payee].filter(Boolean).join(" · ")}</p>
+                      {c.createdAt && <div className="text-xs text-slate-500">Recorded {format(new Date(c.createdAt), "d MMM yyyy")}</div>}
                       <details className="mt-1 space-y-1 text-xs text-slate-500">
                         <summary className="cursor-pointer">Cost details</summary>
                         <div className="sm:hidden">{costStatusLabel(c.status ?? "pending")}</div>
@@ -1960,13 +1972,16 @@ function PaymentsTab({ v, companyId, editable }: { v: any; companyId: number; ed
     </CardHeader><CardContent>
       {editable && !v.customerId && <p className="mb-3 text-sm text-slate-600">Assign a customer under Vehicle & invoice before recording payments.</p>}
           <Table>
-            <TableHeader><TableRow><TableHead>Date</TableHead><TableHead>Method</TableHead><TableHead>Ref</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Payment date</TableHead><TableHead>Method</TableHead><TableHead>Ref</TableHead><TableHead className="text-right">Amount</TableHead></TableRow></TableHeader>
             <TableBody>
               {v.payments.length === 0 ? (
                 <TableRow><TableCell colSpan={4} className="text-center py-6 text-slate-500">No payments yet.</TableCell></TableRow>
               ) : v.payments.map((p: any) => (
                 <TableRow key={p.id}>
-                  <TableCell className="text-xs">{format(new Date(p.paymentDate), "d MMM yyyy")}</TableCell>
+                  <TableCell className="text-xs">
+                    {format(new Date(p.paymentDate), "d MMM yyyy")}
+                    {p.createdAt && <div className="text-slate-500">Recorded {format(new Date(p.createdAt), "d MMM yyyy")}</div>}
+                  </TableCell>
                   <TableCell>{p.paymentMethod}</TableCell>
                   <TableCell className="text-xs text-slate-500">{p.reference || "—"}</TableCell>
                   <TableCell className="text-right font-medium">{Number(p.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })} {p.currency}</TableCell>
@@ -2020,9 +2035,10 @@ function PaymentsTab({ v, companyId, editable }: { v: any; companyId: number; ed
 function defaultReminder(v: any, lines: any[]) {
   const description = `${v.year ?? ""} ${v.make} ${v.model}`.replace(/\s+/g, " ").trim();
   const greeting = v.customer?.name ? `Hi ${v.customer.name},` : "Hello,";
-  const detail = lines.map((l) => `${l.type} of ${fmtMoney(l.open)} due ${l.dueDate}`).join("; ");
+  const currency = v.saleCurrency || "USD";
+  const detail = lines.map((l) => `${l.type} of ${fmtMoney(l.open, currency)} due ${l.dueDate}`).join("; ");
   const amount = lines.reduce((s, l) => s + Number(l.open || 0), 0);
-  return `${greeting} this is a friendly payment reminder for your ${description} (Stock ${v.stockNumber}). ${detail}. Total outstanding: ${fmtMoney(amount)}. Please contact us to arrange payment.`;
+  return `${greeting} this is a friendly payment reminder for your ${description} (Stock ${v.stockNumber}). ${detail}. Total outstanding: ${fmtMoney(amount, currency)}. Please contact us to arrange payment.`;
 }
 
 function ReminderDialog({
@@ -2094,7 +2110,7 @@ function ReminderDialog({
                 <input type="checkbox" checked={selected.includes(l.id)} onChange={() => toggle(l.id)} />
                 <span className="flex-1 capitalize">{l.type} · due {l.dueDate}</span>
                 <Badge className={`border-0 ${l.state === "overdue" ? "bg-rose-100 text-rose-700" : "bg-slate-100 text-slate-600"}`}>{l.state}</Badge>
-                <span className="font-medium">{fmtMoney(l.open)}</span>
+                <span className="font-medium">{fmtMoney(l.open, v.saleCurrency || "USD")}</span>
               </label>
             ))}
           </div>
@@ -2111,7 +2127,7 @@ function ReminderDialog({
             </div>
             <div className="space-y-1.5">
               <Label>Total selected</Label>
-              <div className="h-10 flex items-center font-semibold">{fmtMoney(chosen.reduce((s, l) => s + Number(l.open || 0), 0))}</div>
+              <div className="h-10 flex items-center font-semibold">{fmtMoney(chosen.reduce((s, l) => s + Number(l.open || 0), 0), v.saleCurrency || "USD")}</div>
             </div>
           </div>
           <div className="space-y-1.5">

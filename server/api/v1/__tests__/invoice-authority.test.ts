@@ -51,9 +51,7 @@ import { requireApprovalOrContinue } from "../../../lib/approval-gate.js";
 import { resolveInvoiceAnalytics } from "../../../lib/departmental.js";
 import { processInvoiceFiscalization } from "../../../lib/fiscalization.js";
 import {
-  assertDeclaredTotals,
   assertEditableDraft,
-  assertEditableInvoice,
   createAuthoritativeInvoice,
   fiscalizeIssuedInvoice,
   type InvoiceContext,
@@ -113,12 +111,6 @@ beforeEach(() => {
 });
 
 describe("authoritative create gate", () => {
-  test("rejects client totals that disagree with server arithmetic", () => {
-    expect(() =>
-      assertDeclaredTotals({ subtotal: 1, taxAmount: 2, total: 999 }, { subtotal: 100, taxAmount: 15, total: 115 })
-    ).toThrow(expect.objectContaining({ code: "AMOUNT_MISMATCH", statusCode: 422 }));
-  });
-
   test("an approval submission creates no invoice", async () => {
     vi.mocked(requireApprovalOrContinue).mockResolvedValue({
       requiresApproval: true,
@@ -183,22 +175,6 @@ describe("authoritative create gate", () => {
 });
 
 describe("invoice mutation guards", () => {
-  test("an issued invoice can be corrected before fiscalization", async () => {
-    await expect(
-      assertEditableInvoice(1, { id: 1, status: "issued", fdmsStatus: "Failed" })
-    ).resolves.toBeUndefined();
-  });
-
-  test("a posted or fiscalized invoice remains immutable", async () => {
-    await expect(
-      assertEditableInvoice(1, { id: 1, status: "issued", fiscalCode: "FC1" })
-    ).rejects.toMatchObject({ code: "INVOICE_ALREADY_FISCALIZED", statusCode: 422 });
-
-    await expect(
-      assertEditableInvoice(1, { id: 1, status: "paid" })
-    ).rejects.toMatchObject({ code: "INVOICE_NOT_EDITABLE", statusCode: 422 });
-  });
-
   test("only true drafts can be deleted", async () => {
     await expect(
       assertEditableDraft(1, { id: 1, status: "issued" })
@@ -209,11 +185,11 @@ describe("invoice mutation guards", () => {
     ).resolves.toBeUndefined();
   });
 
-  test("refuses an invoice that already has a posted journal or payment", async () => {
+  test("refuses to delete a draft with a posted journal or payment", async () => {
     mockDbChain._result = [{ id: 5 }];
 
     await expect(
-      assertEditableInvoice(1, { id: 1, status: "issued" })
+      assertEditableDraft(1, { id: 1, status: "draft" })
     ).rejects.toMatchObject({ code: "INVOICE_HAS_POSTINGS", statusCode: 409 });
   });
 });

@@ -28,6 +28,8 @@ import { isLesothoInstance } from "@/lib/country-detect";
 import { Input } from "@/components/ui/input";
 import { apiFetch } from "@/lib/api";
 import { apiRequest } from "@/lib/queryClient";
+import { useActiveCompany } from "@/hooks/use-active-company";
+import { accountingKey, fetchAccounting, invalidateAccountingCache } from "@/lib/accounting-query";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -72,6 +74,8 @@ function currencyLines(amounts: CurrencyAmounts = {}, includeCodes: string[] = [
 }
 
 export default function VatReturnPage() {
+  const { activeCompany } = useActiveCompany();
+  const companyId = activeCompany?.id;
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [dateRange, setDateRange] = useState({
@@ -80,11 +84,8 @@ export default function VatReturnPage() {
   });
 
   const { data: report, isLoading } = useQuery<any>({
-    queryKey: [
-      "/api/accounting/reports/vat-return",
-      dateRange.from,
-      dateRange.to,
-    ],
+    queryKey: accountingKey("reports/vat-return", companyId, dateRange.from, dateRange.to),
+    enabled: !!companyId,
     queryFn: async () => {
       const res = await apiFetch(
         `/api/accounting/reports/vat-return?startDate=${dateRange.from}&endDate=${dateRange.to}`,
@@ -95,10 +96,12 @@ export default function VatReturnPage() {
   });
 
   const { data: vatReturns = [] } = useQuery<any[]>({
-    queryKey: ["/api/accounting/vat-returns"],
+    queryKey: accountingKey("vat-returns", companyId),
+    enabled: !!companyId,
+    queryFn: () => fetchAccounting<any[]>("/api/accounting/vat-returns"),
   });
 
-  const currentReturnId = `VAT-${localStorage.getItem("selectedCompanyId") || ""}-${dateRange.from.replace(/-/g, "")}-${dateRange.to.replace(/-/g, "")}`;
+  const currentReturnId = `VAT-${companyId || ""}-${dateRange.from.replace(/-/g, "")}-${dateRange.to.replace(/-/g, "")}`;
   const currentLifecycle = vatReturns.find((row) => row.id === currentReturnId);
   const visibleCurrencyCodes = Array.from(new Set([
     isLesothoInstance() ? "LSL" : "USD",
@@ -123,9 +126,7 @@ export default function VatReturnPage() {
         title: "VAT return draft created",
         description: "The current VAT calculation has been snapshotted.",
       });
-      queryClient.invalidateQueries({
-        queryKey: ["/api/accounting/vat-returns"],
-      });
+      invalidateAccountingCache(queryClient);
     },
     onError: (error: any) =>
       toast({
@@ -145,9 +146,7 @@ export default function VatReturnPage() {
     },
     onSuccess: () => {
       toast({ title: "VAT return reviewed" });
-      queryClient.invalidateQueries({
-        queryKey: ["/api/accounting/vat-returns"],
-      });
+      invalidateAccountingCache(queryClient);
     },
     onError: (error: any) =>
       toast({
@@ -171,9 +170,7 @@ export default function VatReturnPage() {
         title: "VAT return submitted",
         description: "A submitted snapshot has been preserved.",
       });
-      queryClient.invalidateQueries({
-        queryKey: ["/api/accounting/vat-returns"],
-      });
+      invalidateAccountingCache(queryClient);
       queryClient.invalidateQueries({
         queryKey: ["/api/accounting/dashboard"],
       });

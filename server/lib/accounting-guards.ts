@@ -53,11 +53,11 @@ const MANUAL_JOURNAL_LINE_KEYS = [
   "amount",
   "memo",
   "branchId",
+  "departmentId",
   "costCenterId",
   "segmentId",
   "currency",
   "exchangeRate",
-  "baseAmount",
 ] as const;
 
 /**
@@ -91,8 +91,13 @@ export function sanitizeManualJournalPayload(body: any): any {
   }
 
   if (clean.idempotencyKey && !clean.postingKey) {
-    clean.postingKey = `manual-journal:${clean.idempotencyKey}`;
+    clean.postingKey = `manual-journal:${String(clean.idempotencyKey).trim()}`;
     delete clean.idempotencyKey;
+  } else if (typeof clean.postingKey === "string" && clean.postingKey.trim()) {
+    const rawKey = clean.postingKey.trim();
+    clean.postingKey = rawKey.startsWith("manual-journal:") ? rawKey : `manual-journal:${rawKey}`;
+  } else {
+    delete clean.postingKey;
   }
   return clean;
 }

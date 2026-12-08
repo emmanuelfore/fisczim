@@ -1,20 +1,11 @@
-/**
- * Shared invoice lifecycle rules.
- *
- * An invoice stays correctable between commercial issue (status `issued`) and
- * a successful ZIMRA/fiscal-device submission. Once a fiscal code, QR code,
- * verification code, submission id or ledger posting exists, commercial
- * changes must go through a credit note, debit note or reversal instead.
- */
 export const DRAFT_INVOICE_STATUSES = new Set(["draft", "quote"]);
-export const CORRECTABLE_INVOICE_STATUSES = new Set(["draft", "quote", "issued"]);
 
 function hasValue(value: unknown): boolean {
   return value !== null && value !== undefined && String(value).trim().length > 0;
 }
 
-/** Fiscal/accounting evidence that makes an invoice commercially immutable. */
-export function invoiceImmutableReasons(invoice: any): string[] {
+/** Receipt and ledger evidence used when checking destructive operations. */
+export function invoiceFiscalEvidence(invoice: any): string[] {
   const reasons: string[] = [];
   if (hasValue(invoice?.fiscalCode)) reasons.push("a fiscal code is present");
   if (hasValue(invoice?.fiscalSignature)) reasons.push("a fiscal signature is present");

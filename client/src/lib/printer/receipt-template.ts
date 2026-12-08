@@ -188,12 +188,14 @@ export class ReceiptTemplate {
 
     const totalQty = items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
 
+    const isTaxInclusive = invoice.taxInclusive !== false;
     const taxGroups = items.reduce((acc: any, item: any) => {
       const taxRate = parseFloat(item.taxRate || 0);
-      const total = parseFloat(item.lineTotal || (Number(item.unitPrice || item.price) * Number(item.quantity)));
+      const rawLineTotal = parseFloat(item.lineTotal || (Number(item.unitPrice || item.price) * Number(item.quantity)));
       const rate = taxRate / 100;
-      const taxAmount = (total * rate) / (1 + rate);
-      const netAmount = total - taxAmount;
+      const taxAmount = isTaxInclusive ? (rawLineTotal * rate) / (1 + rate) : rawLineTotal * rate;
+      const netAmount = isTaxInclusive ? rawLineTotal - taxAmount : rawLineTotal;
+      const grossAmount = isTaxInclusive ? rawLineTotal : rawLineTotal + taxAmount;
 
       const key = taxRate.toFixed(2);
       if (!acc[key]) {
@@ -201,7 +203,7 @@ export class ReceiptTemplate {
       }
       acc[key].net += netAmount;
       acc[key].tax += taxAmount;
-      acc[key].gross += total;
+      acc[key].gross += grossAmount;
       return acc;
     }, {});
 
@@ -262,9 +264,11 @@ export class ReceiptTemplate {
     encoder.tableRow("INVOICE NO:", `${counterStr}/${globalStr}`, width);
 
     if (invoice.receiptGlobalNo || invoice._offline || invoice._simulation || invoice._localSigned) {
+      const serialNo = activeCompany.fdmsDeviceSerialNo || activeCompany.deviceSerialNo || company.fdmsDeviceSerialNo || company.deviceSerialNo || "N/A";
+      const deviceId = activeCompany.fdmsDeviceId || activeCompany.deviceId || company.fdmsDeviceId || company.deviceId || "N/A";
       encoder.tableRow("FISCAL DAY NO:", (invoice.fiscalDayNo || "---").toString(), width);
-      encoder.tableRow("DEVICE SERIAL NO:", (activeCompany.fdmsDeviceSerialNo || activeCompany.deviceSerialNo || "stack1"), width);
-      encoder.tableRow("DEVICE ID:", (activeCompany.fdmsDeviceId || activeCompany.deviceId || "33697"), width);
+      encoder.tableRow("DEVICE SERIAL NO:", String(serialNo), width);
+      encoder.tableRow("DEVICE ID:", String(deviceId), width);
     }
 
     encoder.tableRow("CUST REF NO:", (invoice.invoiceNo || invoice.invoiceNumber || `INV-${invoice.id || "---"}`), width);
@@ -301,9 +305,11 @@ export class ReceiptTemplate {
     items.forEach((item) => {
       const qty = Number(item.quantity || 0);
       const price = Number(item.unitPrice || item.price || 0);
-      const total = parseFloat(item.lineTotal || (price * qty));
+      const rawTotal = parseFloat(item.lineTotal || (price * qty));
       const taxRate = parseFloat(item.taxRate || 0);
-      const vatAmount = (total * (taxRate / 100)) / (1 + (taxRate / 100));
+      const rate = taxRate / 100;
+      const vatAmount = isTaxInclusive ? (rawTotal * rate) / (1 + rate) : rawTotal * rate;
+      const total = isTaxInclusive ? rawTotal : rawTotal + vatAmount;
       const desc = item.description || item.product?.name || "Item";
 
       if (width <= 32) {

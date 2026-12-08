@@ -27,14 +27,17 @@ export function useCreateExpense(companyId: number) {
                 body: JSON.stringify(data),
             });
             if (!res.ok) {
-                const err = await res.json();
+                const err = await res.json().catch(() => ({ message: res.statusText }));
                 throw new Error(err.message || "Failed to create expense");
             }
-            // 202 means the expense was routed to the approval inbox.
-            return await res.json() as any;
+            const body = await res.json();
+            return { status: res.status, data: body } as any;
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: [api.expenses.list.path, companyId] });
+            queryClient.invalidateQueries({
+                predicate: (q) => typeof q.queryKey?.[0] === "string" && q.queryKey[0].startsWith("/api/accounting"),
+            });
         },
     });
 }
@@ -48,11 +51,18 @@ export function useUpdateExpense() {
                 method: "PATCH",
                 body: JSON.stringify(data),
             });
-            if (!res.ok) throw new Error("Failed to update expense");
-            return api.expenses.update.responses[200].parse(await res.json());
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({ message: res.statusText }));
+                throw new Error(err.message || "Failed to update expense");
+            }
+            const body = await res.json();
+            return { status: res.status, data: body } as any;
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: [api.expenses.list.path] });
+            queryClient.invalidateQueries({
+                predicate: (q) => typeof q.queryKey?.[0] === "string" && q.queryKey[0].startsWith("/api/accounting"),
+            });
         },
     });
 }

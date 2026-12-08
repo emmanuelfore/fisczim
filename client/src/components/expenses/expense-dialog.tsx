@@ -41,6 +41,7 @@ import { Plus, Loader2, ReceiptText } from "lucide-react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
+import { useToast } from "@/hooks/use-toast";
 
 const expenseCategories = EXPENSE_CATEGORIES;
 
@@ -59,6 +60,7 @@ interface Props {
 }
 
 export function ExpenseDialog({ companyId, expense, trigger }: Props) {
+  const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const createExpense = useCreateExpense(companyId);
   const updateExpense = useUpdateExpense();
@@ -97,7 +99,7 @@ export function ExpenseDialog({ companyId, expense, trigger }: Props) {
       category: expense?.category || "Other",
       departmentId: expense?.departmentId || undefined,
       costCenterId: expense?.costCenterId || undefined,
-      currency: expense?.currency || "USD",
+      currency: expense?.currency || (isLesothoInstance() ? "LSL" : "USD"),
       supplierId: expense?.supplierId || undefined,
       segmentId: expense?.segmentId || undefined,
       productionRunId: expense?.productionRunId || undefined,
@@ -113,15 +115,28 @@ export function ExpenseDialog({ companyId, expense, trigger }: Props) {
 
   const onSubmit = async (data: InsertExpense) => {
     try {
-      if (isEditing) {
-        await updateExpense.mutateAsync({ id: expense.id, data });
-      } else {
-        await createExpense.mutateAsync(data);
-      }
+      const result = isEditing
+        ? await updateExpense.mutateAsync({ id: expense.id, data })
+        : await createExpense.mutateAsync(data);
+      const pendingApproval = result?.status === 202 || Boolean(result?.data?.approval);
+      toast({
+        title: pendingApproval
+          ? "Expense submitted for approval"
+          : isEditing
+            ? "Expense updated"
+            : "Expense recorded",
+        description: pendingApproval
+          ? result?.data?.message || "Your expense is waiting in the approvals inbox."
+          : undefined,
+      });
       setOpen(false);
       if (!isEditing) form.reset();
-    } catch (error) {
-      console.error("Failed to save expense:", error);
+    } catch (error: any) {
+      toast({
+        title: "Failed to save expense",
+        description: error?.message || "Please check the form values and try again.",
+        variant: "destructive",
+      });
     }
   };
 
@@ -361,13 +376,19 @@ export function ExpenseDialog({ companyId, expense, trigger }: Props) {
                       <Input
                         type="date"
                         value={
-                          field.value instanceof Date
+                          field.value instanceof Date && !Number.isNaN(field.value.getTime())
                             ? field.value.toISOString().split("T")[0]
-                            : field.value
+                            : typeof field.value === "string"
+                              ? field.value
+                              : ""
                         }
-                        onChange={(e) =>
-                          field.onChange(new Date(e.target.value))
-                        }
+                        onChange={(e) => {
+                          if (!e.target.value) return;
+                          const parsed = new Date(e.target.value);
+                          if (!Number.isNaN(parsed.getTime())) {
+                            field.onChange(parsed);
+                          }
+                        }}
                         className="rounded-xl bg-slate-50 border-slate-200 focus-visible:ring-amber-500/20"
                       />
                     </FormControl>

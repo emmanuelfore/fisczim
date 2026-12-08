@@ -32,9 +32,8 @@ import { classifyProduct } from "./utils/productClassifier.js";
 import { ZimraPreflightError } from "./lib/zimra-preflight.js";
 import { buildCompanyTaxMapping } from "./lib/tax-mapping.js";
 import {
-  CORRECTABLE_INVOICE_STATUSES,
   DRAFT_INVOICE_STATUSES,
-  invoiceImmutableReasons,
+  invoiceFiscalEvidence,
 } from "./lib/invoice-lifecycle.js";
 import sageWebhookRouter from "./lib/sage-webhook.js";
 import sageOAuthRouter from "./lib/sage-oauth.js";
@@ -105,6 +104,7 @@ import {
   journalEntries,
   ledgerEntries,
   costCenters,
+  departments,
   accountingSegments,
   cashbookEntries,
   cashbookEntryLines,
@@ -197,6 +197,9 @@ import {
   fiscalizationJobs,
   recurringInvoices,
   supplierBillMatches,
+  refreshTokens,
+  restaurantSections,
+  restaurantTables,
 } from "@shared/schema";
 import { paynowService } from "./paynow.js";
 import {
@@ -369,8 +372,6 @@ export async function registerRoutes(
    * Server-owned invoice state. Commercial edits are only allowed while the
    * document is still a draft/quote with no fiscal or ledger consequences.
    */
-  // An issued invoice is still correctable until ZIMRA/fiscal evidence exists.
-  const SERVER_EDITABLE_INVOICE_STATUSES = CORRECTABLE_INVOICE_STATUSES;
   const INVOICE_SERVER_OWNED_FIELDS = new Set([
     "id", "companyId", "createdAt", "createdBy", "updatedBy", "updatedAt",
     "isFiscalized", "fiscalCode", "fiscalSignature", "qrCodeData",
@@ -383,13 +384,13 @@ export async function registerRoutes(
     "isPos", "tableId", "waiterId", "items",
   ]);
 
-  const invoiceImmutabilityReasons = (invoice: any): string[] => {
+  const invoiceDeletionReasons = (invoice: any): string[] => {
     const reasons: string[] = [];
     const status = String(invoice?.status || "").toLowerCase();
-    if (!SERVER_EDITABLE_INVOICE_STATUSES.has(status)) {
+    if (!DRAFT_INVOICE_STATUSES.has(status)) {
       reasons.push(`status is ${invoice?.status || "unknown"}`);
     }
-    reasons.push(...invoiceImmutableReasons(invoice));
+    reasons.push(...invoiceFiscalEvidence(invoice));
     return reasons;
   };
 
@@ -436,7 +437,7 @@ export async function registerRoutes(
 
   /**
    * Recomputes invoice money from line items and company-owned product/tax data.
-   * Client totals are only compared, never used to drive the approval amount.
+   * Calculated amounts drive storage and approval.
    */
   const computeInvoiceAmountsServer = async (
     companyId: number,
@@ -447,7 +448,7 @@ export async function registerRoutes(
       customerId?: number | string | null;
       asOf?: Date;
       priceExchangeRate?: number;
-      declared?: { subtotal?: unknown; taxAmount?: unknown; total?: unknown; discountAmount?: unknown };
+      declared?: { discountAmount?: unknown };
     } = {},
   ): Promise<ComputedInvoiceAmounts> => {
     if (!Array.isArray(rawItems) || rawItems.length === 0) {
@@ -499,9 +500,7 @@ export async function registerRoutes(
         throw validationFailure(`Product ${raw.productId} does not belong to this company`);
       }
 
-      // Department/customer price lists are authoritative. A client price that
-      // differs will fail the declared-total check below; the stored line uses
-      // the server-resolved price, never the caller's.
+      // Store the price resolved from the department or customer price list.
       let unitPrice = roundMoney(Number(raw.unitPrice));
       if (product) {
         const resolved = await resolveSalesUnitPrice({
@@ -579,20 +578,6 @@ export async function registerRoutes(
     taxAmount = roundMoney(taxAmount);
     const grossTotal = roundMoney(subtotal + taxAmount);
     const declared = options.declared || {};
-    const check = (field: "subtotal" | "taxAmount" | "total", expected: number) => {
-      const received = declared[field];
-      if (received === undefined || received === null || received === "") return;
-      const value = Number(received);
-      if (!Number.isFinite(value) || Math.abs(value - expected) > 0.01) {
-        throw validationFailure(
-          `Client-supplied ${field} does not match the server-computed amount (expected ${expected.toFixed(2)})`,
-        );
-      }
-    };
-
-    // Only an explicit, validated header discount reduces the payable total.
-    // A mismatched total is an error, not an implicit discount: otherwise a
-    // caller could understate every amount and slip under approval limits.
     let headerDiscountAmount = 0;
     if (declared.discountAmount !== undefined && declared.discountAmount !== null && declared.discountAmount !== "") {
       const declaredDiscount = Number(declared.discountAmount);
@@ -604,10 +589,7 @@ export async function registerRoutes(
       }
       headerDiscountAmount = roundMoney(declaredDiscount);
     }
-    check("subtotal", subtotal);
-    check("taxAmount", taxAmount);
     const total = roundMoney(grossTotal - headerDiscountAmount);
-    check("total", total);
 
     return {
       subtotal,
@@ -624,8 +606,7 @@ export async function registerRoutes(
 
   /**
    * Quotations use the same tenant-owned product/tax recomputation as invoices.
-   * Client totals are checked, never trusted, and the persisted lines are the
-   * server-computed ones even when an approval defers the write.
+   * Persist the computed lines and totals when an approval defers the write.
    */
   const computeQuotationAmountsServer = async (
     companyId: number,
@@ -1073,7 +1054,8 @@ export async function registerRoutes(
       const { name } = req.body;
       if (!name) return res.status(400).json({ message: "Name cannot be empty" });
       const updatedUser = await storage.updateUser(req.user!.id, { name });
-      res.json(updatedUser);
+      const { password: _password, pin: _pin, ...safeUser } = updatedUser as any;
+      res.json(safeUser);
     } catch (err: any) {
       console.error("Update User Error:", err);
       res.status(500).json({ message: "Failed to update profile", error: err.message });
@@ -1085,6 +1067,60 @@ export async function registerRoutes(
       return res.status(401).json({ message: "Unauthorized: Authentication required" });
     }
     next();
+  };
+
+  const requireCompanyAuth = async (req: any, res: any, next: any) => {
+    try {
+      if (!req.isAuthenticated()) {
+        return res.status(401).json({ message: "Unauthorized: Authentication required" });
+      }
+      const rawId = req.params?.companyId ?? req.params?.id ?? req.query?.companyId ?? req.body?.companyId ?? req.user?.companyId;
+      const companyId = Number(rawId);
+      if (!Number.isInteger(companyId) || companyId <= 0) {
+        return res.status(400).json({ message: "Invalid company ID" });
+      }
+      const hasAccess = await checkCompanyAccess(storage, req.user, companyId);
+      if (!hasAccess) {
+        return res.status(403).json({
+          code: "COMPANY_ACCESS_DENIED",
+          message: "Forbidden: You do not have access to this company",
+        });
+      }
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  const assertSafeGatewayUrl = (rawUrl: string): string => {
+    const trimmed = String(rawUrl || "").trim();
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw Object.assign(new Error("Invalid gateway URL"), { statusCode: 400 });
+    }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw Object.assign(new Error("Gateway URL must use http or https"), { statusCode: 400 });
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    const blockedHost =
+      host === "localhost" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      host === "0.0.0.0" ||
+      host === "::1" ||
+      host.startsWith("127.") ||
+      host.startsWith("10.") ||
+      host.startsWith("192.168.") ||
+      host.startsWith("169.254.") ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      /^f[cd][0-9a-f]{2}:/i.test(host) ||
+      /^fe[89ab][0-9a-f]:/i.test(host);
+    if (blockedHost) {
+      throw Object.assign(new Error("Gateway URL cannot target private or loopback addresses"), { statusCode: 400 });
+    }
+    return trimmed;
   };
 
   const getBranchId = (req: any): number | undefined => {
@@ -1155,13 +1191,21 @@ export async function registerRoutes(
     fs.mkdirSync(uploadsDir, { recursive: true });
   }
 
+  const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+  };
+
   const imageStorage = multer.diskStorage({
     destination: (_req, _file, cb) => {
       cb(null, uploadsDir);
     },
     filename: (_req, file, cb) => {
       const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
-      cb(null, uniqueSuffix + path.extname(file.originalname));
+      const ext = ALLOWED_IMAGE_MIME_TO_EXT[file.mimetype] || ".bin";
+      cb(null, uniqueSuffix + ext);
     },
   });
 
@@ -1169,15 +1213,18 @@ export async function registerRoutes(
     storage: imageStorage,
     limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
     fileFilter: (_req, file, cb) => {
-      if (file.mimetype.startsWith("image/")) {
+      if (Object.prototype.hasOwnProperty.call(ALLOWED_IMAGE_MIME_TO_EXT, file.mimetype)) {
         cb(null, true);
       } else {
-        cb(null, false);
+        cb(new Error("Invalid file type. Only JPEG, PNG, WebP, and GIF images are allowed."));
       }
     }
   });
 
-  app.use("/uploads", express.static(uploadsDir));
+  app.use("/uploads", (_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    next();
+  }, express.static(uploadsDir));
 
   app.post("/api/upload", requireAuth, (req, res, next) => {
     imageUpload.single("image")(req, res, (err) => {
@@ -1396,6 +1443,12 @@ export async function registerRoutes(
       const id = Number(req.params.id);
       const log = await storage.getJobLogById(id);
       if (!log) return res.status(404).json({ message: "Job log not found" });
+      if (log.companyId) {
+        const hasAccess = await checkCompanyAccess(storage, req.user, log.companyId);
+        if (!hasAccess) return res.status(403).json({ message: "Forbidden" });
+      } else if (!req.user?.isSuperAdmin) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
       res.json(log);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -1405,6 +1458,9 @@ export async function registerRoutes(
   // Get job report with statistics
   app.get("/api/jobs/report", requireAuth, async (req, res) => {
     try {
+      if (!req.user?.isSuperAdmin) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
       const jobName = req.query.jobName as string | undefined;
       const startDate = req.query.startDate ? new Date(req.query.startDate as string) : undefined;
       const endDate = req.query.endDate ? new Date(req.query.endDate as string) : undefined;
@@ -1495,17 +1551,13 @@ export async function registerRoutes(
     storage: multer.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
     fileFilter: (_req, file, cb) => {
-      const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml'];
-      if (allowedTypes.includes(file.mimetype)) {
+      if (Object.prototype.hasOwnProperty.call(ALLOWED_IMAGE_MIME_TO_EXT, file.mimetype)) {
         cb(null, true);
       } else {
-        cb(new Error("Invalid file type. Only JPEG, PNG, WebP and SVG are allowed."));
+        cb(new Error("Invalid file type. Only JPEG, PNG, WebP, and GIF images are allowed."));
       }
     }
   });
-
-  // Serve uploaded files locally if needed
-  app.use('/uploads', express.static(path.join(rootDir, 'uploads')));
 
   app.post("/api/companies/:id/logo", requireAuthOrApiKey, (req, res, next) => {
     logoUpload.single("logo")(req, res, (err) => {
@@ -1522,7 +1574,7 @@ export async function registerRoutes(
       }
 
       const file = req.file;
-      const fileExt = path.extname(file.originalname);
+      const fileExt = ALLOWED_IMAGE_MIME_TO_EXT[file.mimetype] || ".png";
       const fileName = `company-${companyId}-logo-${Date.now()}${fileExt}`;
 
       // Local File Storage
@@ -1854,6 +1906,8 @@ export async function registerRoutes(
   app.post("/api/recurring-invoices", requireAuth, async (req, res) => {
     try {
       const data = insertRecurringInvoiceSchema.parse(req.body);
+      const hasAccess = await checkCompanyAccess(storage, req.user, data.companyId);
+      if (!hasAccess) return res.status(403).json({ message: "Forbidden" });
       const result = await storage.createRecurringInvoice(data);
       res.status(201).json(result);
     } catch (error: any) {
@@ -1871,7 +1925,7 @@ export async function registerRoutes(
       if (!existing) return res.status(404).json({ message: "Recurring invoice not found" });
       const hasAccess = await checkCompanyAccess(storage, req.user, existing.companyId);
       if (!hasAccess) return res.status(403).json({ message: "Forbidden" });
-      const data = insertRecurringInvoiceSchema.partial().parse(req.body);
+      const data = insertRecurringInvoiceSchema.omit({ companyId: true }).partial().parse(req.body);
       const result = await storage.updateRecurringInvoice(id, data);
       res.json(result);
     } catch (error: any) {
@@ -2540,7 +2594,7 @@ export async function registerRoutes(
   });
 
   // Export Suppliers
-  app.get("/api/export/suppliers", requireAuth, async (req, res) => {
+  app.get("/api/export/suppliers", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.query.companyId as string) || (req.user as any).companyId;
       if (!companyId) return res.status(400).json({ message: "Company ID required" });
@@ -2810,7 +2864,18 @@ export async function registerRoutes(
 
   app.get(api.companies.get.path, requireAuth, async (req, res) => {
     try {
-      let company = await storage.getCompany(Number(req.params.id));
+      const companyId = Number(req.params.id);
+      if (!Number.isInteger(companyId) || companyId <= 0) {
+        return res.status(400).json({ message: "Invalid company ID" });
+      }
+      const hasAccess = await checkCompanyAccess(storage, req.user, companyId);
+      if (!hasAccess) {
+        return res.status(403).json({
+          code: "COMPANY_ACCESS_DENIED",
+          message: "Forbidden: You do not have access to this company",
+        });
+      }
+      let company = await storage.getCompany(companyId);
       if (!company) return res.status(404).json({ message: "Company not found" });
 
       // ZIMRA Auto-Repair: QR URL
@@ -2879,6 +2944,9 @@ export async function registerRoutes(
       if (req.body.tin === "") req.body.tin = null;
       if (req.body.vatNumber === "") req.body.vatNumber = null;
       if (req.body.bpNumber === "") req.body.bpNumber = null;
+      if (typeof req.body.lekukaGatewayUrl === "string" && req.body.lekukaGatewayUrl.trim()) {
+        req.body.lekukaGatewayUrl = assertSafeGatewayUrl(req.body.lekukaGatewayUrl);
+      }
 
       // MEDIUM #14: Only allow safe fields to be updated via this endpoint.
       // Must stay in sync with client/src/pages/settings.tsx formData plus
@@ -2990,7 +3058,7 @@ export async function registerRoutes(
         const canEdit = await userHasPermission(userId, branch.companyId, "settings.organization");
         if (!canEdit) return res.status(403).json({ message: "Forbidden: You do not have permission to edit branches" });
       }
-      const branchData = insertBranchSchema.partial().parse(req.body);
+      const branchData = insertBranchSchema.omit({ companyId: true }).partial().parse(req.body);
       const updated = await storage.updateBranch(id, branchData);
       res.json(updated);
     } catch (error: any) {
@@ -3028,7 +3096,12 @@ export async function registerRoutes(
     try {
       const existing = await storage.getBranch(id);
       if (!existing || existing.companyId !== companyId) return res.status(404).json({ message: "Branch not found" });
-      const branchData = insertBranchSchema.partial().parse(req.body);
+      if (!(req as any).apiKeyCompanyId && !(req as any).user?.isSuperAdmin) {
+        const { userHasPermission } = await import("./lib/permissions.js");
+        const canEdit = await userHasPermission((req as any).user?.id, companyId, "settings.organization");
+        if (!canEdit) return res.status(403).json({ message: "Forbidden: You do not have permission to edit branches" });
+      }
+      const branchData = insertBranchSchema.omit({ companyId: true }).partial().parse(req.body);
       const branch = await storage.updateBranch(id, branchData);
       res.json(branch);
     } catch (error: any) {
@@ -3043,8 +3116,98 @@ export async function registerRoutes(
     try {
       const existing = await storage.getBranch(id);
       if (!existing || existing.companyId !== companyId) return res.status(404).json({ message: "Branch not found" });
+      if (!(req as any).apiKeyCompanyId && !(req as any).user?.isSuperAdmin) {
+        const { userHasPermission } = await import("./lib/permissions.js");
+        const canEdit = await userHasPermission((req as any).user?.id, companyId, "settings.organization");
+        if (!canEdit) return res.status(403).json({ message: "Forbidden: You do not have permission to delete branches" });
+      }
       await storage.deleteBranch(id);
       res.sendStatus(204);
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  // --- Branch Product Catalog ---
+  app.get("/api/branches/:branchId/catalog", requireAuth, async (req, res) => {
+    const branchId = parseInt(req.params.branchId);
+    if (isNaN(branchId)) return res.status(400).json({ message: "Invalid branch ID" });
+    try {
+      const branch = await storage.getBranch(branchId);
+      if (!branch) return res.status(404).json({ message: "Branch not found" });
+      if (!(await checkCompanyAccess(storage, req.user, branch.companyId))) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+
+      const productIds = await storage.getBranchProductIds(branchId);
+      res.json({ enabled: branch.productCatalogEnabled, productIds });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.post("/api/branches/:branchId/catalog/products", requireAuth, async (req, res) => {
+    const branchId = parseInt(req.params.branchId);
+    if (isNaN(branchId)) return res.status(400).json({ message: "Invalid branch ID" });
+    try {
+      const branch = await storage.getBranch(branchId);
+      if (!branch) return res.status(404).json({ message: "Branch not found" });
+      if (!(await checkCompanyAccess(storage, req.user, branch.companyId))) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+      if (!(req as any).user?.isSuperAdmin) {
+        const { userHasPermission } = await import("./lib/permissions.js");
+        const canEdit = await userHasPermission((req as any).user?.id, branch.companyId, "settings.organization");
+        if (!canEdit) {
+          return res.status(403).json({ message: "Forbidden: You do not have permission to edit branch catalogues" });
+        }
+      }
+
+      const productId = Number(req.body?.productId);
+      if (!Number.isFinite(productId)) {
+        return res.status(400).json({ message: "productId is required" });
+      }
+      const companyProducts = await storage.getProducts(branch.companyId);
+      if (!companyProducts.some((product) => product.id === productId)) {
+        return res.status(404).json({ message: "Product not found in this company" });
+      }
+
+      await storage.addBranchProduct(branchId, productId);
+      res.json({ success: true });
+    } catch (error: any) {
+      res.status(500).json({ message: error.message });
+    }
+  });
+
+  app.put("/api/branches/:branchId/catalog", requireAuth, async (req, res) => {
+    const branchId = parseInt(req.params.branchId);
+    if (isNaN(branchId)) return res.status(400).json({ message: "Invalid branch ID" });
+    try {
+      const branch = await storage.getBranch(branchId);
+      if (!branch) return res.status(404).json({ message: "Branch not found" });
+      if (!(await checkCompanyAccess(storage, req.user, branch.companyId))) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+      if (!(req as any).user?.isSuperAdmin) {
+        const { userHasPermission } = await import("./lib/permissions.js");
+        const canEdit = await userHasPermission((req as any).user?.id, branch.companyId, "settings.organization");
+        if (!canEdit) {
+          return res.status(403).json({ message: "Forbidden: You do not have permission to edit branch catalogues" });
+        }
+      }
+
+      const requestedIds = Array.isArray(req.body?.productIds) ? req.body.productIds : [];
+      const companyProducts = await storage.getProducts(branch.companyId);
+      const validIds = new Set(companyProducts.map((product) => product.id));
+      const productIds = Array.from(new Set<number>(
+        requestedIds
+          .map((id: unknown) => Number(id))
+          .filter((id: number) => Number.isFinite(id) && validIds.has(id)),
+      ));
+      const catalogEnabled = req.body?.enabled !== false;
+
+      await storage.setBranchProductIds(branchId, productIds, catalogEnabled);
+      res.json({ enabled: catalogEnabled, productIds });
     } catch (error: any) {
       res.status(500).json({ message: error.message });
     }
@@ -3055,6 +3218,7 @@ export async function registerRoutes(
     const companyId = parseInt(req.params.companyId);
     if (isNaN(companyId)) return res.status(400).json({ message: "Invalid company ID" });
     try {
+      if (!(await assertAccountingAccess(req, res, companyId, "accounting.view"))) return;
       const centers = await storage.getCostCenters(companyId);
       res.json(centers);
     } catch (error: any) {
@@ -3066,7 +3230,14 @@ export async function registerRoutes(
     const companyId = parseInt(req.params.companyId);
     if (isNaN(companyId)) return res.status(400).json({ message: "Invalid company ID" });
     try {
+      if (!(await assertAccountingAccess(req, res, companyId, "accounting.coa.manage"))) return;
       const data = insertCostCenterSchema.omit({ companyId: true }).parse(req.body);
+      if (data.parentId) {
+        const parent = await storage.getCostCenter(Number(data.parentId));
+        if (!parent || parent.companyId !== companyId) {
+          return res.status(400).json({ message: "Parent cost center does not belong to this company" });
+        }
+      }
       const center = await storage.createCostCenter({ ...data, companyId });
       res.status(201).json(center);
     } catch (error: any) {
@@ -3079,9 +3250,17 @@ export async function registerRoutes(
     const companyId = Number(req.params.companyId);
     if (isNaN(id) || isNaN(companyId)) return res.status(400).json({ message: "Invalid ID" });
     try {
+      if (!(await assertAccountingAccess(req, res, companyId, "accounting.coa.manage"))) return;
       const existing = await storage.getCostCenter(id);
       if (!existing || existing.companyId !== companyId) return res.status(404).json({ message: "Cost center not found" });
-      const data = insertCostCenterSchema.partial().parse(req.body);
+      const data = insertCostCenterSchema.omit({ companyId: true }).partial().parse(req.body);
+      if (data.parentId) {
+        if (Number(data.parentId) === id) return res.status(400).json({ message: "A cost center cannot be its own parent" });
+        const parent = await storage.getCostCenter(Number(data.parentId));
+        if (!parent || parent.companyId !== companyId) {
+          return res.status(400).json({ message: "Parent cost center does not belong to this company" });
+        }
+      }
       const center = await storage.updateCostCenter(id, data);
       res.json(center);
     } catch (error: any) {
@@ -3094,6 +3273,7 @@ export async function registerRoutes(
     const companyId = Number(req.params.companyId);
     if (isNaN(id) || isNaN(companyId)) return res.status(400).json({ message: "Invalid ID" });
     try {
+      if (!(await assertAccountingAccess(req, res, companyId, "accounting.coa.manage"))) return;
       const existing = await storage.getCostCenter(id);
       if (!existing || existing.companyId !== companyId) return res.status(404).json({ message: "Cost center not found" });
       await storage.deleteCostCenter(id);
@@ -3107,6 +3287,9 @@ export async function registerRoutes(
     const branchId = parseInt(req.params.branchId);
     if (isNaN(branchId)) return res.status(400).json({ message: "Invalid branch ID" });
     try {
+      const branch = await storage.getBranch(branchId);
+      if (!branch) return res.status(404).json({ message: "Branch not found" });
+      if (!(await checkCompanyAccess(storage, req.user, branch.companyId))) return res.status(403).json({ message: "Forbidden" });
       const stock = await storage.getBranchStocks(branchId);
       res.json(stock);
     } catch (error: any) {
@@ -3119,6 +3302,11 @@ export async function registerRoutes(
     if (isNaN(branchId)) return res.status(400).json({ message: "Invalid branch ID" });
     const { productId, quantity, type } = req.body;
     try {
+      const branch = await storage.getBranch(branchId);
+      if (!branch) return res.status(404).json({ message: "Branch not found" });
+      if (!(await checkCompanyAccess(storage, req.user, branch.companyId))) return res.status(403).json({ message: "Forbidden" });
+      const [product] = await db.select({ id: products.id, companyId: products.companyId }).from(products).where(eq(products.id, Number(productId))).limit(1);
+      if (!product || product.companyId !== branch.companyId) return res.status(404).json({ message: "Product not found" });
       const result = await storage.updateBranchStock(branchId, Number(productId), quantity.toString());
       res.json(result);
     } catch (error: any) {
@@ -3503,6 +3691,18 @@ export async function registerRoutes(
 
       const userId = req.params.userId;
 
+      const targetMembership = await storage.getCompanyMembership(userId, companyId);
+      if (!targetMembership) {
+        return res.status(404).json({ message: "User does not belong to this company" });
+      }
+      if (!req.user?.isSuperAdmin) {
+        const targetUser = await storage.getUser(userId);
+        const requesterMembership = await storage.getCompanyMembership(req.user!.id, companyId);
+        if (targetUser?.isSuperAdmin || (targetMembership.legacyRole === "owner" && requesterMembership?.legacyRole !== "owner")) {
+          return res.status(403).json({ message: "Forbidden: Cannot modify PIN for this user" });
+        }
+      }
+
       // Hash PIN
       await storage.setUserPin(userId, pin);
 
@@ -3842,6 +4042,9 @@ export async function registerRoutes(
   app.get("/api/restaurant/sections/:sectionId/tables", requireAuth, async (req, res) => {
     try {
       const sectionId = parseInt(req.params.sectionId);
+      const [section] = await db.select({ companyId: restaurantSections.companyId }).from(restaurantSections).where(eq(restaurantSections.id, sectionId)).limit(1);
+      if (!section) return res.status(404).json({ message: "Section not found" });
+      if (!(await checkCompanyAccess(storage, req.user, section.companyId))) return res.status(403).json({ message: "Forbidden" });
       const tables = await storage.getRestaurantTables(sectionId);
       res.json(tables);
     } catch (error: any) {
@@ -3852,6 +4055,9 @@ export async function registerRoutes(
   app.post("/api/restaurant/sections/:sectionId/tables", requireAuth, async (req, res) => {
     try {
       const sectionId = parseInt(req.params.sectionId);
+      const [section] = await db.select({ companyId: restaurantSections.companyId }).from(restaurantSections).where(eq(restaurantSections.id, sectionId)).limit(1);
+      if (!section) return res.status(404).json({ message: "Section not found" });
+      if (!(await checkCompanyAccess(storage, req.user, section.companyId))) return res.status(403).json({ message: "Forbidden" });
       const table = await storage.createRestaurantTable({
         ...req.body,
         sectionId
@@ -3865,6 +4071,13 @@ export async function registerRoutes(
   app.patch("/api/restaurant/tables/:id", requireAuth, async (req, res) => {
     try {
       const id = parseInt(req.params.id);
+      const [tableRow] = await db.select({ companyId: restaurantSections.companyId })
+        .from(restaurantTables)
+        .innerJoin(restaurantSections, eq(restaurantTables.sectionId, restaurantSections.id))
+        .where(eq(restaurantTables.id, id))
+        .limit(1);
+      if (!tableRow) return res.status(404).json({ message: "Table not found" });
+      if (!(await checkCompanyAccess(storage, req.user, tableRow.companyId))) return res.status(403).json({ message: "Forbidden" });
       const table = await storage.updateRestaurantTable(id, req.body);
       res.json(table);
     } catch (error: any) {
@@ -3893,6 +4106,9 @@ export async function registerRoutes(
   app.patch(api.invoices.updateOrderStatus.path, requireAuth, async (req, res) => {
     try {
       const id = parseInt(req.params.id);
+      const inv = await storage.getInvoice(id);
+      if (!inv) return res.status(404).json({ message: "Invoice not found" });
+      if (!(await checkCompanyAccess(storage, req.user, inv.companyId))) return res.status(403).json({ message: "Forbidden" });
       const { status } = api.invoices.updateOrderStatus.input.parse(req.body);
       await storage.updateInvoice(id, { orderStatus: status });
       res.json({ success: true, status });
@@ -3901,10 +4117,24 @@ export async function registerRoutes(
     }
   });
 
+  const requireProductAccess = async (req: any, res: any, productId: number) => {
+    const [product] = await db.select({ id: products.id, companyId: products.companyId }).from(products).where(eq(products.id, productId)).limit(1);
+    if (!product) {
+      res.status(404).json({ message: "Product not found" });
+      return null;
+    }
+    if (!(await checkCompanyAccess(storage, req.user, product.companyId))) {
+      res.status(403).json({ message: "Forbidden" });
+      return null;
+    }
+    return product;
+  };
+
   // --- PRODUCT RECIPES (BOM) ---
   app.get("/api/products/:productId/recipe", requireAuth, async (req, res) => {
     try {
       const productId = parseInt(req.params.productId);
+      if (!(await requireProductAccess(req, res, productId))) return;
       const items = await storage.getRecipeItems(productId);
       res.json(items);
     } catch (error: any) {
@@ -3915,6 +4145,7 @@ export async function registerRoutes(
   app.post("/api/products/:productId/recipe", requireAuth, async (req, res) => {
     try {
       const productId = parseInt(req.params.productId);
+      if (!(await requireProductAccess(req, res, productId))) return;
       await storage.setRecipeItems(productId, req.body);
       res.json({ success: true });
     } catch (error: any) {
@@ -3926,6 +4157,7 @@ export async function registerRoutes(
   app.get("/api/products/:productId/variations", requireAuth, async (req, res) => {
     try {
       const productId = parseInt(req.params.productId);
+      if (!(await requireProductAccess(req, res, productId))) return;
       const variations = await storage.getProductVariations(productId);
       res.json(variations);
     } catch (error: any) {
@@ -3935,7 +4167,9 @@ export async function registerRoutes(
 
   app.post("/api/products/:productId/variations", requireAuth, async (req, res) => {
     try {
-      const variation = await storage.createProductVariation({ ...req.body, productId: parseInt(req.params.productId) });
+      const productId = parseInt(req.params.productId);
+      if (!(await requireProductAccess(req, res, productId))) return;
+      const variation = await storage.createProductVariation({ ...req.body, productId });
       res.status(201).json(variation);
     } catch (error: any) {
       res.status(500).json({ message: error.message });
@@ -3945,6 +4179,7 @@ export async function registerRoutes(
   app.get("/api/products/:productId/batches", requireAuth, async (req, res) => {
     try {
       const productId = parseInt(req.params.productId);
+      if (!(await requireProductAccess(req, res, productId))) return;
       const batches = await storage.getProductBatches(productId);
       res.json(batches);
     } catch (error: any) {
@@ -3955,6 +4190,7 @@ export async function registerRoutes(
   app.get("/api/products/:productId/active-batches", requireAuth, async (req, res) => {
     try {
       const productId = parseInt(req.params.productId);
+      if (!(await requireProductAccess(req, res, productId))) return;
       const batches = await storage.getActiveBatches(productId);
       res.json(batches);
     } catch (error: any) {
@@ -4236,20 +4472,27 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/pos/all-sales", requireAuth, async (req, res) => {
+  app.get("/api/pos/all-sales", requireCompanyAuth, async (req, res) => {
     try {
-      const companyId = parseInt(req.query.companyId as string);
+      const user = req.user as any;
+      const companyId = parseInt(req.query.companyId as string) || user.companyId;
       const branchId = getBranchId(req);
       const startDate = req.query.startDate ? new Date(req.query.startDate as string) : new Date(new Date().setDate(new Date().getDate() - 30));
       const endDate = req.query.endDate ? new Date(req.query.endDate as string) : new Date();
       const ownerGroupScope = await getUserOwnerGroupScope((req.user as any)?.id);
       const ownerGroup = ownerGroupScope || (req.query.ownerGroup as string | undefined);
-      
+
+      let cashierId = req.query.cashierId as string | undefined;
+      const role = await storage.getCompanyUserRole(user.id, companyId);
+      if (role === 'cashier' || (!user.isSuperAdmin && role !== 'owner' && role !== 'admin')) {
+        cashierId = user.id;
+      }
+
       const sales = await storage.getPosSales(
-        companyId, 
-        startDate, 
-        endDate, 
-        req.query.cashierId as string,
+        companyId,
+        startDate,
+        endDate,
+        cashierId,
         req.query.paymentMethod as string,
         req.query.status as string,
         req.query.search as string,
@@ -4991,10 +5234,12 @@ export async function registerRoutes(
       }
 
       res.json(args.map((companyUser: any) => {
+        const { password: _password, pin: rawPin, ...safeCompanyUser } = companyUser;
         const assignedBranches = branchMap.get(companyUser.id) || [];
         const roleAssignment = accessRoleByUser.get(companyUser.id);
         return {
-          ...companyUser,
+          ...safeCompanyUser,
+          hasPin: Boolean(rawPin),
           branches: assignedBranches,
           branchIds: assignedBranches.map((branch) => branch.id),
           accessRoleId: roleAssignment?.accessRoleId || null,
@@ -5081,7 +5326,8 @@ export async function registerRoutes(
       }
 
       await storage.addUserToCompany(userToAdd.id, companyId, finalRole, finalRoleId);
-      res.status(201).json({ message: "User added successfully", user: userToAdd });
+      const { password: _password, pin: rawPin, ...safeUser } = userToAdd as any;
+      res.status(201).json({ message: "User added successfully", user: { ...safeUser, hasPin: Boolean(rawPin) } });
 
     } catch (err: any) {
       console.error("Add User Error:", err);
@@ -5115,6 +5361,7 @@ export async function registerRoutes(
       // Hash and update password directly in our DB
       const hashedPassword = await bcrypt.hash(newPassword, 10);
       await storage.updateUser(userId, { password: hashedPassword, passwordChanged: true });
+      await db.delete(refreshTokens).where(eq(refreshTokens.userId, userId));
 
       res.json({ message: "Password updated successfully" });
     } catch (err: any) {
@@ -5138,6 +5385,11 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Invalid role" });
       }
 
+      const targetMembership = await storage.getCompanyMembership(targetUserId, companyId);
+      if (!targetMembership) {
+        return res.status(404).json({ message: "User does not belong to this company" });
+      }
+
       if (!isSuperAdmin) {
         // Must have users.manage permission
         const { userHasPermission } = await import("./lib/permissions.js");
@@ -5146,16 +5398,21 @@ export async function registerRoutes(
           return res.status(403).json({ message: "Insufficient permissions: users.manage required" });
         }
 
+        const requesterMembership = await storage.getCompanyMembership(requesterId, companyId);
+        const targetUser = await storage.getUser(targetUserId);
+        if (targetUser?.isSuperAdmin || (targetMembership.legacyRole === "owner" && requesterMembership?.legacyRole !== "owner")) {
+          return res.status(403).json({ message: "Only company owners can modify an owner account" });
+        }
+
         // Only owners can grant the owner role
         if (role === 'owner') {
-          const membership = await storage.getCompanyMembership(requesterId, companyId);
-          if (!membership || membership.legacyRole !== 'owner') {
+          if (!requesterMembership || requesterMembership.legacyRole !== 'owner') {
             return res.status(403).json({ message: "Only company owners can grant the owner role" });
           }
         }
 
-        // Users cannot change their own role (prevents self-escalation)
-        if (role && targetUserId === requesterId) {
+        // Users cannot change their own role or access role (prevents self-escalation)
+        if ((role || accessRoleId !== undefined) && targetUserId === requesterId) {
           return res.status(403).json({ message: "You cannot change your own role" });
         }
       }
@@ -5246,6 +5503,7 @@ export async function registerRoutes(
         }
         const hashedPassword = await bcrypt.hash(password, 10);
         await storage.updateUser(targetUserId, { password: hashedPassword, passwordChanged: true });
+        await db.delete(refreshTokens).where(eq(refreshTokens.userId, targetUserId));
       }
 
       res.json({ message: "User details and access updated" });
@@ -7594,7 +7852,7 @@ export async function registerRoutes(
   // ==========================================
 
   // Customer Routes
-  app.get(api.customers.list.path, requireAuth, async (req, res) => {
+  app.get(api.customers.list.path, requireCompanyAuth, async (req, res) => {
     try {
       const customers = await storage.getCustomers(Number(req.params.companyId));
       res.json(customers);
@@ -7605,7 +7863,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get('/api/companies/:companyId/customers/:customerId', requireAuth, async (req, res) => {
+  app.get('/api/companies/:companyId/customers/:customerId', requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.companyId);
       const customerId = parseInt(req.params.customerId);
@@ -7618,7 +7876,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post(api.customers.create.path, requireAuth, async (req, res) => {
+  app.post(api.customers.create.path, requireCompanyAuth, async (req, res) => {
     try {
       const input = api.customers.create.input.parse(req.body);
       const customer = await storage.createCustomer({
@@ -7639,8 +7897,12 @@ export async function registerRoutes(
   app.patch(api.customers.update.path, requireAuth, async (req, res) => {
     try {
       const id = Number(req.params.id);
+      const [existing] = await db.select({ companyId: customers.companyId }).from(customers).where(eq(customers.id, id)).limit(1);
+      if (!existing) return res.status(404).json({ message: "Customer not found" });
+      if (!(await checkCompanyAccess(storage, req.user, existing.companyId))) return res.status(403).json({ message: "Forbidden" });
       const input = api.customers.update.input.parse(req.body);
-      const updated = await storage.updateCustomer(id, input);
+      const { companyId: _ignoreCompanyId, ...safeInput } = input as any;
+      const updated = await storage.updateCustomer(id, safeInput);
       if (!updated) return res.status(404).json({ message: "Customer not found" });
       res.json(updated);
     } catch (err) {
@@ -7698,7 +7960,8 @@ export async function registerRoutes(
       if (!existing) return res.status(404).json({ message: "Supplier not found" });
       const hasAccess = await checkCompanyAccess(storage, req.user, existing.companyId);
       if (!hasAccess) return res.status(403).json({ message: "Forbidden" });
-      const updated = await storage.updateSupplier(id, req.body);
+      const data = insertSupplierSchema.omit({ companyId: true }).partial().parse(req.body);
+      const updated = await storage.updateSupplier(id, data);
       res.json(updated);
     } catch (err: any) {
       console.error("Update Supplier Error:", err);
@@ -8801,6 +9064,7 @@ export async function registerRoutes(
   app.get("/api/companies/:companyId/supplier-invoices", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
+      if (!(await assertAccountingAccess(req, res, companyId, "accounting.view"))) return;
       const invoices = await storage.getSupplierInvoices(companyId);
       res.json(invoices);
     } catch (err: any) {
@@ -8812,7 +9076,9 @@ export async function registerRoutes(
   app.get("/api/companies/:companyId/supplier-invoices/:id", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
+      if (!(await assertAccountingAccess(req, res, companyId, "accounting.view"))) return;
       const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ message: "Invalid supplier invoice ID" });
       const invoice = await storage.getSupplierInvoice(id, companyId);
       if (!invoice) return res.status(404).json({ message: "Supplier invoice not found" });
       res.json(invoice);
@@ -8825,6 +9091,7 @@ export async function registerRoutes(
   app.get("/api/companies/:companyId/supplier-payments", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
+      if (!(await assertAccountingAccess(req, res, companyId, "accounting.view"))) return;
       const payments = await storage.getSupplierPayments(companyId);
       res.json(payments);
     } catch (err: any) {
@@ -9013,6 +9280,16 @@ export async function registerRoutes(
       const companyId = Number(req.params.companyId);
       if (!(await assertAccountingAccess(req, res, companyId, "accounting.payments"))) return;
       const input = insertSupplierPaymentSchema.parse(req.body);
+      const paymentAmount = Number(input.amount);
+      if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
+        return res.status(400).json({ message: "Supplier payment amount must be a positive finite number." });
+      }
+      const [ownedSupplier] = await db.select({ id: suppliers.id }).from(suppliers)
+        .where(and(eq(suppliers.id, Number(input.supplierId)), eq(suppliers.companyId, companyId)))
+        .limit(1);
+      if (!ownedSupplier) {
+        return res.status(404).json({ message: "Supplier not found for this company." });
+      }
       await assertOpenAccountingPeriod(companyId, input.paymentDate || new Date(), "Supplier payment posting");
       const analytics = await requireDepartmentalDimensions(companyId, input);
       if (analytics) {
@@ -9021,6 +9298,11 @@ export async function registerRoutes(
       }
 
       if (input.supplierInvoiceId) {
+        await assertSupplierBillPayable(companyId, Number(input.supplierInvoiceId));
+        const bill = await storage.getSupplierInvoice(Number(input.supplierInvoiceId), companyId);
+        if (!bill || Number(bill.supplierId) !== Number(input.supplierId)) {
+          return res.status(400).json({ message: "Supplier invoice does not belong to the specified supplier." });
+        }
         const matchRow = await getPersistedSupplierBillMatch(db, companyId, Number(input.supplierInvoiceId));
         if (matchRow && (matchRow.status === "QTY_MISMATCH" || matchRow.status === "PRICE_VARIANCE")) {
           return res.status(400).json({
@@ -9343,34 +9625,76 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.receipts"))) return;
-      const { customerId, amount, currency = "USD", paymentDate, paymentMethod = "Bank", reference, notes, allocations = [] } = req.body;
-      const receiptAmount = Number(amount || 0);
-      if (!customerId || receiptAmount <= 0) return res.status(400).json({ message: "Customer and positive receipt amount are required" });
-      await assertOpenAccountingPeriod(companyId, paymentDate || new Date(), "Customer receipt posting");
+      const { customerId, amount, currency = "USD", exchangeRate = 1, paymentDate, paymentMethod = "Bank", reference, notes, allocations = [] } = req.body;
+      const receiptAmount = Number(amount);
+      const parsedCustomerId = Number(customerId);
+      const parsedRate = Number(exchangeRate ?? 1);
+      if (!Number.isInteger(parsedCustomerId) || parsedCustomerId <= 0 || !Number.isFinite(receiptAmount) || receiptAmount <= 0) {
+        return res.status(400).json({ message: "Customer and finite positive receipt amount are required" });
+      }
+      if (!Number.isFinite(parsedRate) || parsedRate <= 0) {
+        return res.status(400).json({ message: "A valid positive exchange rate is required" });
+      }
+      const parsedDate = paymentDate ? new Date(paymentDate) : new Date();
+      if (Number.isNaN(parsedDate.getTime())) {
+        return res.status(400).json({ message: "A valid paymentDate is required" });
+      }
+      const [ownedCustomer] = await db.select({ id: customers.id }).from(customers)
+        .where(and(eq(customers.id, parsedCustomerId), eq(customers.companyId, companyId)))
+        .limit(1);
+      if (!ownedCustomer) return res.status(404).json({ message: "Customer not found for this company" });
 
-      const allocatedTotal = allocations.reduce((sum: number, row: any) => sum + Number(row.amount || 0), 0);
+      await assertOpenAccountingPeriod(companyId, parsedDate, "Customer receipt posting");
+
+      if (!Array.isArray(allocations)) {
+        return res.status(400).json({ message: "allocations must be an array" });
+      }
+      const normalizedAllocations: Array<{ invoiceId: number; amount: number }> = [];
+      for (const row of allocations) {
+        const invId = Number(row?.invoiceId);
+        const allocAmt = Number(row?.amount);
+        if (!Number.isFinite(allocAmt) || allocAmt < 0) {
+          return res.status(400).json({ message: "Allocation amounts must be non-negative finite numbers" });
+        }
+        if (allocAmt === 0) continue;
+        if (!Number.isInteger(invId) || invId <= 0) {
+          return res.status(400).json({ message: "Valid invoiceId is required for each allocation" });
+        }
+        normalizedAllocations.push({ invoiceId: invId, amount: allocAmt });
+      }
+      const allocatedTotal = normalizedAllocations.reduce((sum, row) => sum + row.amount, 0);
       if (allocatedTotal - receiptAmount > 0.005) return res.status(400).json({ message: "Allocated amount cannot exceed receipt amount" });
 
       const result = await db.transaction(async (tx) => {
-        const primaryInvoiceId = allocations[0]?.invoiceId ? Number(allocations[0].invoiceId) : null;
+        const primaryInvoiceId = normalizedAllocations[0]?.invoiceId ?? null;
         const [receipt] = await tx.insert(payments).values({
           companyId,
+          customerId: parsedCustomerId,
           invoiceId: primaryInvoiceId,
           amount: receiptAmount.toFixed(2),
-          currency,
-          paymentDate: paymentDate ? new Date(paymentDate) : new Date(),
+          currency: String(currency || "USD").trim().toUpperCase(),
+          exchangeRate: parsedRate.toFixed(6),
+          paymentDate: parsedDate,
           paymentMethod,
           reference,
           notes,
           createdBy: req.user?.id,
         } as any).returning();
 
-        for (const allocation of allocations) {
-          const invoiceId = Number(allocation.invoiceId);
-          const allocAmount = Number(allocation.amount || 0);
-          if (!invoiceId || allocAmount <= 0) continue;
-          const [invoice] = await tx.select().from(invoices).where(and(eq(invoices.id, invoiceId), eq(invoices.companyId, companyId), eq(invoices.customerId, Number(customerId))));
+        for (const allocation of normalizedAllocations) {
+          const invoiceId = allocation.invoiceId;
+          const allocAmount = allocation.amount;
+          const [invoice] = await tx.select().from(invoices)
+            .where(and(eq(invoices.id, invoiceId), eq(invoices.companyId, companyId), eq(invoices.customerId, parsedCustomerId)));
           if (!invoice) throw new Error(`Invoice ${invoiceId} was not found for this customer`);
+          const invStatus = String(invoice.status || "").toLowerCase();
+          if (["cancelled", "void", "draft", "quote"].includes(invStatus)) {
+            throw new Error(`Invoice ${invoice.invoiceNumber} cannot receive allocations in status '${invoice.status}'`);
+          }
+          const remaining = Math.max(0, Number(invoice.total || 0) - Number(invoice.paidAmount || 0));
+          if (allocAmount - remaining > 0.005) {
+            throw new Error(`Allocation (${allocAmount.toFixed(2)}) exceeds remaining balance (${remaining.toFixed(2)}) on invoice ${invoice.invoiceNumber}`);
+          }
 
           await tx.insert(paymentAllocations).values({
             companyId,
@@ -9383,26 +9707,32 @@ export async function registerRoutes(
           await tx.update(invoices).set({
             paidAmount: newPaidAmount,
             status: Number(newPaidAmount) >= Number(invoice.total) ? "paid" : "partial",
-          } as any).where(eq(invoices.id, invoiceId));
+          } as any).where(and(eq(invoices.id, invoiceId), eq(invoices.companyId, companyId)));
         }
 
         const cashAccountCode = await storage.getSystemAccountCode(companyId, "cashAccountCode", tx);
         const arAccountCode = await storage.getSystemAccountCode(companyId, "accountsReceivableCode", tx);
-        const unallocatedAccountCode = arAccountCode;
-        await storage.postToLedger(companyId, {
-          entryDate: paymentDate ? new Date(paymentDate) : new Date(),
+        const receiptCurr = String(currency || "USD").trim().toUpperCase();
+        const je = await storage.postToLedger(companyId, {
+          entryDate: parsedDate,
           description: `Customer receipt ${reference || receipt.id}`,
           referenceType: "CUSTOMER_RECEIPT",
           referenceId: String(receipt.id),
           postingKey: `customer-receipt:${companyId}:${receipt.id}`,
+          currency: receiptCurr,
+          exchangeRate: parsedRate,
           createdBy: req.user?.id,
           lines: [
-            { accountCode: cashAccountCode, type: "DEBIT", amount: receiptAmount },
-            { accountCode: unallocatedAccountCode, type: "CREDIT", amount: receiptAmount },
+            { accountCode: cashAccountCode, type: "DEBIT", amount: receiptAmount, currency: receiptCurr, exchangeRate: parsedRate },
+            { accountCode: arAccountCode, type: "CREDIT", amount: receiptAmount, currency: receiptCurr, exchangeRate: parsedRate },
           ],
         }, tx);
 
-        return { receipt, allocatedTotal, unallocatedAmount: receiptAmount - allocatedTotal };
+        await tx.update(payments)
+          .set({ journalEntryId: je.id })
+          .where(and(eq(payments.id, receipt.id), eq(payments.companyId, companyId)));
+
+        return { receipt: { ...receipt, journalEntryId: je.id }, allocatedTotal, unallocatedAmount: receiptAmount - allocatedTotal };
       });
 
       res.status(201).json(result);
@@ -9416,36 +9746,71 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.payments"))) return;
-      const { supplierId, amount, currency = "USD", paymentDate, method = "Bank", reference, notes, allocations = [] } = req.body;
-      const paymentAmount = Number(amount || 0);
-      if (!supplierId || paymentAmount <= 0) return res.status(400).json({ message: "Supplier and positive payment amount are required" });
-      await assertOpenAccountingPeriod(companyId, paymentDate || new Date(), "Supplier payment posting");
+      const { supplierId, amount, currency = "USD", exchangeRate = 1, paymentDate, method = "Bank", reference, notes, allocations = [] } = req.body;
+      const parsedSupplierId = Number(supplierId);
+      const paymentAmount = Number(amount);
+      const parsedRate = Number(exchangeRate ?? 1);
+      if (!Number.isInteger(parsedSupplierId) || parsedSupplierId <= 0 || !Number.isFinite(paymentAmount) || paymentAmount <= 0) {
+        return res.status(400).json({ message: "Supplier and finite positive payment amount are required" });
+      }
+      if (!Number.isFinite(parsedRate) || parsedRate <= 0) {
+        return res.status(400).json({ message: "A valid positive exchange rate is required" });
+      }
+      const parsedDate = paymentDate ? new Date(paymentDate) : new Date();
+      if (Number.isNaN(parsedDate.getTime())) {
+        return res.status(400).json({ message: "A valid paymentDate is required" });
+      }
+      const [ownedSupplier] = await db.select({ id: suppliers.id }).from(suppliers)
+        .where(and(eq(suppliers.id, parsedSupplierId), eq(suppliers.companyId, companyId)))
+        .limit(1);
+      if (!ownedSupplier) return res.status(404).json({ message: "Supplier not found for this company" });
 
-      const normalizedAllocations = (Array.isArray(allocations) ? allocations : [])
-        .map((row: any) => ({ supplierInvoiceId: Number(row.supplierInvoiceId), amount: Number(row.amount || 0) }))
-        .filter((row: any) => Number.isInteger(row.supplierInvoiceId) && row.supplierInvoiceId > 0 && row.amount > 0);
-      const allocatedTotal = normalizedAllocations.reduce((sum: number, row: any) => sum + row.amount, 0);
+      await assertOpenAccountingPeriod(companyId, parsedDate, "Supplier payment posting");
+
+      const analytics = await requireDepartmentalDimensions(companyId, {
+        departmentId: req.body?.departmentId,
+        costCenterId: req.body?.costCenterId,
+      });
+
+      if (!Array.isArray(allocations)) {
+        return res.status(400).json({ message: "allocations must be an array" });
+      }
+      const normalizedAllocations: Array<{ supplierInvoiceId: number; amount: number }> = [];
+      for (const row of allocations) {
+        const billId = Number(row?.supplierInvoiceId);
+        const allocAmt = Number(row?.amount);
+        if (!Number.isFinite(allocAmt) || allocAmt < 0) {
+          return res.status(400).json({ message: "Allocation amounts must be non-negative finite numbers" });
+        }
+        if (allocAmt === 0) continue;
+        if (!Number.isInteger(billId) || billId <= 0) {
+          return res.status(400).json({ message: "Valid supplierInvoiceId is required for each allocation" });
+        }
+        normalizedAllocations.push({ supplierInvoiceId: billId, amount: allocAmt });
+      }
+      const allocatedTotal = normalizedAllocations.reduce((sum, row) => sum + row.amount, 0);
       if (allocatedTotal - paymentAmount > 0.005) return res.status(400).json({ message: "Allocated amount cannot exceed payment amount" });
 
       // Re-prove each bill is live, approved and still has an unpaid balance.
-      // The deferred executor repeats this immediately before posting cash.
       for (const allocation of normalizedAllocations) {
         await assertSupplierBillPayable(companyId, allocation.supplierInvoiceId);
       }
 
       const primaryInvoiceId = normalizedAllocations[0]?.supplierInvoiceId ?? null;
+      const payCurrency = String(currency || "USD").trim().toUpperCase();
       const supplierPaymentData = {
         companyId,
-        supplierId: Number(supplierId),
+        supplierId: parsedSupplierId,
         supplierInvoiceId: primaryInvoiceId,
         amount: paymentAmount.toFixed(2),
-        currency,
-        paymentDate: paymentDate ? new Date(paymentDate).toISOString() : new Date().toISOString(),
+        currency: payCurrency,
+        exchangeRate: parsedRate.toFixed(6),
+        paymentDate: parsedDate.toISOString(),
         method,
         reference: reference ?? null,
         notes: notes ?? null,
-        departmentId: req.body?.departmentId ?? null,
-        costCenterId: req.body?.costCenterId ?? null,
+        departmentId: analytics?.departmentId ?? req.body?.departmentId ?? null,
+        costCenterId: analytics?.costCenterId ?? req.body?.costCenterId ?? null,
       };
       const gate = await requireApprovalOrContinue({
         userId: String(req.user?.id ?? ""),
@@ -9469,21 +9834,23 @@ export async function registerRoutes(
       const result = await db.transaction(async (tx) => {
         const [payment] = await tx.insert(supplierPayments).values({
           companyId,
-          supplierId: Number(supplierId),
+          supplierId: parsedSupplierId,
           supplierInvoiceId: primaryInvoiceId,
           amount: paymentAmount.toFixed(2),
-          currency,
-          paymentDate: paymentDate ? new Date(paymentDate) : new Date(),
+          currency: payCurrency,
+          paymentDate: parsedDate,
           method,
           reference,
           notes,
+          departmentId: supplierPaymentData.departmentId,
+          costCenterId: supplierPaymentData.costCenterId,
           createdBy: req.user?.id,
         } as any).returning();
 
         for (const allocation of normalizedAllocations) {
           const supplierInvoiceId = allocation.supplierInvoiceId;
           const allocAmount = allocation.amount;
-          const [bill] = await tx.select().from(supplierInvoices).where(and(eq(supplierInvoices.id, supplierInvoiceId), eq(supplierInvoices.companyId, companyId), eq(supplierInvoices.supplierId, Number(supplierId))));
+          const [bill] = await tx.select().from(supplierInvoices).where(and(eq(supplierInvoices.id, supplierInvoiceId), eq(supplierInvoices.companyId, companyId), eq(supplierInvoices.supplierId, parsedSupplierId)));
           if (!bill) throw new Error(`Supplier bill ${supplierInvoiceId} was not found for this supplier`);
 
           await tx.insert(supplierPaymentAllocations).values({
@@ -9497,21 +9864,23 @@ export async function registerRoutes(
           await tx.update(supplierInvoices).set({
             paidAmount: newPaidAmount,
             status: Number(newPaidAmount) >= Number(bill.totalAmount) ? "paid" : "partial",
-          } as any).where(eq(supplierInvoices.id, supplierInvoiceId));
+          } as any).where(and(eq(supplierInvoices.id, supplierInvoiceId), eq(supplierInvoices.companyId, companyId)));
         }
 
         const apAccountCode = await storage.getSystemAccountCode(companyId, "accountsPayableCode", tx);
         const cashAccountCode = await storage.getSystemAccountCode(companyId, "cashAccountCode", tx);
         await storage.postToLedger(companyId, {
-          entryDate: paymentDate ? new Date(paymentDate) : new Date(),
+          entryDate: parsedDate,
           description: `Supplier payment ${reference || payment.id}`,
           referenceType: "SUPPLIER_PAYMENT",
           referenceId: String(payment.id),
           postingKey: `supplier-payment:${companyId}:${payment.id}`,
+          currency: payCurrency,
+          exchangeRate: parsedRate,
           createdBy: req.user?.id,
           lines: [
-            { accountCode: apAccountCode, type: "DEBIT", amount: paymentAmount, departmentId: supplierPaymentData.departmentId, costCenterId: supplierPaymentData.costCenterId },
-            { accountCode: cashAccountCode, type: "CREDIT", amount: paymentAmount, departmentId: supplierPaymentData.departmentId, costCenterId: supplierPaymentData.costCenterId },
+            { accountCode: apAccountCode, type: "DEBIT", amount: paymentAmount, currency: payCurrency, exchangeRate: parsedRate, departmentId: supplierPaymentData.departmentId, costCenterId: supplierPaymentData.costCenterId },
+            { accountCode: cashAccountCode, type: "CREDIT", amount: paymentAmount, currency: payCurrency, exchangeRate: parsedRate, departmentId: supplierPaymentData.departmentId, costCenterId: supplierPaymentData.costCenterId },
           ],
         }, tx);
 
@@ -11254,8 +11623,10 @@ export async function registerRoutes(
   // Expense Routes
   app.get("/api/companies/:companyId/expenses", requireAuthOrApiKey, async (req, res) => {
     try {
-      const expenses = await storage.getExpenses(Number(req.params.companyId));
-      res.json(expenses);
+      const companyId = Number(req.params.companyId);
+      if (!(await assertAccountingAccess(req, res, companyId, "accounting.view"))) return;
+      const expensesList = await storage.getExpenses(companyId);
+      res.json(expensesList);
     } catch (err: any) {
       console.error("List Expenses Error:", err);
       if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", details: err.errors.map(e => `${e.path.join('.')}: ${e.message}`) });
@@ -11265,13 +11636,19 @@ export async function registerRoutes(
 
   app.post("/api/companies/:companyId/expenses", requireAuthOrApiKey, async (req, res) => {
     try {
+      const companyId = Number(req.params.companyId);
+      if (!(await assertAccountingAccess(req, res, companyId, "expenses.create"))) return;
       const body = {
         ...req.body,
-        amount: req.body.amount ? String(req.body.amount) : undefined,
+        amount: req.body.amount != null ? String(req.body.amount) : undefined,
         expenseDate: req.body.expenseDate ? new Date(req.body.expenseDate) : undefined,
       };
       const input = insertExpenseSchema.parse(body);
-      const companyId = Number(req.params.companyId);
+      const expenseAmount = Number(input.amount);
+      if (!Number.isFinite(expenseAmount) || expenseAmount <= 0) {
+        return res.status(400).json({ message: "Expense amount must be a positive finite number" });
+      }
+      await assertOpenAccountingPeriod(companyId, input.expenseDate || new Date(), "Expense posting");
       const analytics = await requireDepartmentalDimensions(companyId, input);
       if (analytics) {
         input.departmentId = analytics.departmentId;
@@ -11282,7 +11659,7 @@ export async function registerRoutes(
         companyId,
         isSuperAdmin: !!(req as any).user?.isSuperAdmin,
         type: APPROVAL_TYPES.EXPENSE,
-        amount: Number(input.amount),
+        amount: expenseAmount,
         title: "Approve company expense",
         description: "Departmental expenses must be approved before they reach the ledger.",
         payload: {
@@ -11306,7 +11683,7 @@ export async function registerRoutes(
     } catch (err: any) {
       console.error("Create Expense Error:", err);
       if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", details: err.errors.map(e => `${e.path.join('.')}: ${e.message}`) });
-      res.status(err.statusCode || 500).json({ message: err.message || "Failed to create expense" });
+      res.status(err.statusCode || 400).json({ message: err.message || "Failed to create expense" });
     }
   });
 
@@ -11314,24 +11691,154 @@ export async function registerRoutes(
   app.patch("/api/expenses/:id", requireAuth, async (req, res) => {
     try {
       const id = Number(req.params.id);
-      const [existing] = await db.select({ companyId: expenses.companyId }).from(expenses).where(eq(expenses.id, id));
+      if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ message: "Invalid expense ID" });
+      const [existing] = await db.select().from(expenses).where(eq(expenses.id, id));
       if (!existing) return res.status(404).json({ message: "Expense not found" });
       if (!(await assertRowCompanyAccess(req, res, existing.companyId))) return;
+      if (!(await requireAccountingPermission(req, res, existing.companyId, "expenses.create"))) return;
 
-      const safeBody: any = { ...(req.body ?? {}) };
-      delete safeBody.companyId; // an edit must never re-parent another company's expense
-      const body = {
-        ...safeBody,
-        amount: req.body.amount ? String(req.body.amount) : undefined,
-        expenseDate: req.body.expenseDate ? new Date(req.body.expenseDate) : undefined,
-      };
-      const updated = await storage.updateExpense(id, body);
+      const rawBody: any = { ...(req.body ?? {}) };
+      delete rawBody.companyId;
+      if (rawBody.amount !== undefined) rawBody.amount = String(rawBody.amount);
+      if (rawBody.expenseDate !== undefined) rawBody.expenseDate = new Date(rawBody.expenseDate);
+      const parsed = insertExpenseSchema.omit({ companyId: true }).partial().parse(rawBody);
+
+      const newAmount = parsed.amount !== undefined ? Number(parsed.amount) : Number(existing.amount);
+      if (!Number.isFinite(newAmount) || newAmount <= 0) {
+        return res.status(400).json({ message: "Expense amount must be a positive finite number" });
+      }
+      const newDate = parsed.expenseDate ?? existing.expenseDate;
+      await assertOpenAccountingPeriod(existing.companyId, existing.expenseDate, "Expense modification (original period)");
+      await assertOpenAccountingPeriod(existing.companyId, newDate, "Expense modification (new period)");
+
+      const financialChanged =
+        parsed.amount !== undefined ||
+        parsed.debitAccountId !== undefined ||
+        parsed.creditAccountId !== undefined ||
+        parsed.expenseDate !== undefined ||
+        parsed.currency !== undefined ||
+        parsed.departmentId !== undefined ||
+        parsed.costCenterId !== undefined ||
+        parsed.branchId !== undefined;
+
+      if (financialChanged) {
+        const gate = await requireApprovalOrContinue({
+          userId: (req as any).user!.id,
+          companyId: existing.companyId,
+          isSuperAdmin: !!(req as any).user?.isSuperAdmin,
+          type: APPROVAL_TYPES.EXPENSE,
+          amount: newAmount,
+          title: `Approve expense edit #${id}`,
+          description: "Financial edits to posted expenses require approval above configured authority.",
+          payload: { expenseId: id, updates: parsed },
+          referenceType: "expense_edit",
+          referenceId: String(id),
+        });
+        if (gate.requiresApproval) {
+          return res.status(202).json({ message: "Expense modification submitted for approval", approval: gate.request });
+        }
+      }
+
+      const updated = await db.transaction(async (tx) => {
+        const [saved] = await tx.update(expenses).set(parsed)
+          .where(and(eq(expenses.id, id), eq(expenses.companyId, existing.companyId)))
+          .returning();
+        if (!saved) return undefined;
+
+        if (financialChanged) {
+          // Reverse any prior POSTED GL journal(s) for this expense and post a fresh entry
+          const priorJournals = await tx.select().from(journalEntries).where(and(
+            eq(journalEntries.companyId, existing.companyId),
+            eq(journalEntries.referenceType, "EXPENSE"),
+            eq(journalEntries.referenceId, String(id)),
+            eq(journalEntries.status, "POSTED"),
+          ));
+
+          for (const pj of priorJournals) {
+            const pLines = await tx.select({
+              accountCode: accounts.code,
+              type: ledgerEntries.type,
+              amount: ledgerEntries.amount,
+              baseAmount: ledgerEntries.baseAmount,
+              currency: ledgerEntries.currency,
+              exchangeRate: ledgerEntries.exchangeRate,
+              branchId: ledgerEntries.branchId,
+              departmentId: ledgerEntries.departmentId,
+              costCenterId: ledgerEntries.costCenterId,
+            })
+              .from(ledgerEntries)
+              .innerJoin(accounts, eq(ledgerEntries.accountId, accounts.id))
+              .where(eq(ledgerEntries.journalEntryId, pj.id));
+
+            if (pLines.length >= 2) {
+              const rev = await storage.postToLedger(existing.companyId, {
+                entryDate: newDate,
+                description: `Reversal of edited Expense #${id}`,
+                referenceType: "REVERSAL",
+                referenceId: String(pj.id),
+                branchId: pj.branchId ?? undefined,
+                currency: pLines[0].currency || "USD",
+                exchangeRate: Number(pLines[0].exchangeRate || 1),
+                createdBy: (req as any).user?.id,
+                lines: pLines.map((l) => ({
+                  accountCode: l.accountCode,
+                  type: l.type === "DEBIT" ? "CREDIT" : "DEBIT",
+                  amount: Number(l.amount),
+                  baseAmount: l.baseAmount != null ? Number(l.baseAmount) : undefined,
+                  currency: l.currency || "USD",
+                  exchangeRate: Number(l.exchangeRate || 1),
+                  branchId: l.branchId ?? null,
+                  departmentId: l.departmentId ?? null,
+                  costCenterId: l.costCenterId ?? null,
+                })),
+              }, tx);
+              await tx.update(journalEntries).set({ status: "REVERSED" }).where(eq(journalEntries.id, pj.id));
+              await tx.update(journalEntries).set({ reversalOfJournalEntryId: pj.id }).where(eq(journalEntries.id, rev.id));
+            }
+          }
+
+          let debitAccountCode = await storage.getSystemAccountCode(existing.companyId, "generalExpenseAccountCode", tx);
+          if (saved.debitAccountId) {
+            const [acc] = await tx.select().from(accounts)
+              .where(and(eq(accounts.id, saved.debitAccountId), eq(accounts.companyId, existing.companyId)));
+            if (!acc) throw new Error("Debit account not found for this company");
+            debitAccountCode = acc.code;
+          }
+          let creditAccountCode = await storage.getSystemAccountCode(existing.companyId, "cashAccountCode", tx);
+          if (saved.creditAccountId) {
+            const [acc] = await tx.select().from(accounts)
+              .where(and(eq(accounts.id, saved.creditAccountId), eq(accounts.companyId, existing.companyId)));
+            if (!acc) throw new Error("Credit account not found for this company");
+            creditAccountCode = acc.code;
+          }
+          const curr = String((saved as any).currency || "USD").trim().toUpperCase() || "USD";
+          const rateVal = Number((saved as any).exchangeRate || 1);
+          const validRate = Number.isFinite(rateVal) && rateVal > 0 ? rateVal : 1;
+          await storage.postToLedger(existing.companyId, {
+            entryDate: saved.expenseDate,
+            description: `Expense (amended): ${saved.category} - ${saved.description}`,
+            referenceType: "EXPENSE",
+            referenceId: String(saved.id),
+            branchId: saved.branchId ?? undefined,
+            currency: curr,
+            exchangeRate: validRate,
+            createdBy: (req as any).user?.id,
+            lines: [
+              { accountCode: debitAccountCode, type: "DEBIT", amount: Number(saved.amount), currency: curr, exchangeRate: validRate, branchId: saved.branchId ?? null, departmentId: saved.departmentId ?? null, costCenterId: saved.costCenterId ?? null },
+              { accountCode: creditAccountCode, type: "CREDIT", amount: Number(saved.amount), currency: curr, exchangeRate: validRate, branchId: saved.branchId ?? null, departmentId: saved.departmentId ?? null, costCenterId: saved.costCenterId ?? null },
+            ],
+          }, tx);
+        }
+
+        return saved;
+      });
+
       if (!updated) return res.status(404).json({ message: "Expense not found" });
       res.json(updated);
     } catch (err: any) {
       console.error("Update Expense Error:", err);
       if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", details: err.errors.map(e => `${e.path.join('.')}: ${e.message}`) });
-      res.status(500).json({ message: err.message || "Failed to update expense" });
+      res.status(err.statusCode || 400).json({ message: err.message || "Failed to update expense" });
     }
   });
 
@@ -11382,7 +11889,9 @@ export async function registerRoutes(
     try {
       const companyId = parseInt(req.params.companyId);
       const ownerGroupScope = await getUserOwnerGroupScope((req.user as any)?.id);
-      const data = await storage.getAbcAnalysis(companyId, ownerGroupScope, getBranchId(req));
+      const startDate = req.query.startDate ? new Date(String(req.query.startDate)) : undefined;
+      const endDate = req.query.endDate ? new Date(String(req.query.endDate)) : undefined;
+      const data = await storage.getAbcAnalysis(companyId, ownerGroupScope, getBranchId(req), startDate, endDate);
       res.json(data);
     } catch (err: any) {
       console.error("ABC Analysis Error:", err);
@@ -11484,9 +11993,11 @@ export async function registerRoutes(
   });
 
   // Product Routes
-  app.get(api.products.list.path, requireAuth, async (req, res) => {
+  app.get(api.products.list.path, requireCompanyAuth, async (req, res) => {
     try {
-      const branchId = getBranchId(req);
+      // Catalogue administration needs the full company list even when the
+      // operator is currently working inside a branch-scoped catalogue.
+      const branchId = req.query.allBranches === "true" ? undefined : getBranchId(req);
       const ownerGroupScope = await getUserOwnerGroupScope((req.user as any)?.id);
       const products = await storage.getProducts(Number(req.params.companyId), branchId, ownerGroupScope);
       res.json(products);
@@ -11497,7 +12008,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post(api.products.create.path, requireAuth, async (req, res) => {
+  app.post(api.products.create.path, requireCompanyAuth, async (req, res) => {
     try {
       const input = api.products.create.input.parse(req.body);
       const product = await storage.createProduct({
@@ -11517,8 +12028,10 @@ export async function registerRoutes(
   app.patch(api.products.update.path, requireAuth, async (req, res) => {
     try {
       const id = Number(req.params.id);
+      if (!(await requireProductAccess(req, res, id))) return;
       const input = api.products.update.input.parse(req.body);
-      const updated = await storage.updateProduct(id, input);
+      const { companyId: _ignoreCompanyId, ...safeInput } = input as any;
+      const updated = await storage.updateProduct(id, safeInput);
       if (!updated) return res.status(404).json({ message: "Product not found" });
       res.json(updated);
     } catch (err) {
@@ -11680,6 +12193,9 @@ export async function registerRoutes(
     try {
       const companyId = req.query.companyId ? Number(req.query.companyId) : (req as any).user?.companyId;
       if (!companyId && !req.user?.isSuperAdmin) return res.status(403).json({ message: "No company associated with request" });
+      if (companyId && !(await checkCompanyAccess(storage, req.user, Number(companyId)))) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
       const types = await storage.getTaxTypes(companyId ? Number(companyId) : undefined);
       res.json(types);
     } catch (err: any) {
@@ -11689,7 +12205,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post(api.tax.createType.path, requireAuth, async (req, res) => {
+  app.post(api.tax.createType.path, requireCompanyAuth, async (req, res) => {
     try {
       const companyId = req.query.companyId ? Number(req.query.companyId) : (req as any).user?.companyId;
       if (!companyId) return res.status(400).json({ message: "Company ID is required" });
@@ -11709,7 +12225,7 @@ export async function registerRoutes(
     }
   });
 
-  app.patch(api.tax.updateType.path, requireAuth, async (req, res) => {
+  app.patch(api.tax.updateType.path, requireCompanyAuth, async (req, res) => {
     try {
       const companyId = req.query.companyId ? Number(req.query.companyId) : (req as any).user?.companyId;
       if (!companyId) return res.status(400).json({ message: "Company ID is required" });
@@ -11733,7 +12249,7 @@ export async function registerRoutes(
 
   // LEKUKA levies are configured once, then assigned per product. This keeps
   // checkout simple and produces `additionalTaxes` for the affected sale line.
-  app.get("/api/companies/:companyId/lekuka/product-levies", requireAuth, async (req, res) => {
+  app.get("/api/companies/:companyId/lekuka/product-levies", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const rows = await db.select({
@@ -11751,7 +12267,7 @@ export async function registerRoutes(
     }
   });
 
-  app.put("/api/companies/:companyId/products/:productId/lekuka-levies", requireAuth, async (req, res) => {
+  app.put("/api/companies/:companyId/products/:productId/lekuka-levies", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const productId = Number(req.params.productId);
@@ -11784,15 +12300,16 @@ export async function registerRoutes(
 
   // LEKUKA device registration (mirrors the ZIMRA flow, RSL endpoint).
   // Step 1: verify the taxpayer behind a device ID (public operation).
-  app.post("/api/companies/:companyId/lekuka/verify-taxpayer", requireAuth, async (req, res) => {
+  app.post("/api/companies/:companyId/lekuka/verify-taxpayer", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const { deviceId, activationKey, deviceSerialNo, gatewayUrl } = req.body || {};
       if (!deviceId) return res.status(400).json({ message: "deviceId is required" });
       const company: any = await storage.getCompany(companyId);
       if (!company) return res.status(404).json({ message: "Company not found" });
+      const baseUrl = assertSafeGatewayUrl(gatewayUrl || company.lekukaGatewayUrl || getLekukaGatewayUrl(company.zimraEnvironment));
       const device = new LekukaDevice({
-        baseUrl: (gatewayUrl || company.lekukaGatewayUrl || getLekukaGatewayUrl(company.zimraEnvironment)).trim(),
+        baseUrl,
         deviceId: String(deviceId).trim(),
       });
       const info = await device.verifyTaxpayerInformation(
@@ -11811,7 +12328,7 @@ export async function registerRoutes(
 
   // Step 2: register the device — generates a keypair + CSR locally, RSL
   // returns the certificate. Everything is auto-saved to the company.
-  app.post("/api/companies/:companyId/lekuka/register", requireAuth, async (req, res) => {
+  app.post("/api/companies/:companyId/lekuka/register", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const { deviceId, activationKey, deviceSerialNo, gatewayUrl } = req.body || {};
@@ -11820,7 +12337,7 @@ export async function registerRoutes(
       }
       const company: any = await storage.getCompany(companyId);
       if (!company) return res.status(404).json({ message: "Company not found" });
-      const baseUrl = (gatewayUrl || company.lekukaGatewayUrl || getLekukaGatewayUrl(company.zimraEnvironment)).trim();
+      const baseUrl = assertSafeGatewayUrl(gatewayUrl || company.lekukaGatewayUrl || getLekukaGatewayUrl(company.zimraEnvironment));
       const cleanDeviceId = String(deviceId).trim();
       const cleanSerialNo = String(deviceSerialNo).trim();
 
@@ -11856,7 +12373,7 @@ export async function registerRoutes(
 
   // LEKUKA device status: local config check + fiscal day state for widget.
   // lekuka branch: when configured, treat as online (no live RSL ping on every poll).
-  app.get("/api/companies/:companyId/lekuka/status", requireAuth, async (req, res) => { try {
+  app.get("/api/companies/:companyId/lekuka/status", requireCompanyAuth, async (req, res) => { try {
     const companyId = Number(req.params.companyId);
     if (!Number.isFinite(companyId)) return res.status(400).json({ message: "Invalid company ID" });
     const company: any = await storage.getCompany(companyId);
@@ -11889,7 +12406,7 @@ export async function registerRoutes(
 
   // LEKUKA applicable taxes — live GetConfig passthrough (spec: Tax array).
   // This is the source of truth every receipt line must reference (RCPT025).
-  app.get("/api/companies/:companyId/lekuka/applicable-taxes", requireAuth, async (req, res) => {
+  app.get("/api/companies/:companyId/lekuka/applicable-taxes", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const company: any = await storage.getCompany(companyId);
@@ -11915,7 +12432,7 @@ export async function registerRoutes(
   // LEKUKA config sync — GetConfig → syncLekukaTaxes (env-scoped) + remap.
   // Run after registration AND after every test<->production switch:
   // taxIDs differ per gateway env.
-  app.post("/api/companies/:companyId/lekuka/config/sync", requireAuth, async (req, res) => {
+  app.post("/api/companies/:companyId/lekuka/config/sync", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const company: any = await storage.getCompany(companyId);
@@ -11961,7 +12478,7 @@ export async function registerRoutes(
 
   // LEKUKA tax health — validates local tax mapping against the live RSL
   // config BEFORE invoices turn red. Mirrors /zimra/tax-health.
-  app.get("/api/companies/:companyId/lekuka/tax-health", requireAuth, async (req, res) => {
+  app.get("/api/companies/:companyId/lekuka/tax-health", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const company: any = await storage.getCompany(companyId);
@@ -12078,7 +12595,7 @@ export async function registerRoutes(
   }
 
   // GET /api/companies/:companyId/lekuka/live-status — calls RSL GetStatus
-  app.get("/api/companies/:companyId/lekuka/live-status", requireAuth, async (req, res) => {
+  app.get("/api/companies/:companyId/lekuka/live-status", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const company: any = await storage.getCompany(companyId);
@@ -12097,7 +12614,7 @@ export async function registerRoutes(
   });
 
   // POST /api/companies/:companyId/lekuka/ping — connectivity check
-  app.post("/api/companies/:companyId/lekuka/ping", requireAuth, async (req, res) => {
+  app.post("/api/companies/:companyId/lekuka/ping", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const company: any = await storage.getCompany(companyId);
@@ -12116,7 +12633,7 @@ export async function registerRoutes(
   });
 
   // POST /api/companies/:companyId/lekuka/day/close — close fiscal day
-  app.post("/api/companies/:companyId/lekuka/day/close", requireAuth, async (req, res) => {
+  app.post("/api/companies/:companyId/lekuka/day/close", requireCompanyAuth, async (req, res) => {
     const company: any = await storage.getCompany(Number(req.params.companyId));
     if (!company) return res.status(404).json({ message: "Company not found" });
     if (!company.fdmsDeviceId) return res.status(400).json({ message: "Company not registered with RSL" });
@@ -12124,7 +12641,7 @@ export async function registerRoutes(
   });
 
   // POST /api/companies/:companyId/lekuka/day/open — open fiscal day
-  app.post("/api/companies/:companyId/lekuka/day/open", requireAuth, async (req, res) => {
+  app.post("/api/companies/:companyId/lekuka/day/open", requireCompanyAuth, async (req, res) => {
     const company: any = await storage.getCompany(Number(req.params.companyId));
     if (!company) return res.status(404).json({ message: "Company not found" });
     if (!company.fdmsDeviceId) return res.status(400).json({ message: "Company not registered with RSL" });
@@ -12132,7 +12649,7 @@ export async function registerRoutes(
   });
 
   // POST /api/companies/:companyId/lekuka/certificate/issue — renew security certificate
-  app.post("/api/companies/:companyId/lekuka/certificate/issue", requireAuth, async (req, res) => {
+  app.post("/api/companies/:companyId/lekuka/certificate/issue", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const company: any = await storage.getCompany(companyId);
@@ -12152,7 +12669,7 @@ export async function registerRoutes(
   });
 
   // POST /api/companies/:companyId/lekuka/certificate/confirm — confirm certificate validity
-  app.post("/api/companies/:companyId/lekuka/certificate/confirm", requireAuth, async (req, res) => {
+  app.post("/api/companies/:companyId/lekuka/certificate/confirm", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const company: any = await storage.getCompany(companyId);
@@ -12173,7 +12690,7 @@ export async function registerRoutes(
   });
 
   // GET /api/companies/:companyId/lekuka/certificate/server — get server certificate
-  app.get("/api/companies/:companyId/lekuka/certificate/server", requireAuth, async (req, res) => {
+  app.get("/api/companies/:companyId/lekuka/certificate/server", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const company: any = await storage.getCompany(companyId);
@@ -12195,7 +12712,7 @@ export async function registerRoutes(
   });
 
   // POST /api/companies/:companyId/lekuka/offline/submit — batch-submit offline transactions
-  app.post("/api/companies/:companyId/lekuka/offline/submit", requireAuth, async (req, res) => {
+  app.post("/api/companies/:companyId/lekuka/offline/submit", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const company: any = await storage.getCompany(companyId);
@@ -12218,7 +12735,7 @@ export async function registerRoutes(
   });
 
   // GET /api/companies/:companyId/lekuka/offline/file-status — check submitted file status
-  app.get("/api/companies/:companyId/lekuka/offline/file-status", requireAuth, async (req, res) => {
+  app.get("/api/companies/:companyId/lekuka/offline/file-status", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const company: any = await storage.getCompany(companyId);
@@ -12239,7 +12756,7 @@ export async function registerRoutes(
   });
 
   // POST /api/companies/:companyId/lekuka/submit-receipt — direct receipt submission
-  app.post("/api/companies/:companyId/lekuka/submit-receipt", requireAuth, async (req, res) => {
+  app.post("/api/companies/:companyId/lekuka/submit-receipt", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const company: any = await storage.getCompany(companyId);
@@ -12415,7 +12932,7 @@ export async function registerRoutes(
   });
 
   // Invoice Routes
-  app.get(api.invoices.list.path, requireAuth, async (req, res) => {
+  app.get(api.invoices.list.path, requireCompanyAuth, async (req, res) => {
     const page = parseInt(req.query.page as string) || 1;
     const limit = parseInt(req.query.limit as string) || 20;
     const search = req.query.search as string | undefined;
@@ -12589,8 +13106,14 @@ export async function registerRoutes(
       }
 
       const customer = await storage.getCustomer(Number(input.customerId));
-      if (!customer) {
+      if (!customer || customer.companyId !== companyId) {
         return res.status(400).json({ message: "The selected customer was not found" });
+      }
+      if ((input as any).relatedInvoiceId) {
+        const related = await storage.getInvoice(Number((input as any).relatedInvoiceId));
+        if (!related || related.companyId !== companyId) {
+          return res.status(400).json({ message: "The related invoice does not belong to this company" });
+        }
       }
       markPerf("prefetch_done");
 
@@ -12608,7 +13131,7 @@ export async function registerRoutes(
         customerId: input.customerId,
         asOf: input.issueDate instanceof Date ? input.issueDate : new Date(),
         priceExchangeRate,
-        declared: input as any,
+        declared: { discountAmount: input.discountAmount },
       });
       if (priceExchangeRate !== undefined) input.exchangeRate = priceExchangeRate.toFixed(6);
       (input as any).items = computed.items;
@@ -13128,236 +13651,26 @@ export async function registerRoutes(
         return res.status(403).json({ message: "You do not have permission to download scripts for this company" });
       }
 
-      const XLSX = await import("xlsx");
-
       const company = await storage.getCompany(companyId);
       if (!company) return res.status(404).json({ message: "Company not found" });
 
-      // Pull all fiscalized invoices, credit notes, debit notes from this company
-      const allInvoices = await storage.getInvoices(companyId);
-      // Successful fiscalization is recorded as syncedWithFdms/fiscalCode, and
-      // fdmsStatus uses "Fiscalized"/"issued" — never "Approved".
-      const FISCALIZED_STATUSES = new Set(["fiscalized", "issued", "approved"]);
-      const fiscalized = allInvoices.filter((inv: any) =>
-        inv.syncedWithFdms === true ||
-        (typeof inv.fiscalCode === "string" && inv.fiscalCode.length > 0) ||
-        FISCALIZED_STATUSES.has(String(inv.fdmsStatus || "").trim().toLowerCase())
-      );
-
-      const toRow = (inv: any) => ({
-        "Invoice Number": inv.invoiceNumber || "",
-        "Transaction Type": inv.transactionType || "FiscalInvoice",
-        "Issue Date": inv.issueDate ? new Date(inv.issueDate).toLocaleDateString() : "",
-        "Customer Name": inv.customerName || "",
-        "Buyer TIN": inv.buyerTin || "",
-        "Currency": inv.currency || "",
-        "Subtotal": Number(inv.subtotal || 0).toFixed(2),
-        "Tax Amount": Number(inv.taxAmount || 0).toFixed(2),
-        "Total": Number(inv.total || 0).toFixed(2),
-        "Status": inv.status || "",
-        "FDMS Status": inv.fdmsStatus || "",
-        "Fiscal Code": inv.fiscalCode || "",
-        "Receipt Counter": inv.receiptCounter ?? "",
-        "Receipt Global No": inv.receiptGlobalNo ?? "",
-        "Related Invoice": inv.relatedInvoiceId ? `#${inv.relatedInvoiceId}` : "",
-        "Device Serial No": (company as any).fdmsDeviceSerialNo || "",
-      });
-
-      const invoiceDocs = fiscalized.filter((inv: any) => !inv.transactionType || inv.transactionType === "FiscalInvoice");
-      const creditNoteDocs = fiscalized.filter((inv: any) => inv.transactionType === "CreditNote");
-      const debitNoteDocs = fiscalized.filter((inv: any) => inv.transactionType === "DebitNote");
-
-      const invoiceRows = invoiceDocs.map(toRow);
-      const creditNoteRows = creditNoteDocs.map(toRow);
-      const debitNoteRows = debitNoteDocs.map(toRow);
-
-      const wb = XLSX.utils.book_new();
-
-      // Official ZIMRA 22 Columns in exact order requested:
-      // Taxpayer TIN | Taxpayer name | VAT number | Email | Trade name | Contact phone No | E-mail | Province | Street | House No | City | Region | Station | Serial No | Model name | Supplier | Serial No | Device ID | INVOICE | CREDIT NOTE | DEBIT NOTE | ZIMRA COMMENTS
-      const regHeaders = [
-        "Taxpayer TIN",
-        "Taxpayer name",
-        "VAT number",
-        "Email",
-        "Trade name",
-        "Contact phone No",
-        "E-mail",
-        "Province",
-        "Street",
-        "House No",
-        "City",
-        "Region",
-        "Station",
-        "Serial No",
-        "Model name",
-        "Supplier",
-        "Serial No",
-        "Device ID",
-        "INVOICE",
-        "CREDIT NOTE",
-        "DEBIT NOTE",
-        "ZIMRA COMMENTS",
-      ];
-
-      // Address resolution. companies has no houseNo/street/province/region/station
-      // columns, so derive what we can from `address` and keep the ZIMRA defaults.
-      const rawAddress = String(company.address || "").trim();
-      const houseNo = rawAddress.match(/^(\d+[\w-]*)/)?.[1] || "";
-      const street = rawAddress;
-      const city = String(company.city || "Harare");
-      const province = city;
-      const region = "Region 1 Small Clients Office";
-      const station = "SCO Kurima";
-      // Branches may override the fiscal device; prefer the requested branch.
       const branchId = getBranchId(req);
-      const activeBranch = branchId ? await storage.getBranch(branchId) : null;
-      const serialNo = String(
-        activeBranch?.fdmsDeviceSerialNo || (company as any).fdmsDeviceSerialNo || ""
+      const branch = branchId ? await storage.getBranch(branchId) : null;
+      const deviceBranch = branch?.companyId === companyId && hasDedicatedBranchFiscalDevice(branch)
+        ? branch
+        : null;
+      const invoices = await storage.getInvoices(companyId);
+      const { createZimraProductionApplication } = await import("./lib/zimra-production-application.js");
+      const application = await createZimraProductionApplication(
+        company,
+        deviceBranch ?? company,
+        deviceBranch ? invoices.filter((invoice) => invoice.branchId === deviceBranch.id) : invoices,
       );
-      const deviceId = String(activeBranch?.fdmsDeviceId || company.fdmsDeviceId || "");
-      const tradeName = String(company.tradingName || company.name || "");
-      const contactPhone = String(company.phone || "");
-      const email = String(company.email || "");
-      const vatNumber = String(company.vatNumber || "");
-      const tin = String(company.tin || "");
-      const modelName = "Server";
-      const supplier = "Self (Server to Server)";
+      const companyName = company.name.replace(/[^a-z0-9 -]+/gi, "_").trim() || String(companyId);
+      const filename = `APPLICATION FOR PRODUCTION ${companyName}.xlsx`;
 
-      // Pair documents by row index
-      const maxRows = Math.max(invoiceDocs.length, creditNoteDocs.length, debitNoteDocs.length, 1);
-      const regDataRows: any[][] = [];
-
-      for (let i = 0; i < maxRows; i++) {
-        const invNo = invoiceDocs[i]?.invoiceNumber || (i === 0 ? "INV-001" : "");
-        const cnNo = creditNoteDocs[i]?.invoiceNumber || (i === 0 ? "CN-001" : "");
-        const dnNo = debitNoteDocs[i]?.invoiceNumber || (i === 0 ? "DN-001" : "");
-
-        regDataRows.push([
-          tin,
-          company.name || "",
-          vatNumber,
-          email,
-          tradeName,
-          contactPhone,
-          email,
-          province,
-          street,
-          houseNo,
-          city,
-          region,
-          station,
-          serialNo,
-          modelName,
-          supplier,
-          serialNo,
-          deviceId,
-          invNo,
-          cnNo,
-          dnNo,
-          "", // ZIMRA COMMENTS
-        ]);
-      }
-
-      const regWs = XLSX.utils.aoa_to_sheet([regHeaders, ...regDataRows]);
-      XLSX.utils.book_append_sheet(wb, regWs, "Registration Details");
-
-      // Official ZIMRA Reference sheets
-      const regionsList = [
-        ["Region 1 Large Clients Office"],
-        ["Region 1 Medium Clients Office"],
-        ["Region 1 Small Clients Office"],
-        ["Region 2"],
-        ["Region 3"],
-      ];
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(regionsList), "Regions");
-
-      const stationsList = [
-        ["Beitbrigde"],
-        ["Bindura"],
-        ["Chinhoyi"],
-        ["Chipinge"],
-        ["Chiredzi"],
-        ["Gwanda"],
-        ["Gweru"],
-        ["Hwange"],
-        ["Kadoma"],
-        ["Kariba"],
-        ["Kwekwe"],
-        ["LCO Kurima"],
-        ["Marondera"],
-        ["Masvingo"],
-        ["MCO Kurima"],
-        ["Mutare"],
-        ["Rusape"],
-        ["SCO Kurima"],
-        ["Victoria Falls Town Office"],
-        ["Zvishavane"],
-        ["harare"],
-      ];
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(stationsList), "Stations");
-
-      const suppliersList = [
-        ["Axis Solutions"],
-        ["Cortech Solutions"],
-        ["Fiscal Revenue Solutions"],
-        ["Fiscal Support Services"],
-        ["Global Horizons"],
-        ["JUST IT"],
-        ["Microware"],
-        ["Self (Server to Server)"],
-        ["Chips(Server to Server)"],
-      ];
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(suppliersList), "Suppliers");
-
-      const modelNamesList = [
-        ["ELTRADE A3"],
-        ["ELTRADE B1"],
-        ["ELTRADE CC300"],
-        ["ELTRADE PRP 250F"],
-        ["ELTRADE TM-T810F"],
-        ["INCOTEX 118"],
-        ["Revmax"],
-        ["Tracksol001"],
-        ["Tracksol003"],
-        ["VFD"],
-        ["Server"],
-      ];
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(modelNamesList), "Model Names");
-
-      // Audit & log sheets
-      const addSheet = (name: string, rows: any[]) => {
-        const ws = rows.length > 0
-          ? XLSX.utils.json_to_sheet(rows)
-          : XLSX.utils.aoa_to_sheet([["No fiscalized documents found for this type."]]);
-        XLSX.utils.book_append_sheet(wb, ws, name);
-      };
-
-      addSheet("Fiscal Invoices", invoiceRows);
-      addSheet("Credit Notes", creditNoteRows);
-      addSheet("Debit Notes", debitNoteRows);
-
-      // Summary sheet
-      const summaryRows = [
-        { "Field": "Company Name", "Value": company.name || "" },
-        { "Field": "TIN", "Value": company.tin || "" },
-        { "Field": "Device Serial No", "Value": (company as any).fdmsDeviceSerialNo || "" },
-        { "Field": "Device ID", "Value": company.fdmsDeviceId || "" },
-        { "Field": "Environment", "Value": (company as any).zimraEnvironment || "test" },
-        { "Field": "Total Fiscalized Invoices", "Value": invoiceRows.length },
-        { "Field": "Total Credit Notes", "Value": creditNoteRows.length },
-        { "Field": "Total Debit Notes", "Value": debitNoteRows.length },
-        { "Field": "Generated At", "Value": new Date().toISOString() },
-      ];
-      const summaryWs = XLSX.utils.json_to_sheet(summaryRows);
-      XLSX.utils.book_append_sheet(wb, summaryWs, "Summary");
-
-      const filename = `zimra_test_scripts_${company.name?.replace(/\s+/g, "_") || companyId}_${Date.now()}.xlsx`;
-      const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
-
-      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-      res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-      res.send(buf);
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ ...application, filename });
     } catch (err: any) {
       console.error("ZIMRA sample script download error:", err);
       res.status(500).json({ message: err.message || "Failed to generate ZIMRA script workbook" });
@@ -13372,27 +13685,6 @@ export async function registerRoutes(
 
       if (!(await checkCompanyAccess(storage, req.user, existingInvoice.companyId))) {
         return res.status(403).json({ message: "Forbidden" });
-      }
-
-      const blockReasons = invoiceImmutabilityReasons(existingInvoice);
-      const [postedEntry] = await db
-        .select({ id: journalEntries.id })
-        .from(journalEntries)
-        .where(and(
-          eq(journalEntries.referenceType, "INVOICE"),
-          eq(journalEntries.referenceId, String(invoiceId)),
-          ne(journalEntries.status, "VOID"),
-        ))
-        .limit(1);
-      if (postedEntry) blockReasons.push("posted to the general ledger");
-      if (blockReasons.length) {
-        await logAction(existingInvoice.companyId, (req as any).user?.id || "system", "INVOICE_UPDATE_BLOCKED", "invoice", String(invoiceId), {
-          reasons: blockReasons,
-        });
-        return res.status(409).json({
-          message: "Issued, posted or fiscalized invoices are immutable. Use a credit note, debit note or reversal instead.",
-          reasons: blockReasons,
-        });
       }
 
       const attemptedServerFields = Object.keys(req.body || {}).filter((key) =>
@@ -13422,21 +13714,21 @@ export async function registerRoutes(
       const requestedStatus = input.status ? String(input.status).toLowerCase() : currentStatus;
       const isIssueTransition = requestedStatus === "issued" &&
         DRAFT_INVOICE_STATUSES.has(currentStatus);
-      const draftNoteId = isIssueTransition && currentStatus === "draft" &&
-        (existingInvoice.transactionType === "CreditNote" || existingInvoice.transactionType === "DebitNote")
-        ? invoiceId : undefined;
-      const invalidStatusTransition =
-        !SERVER_EDITABLE_INVOICE_STATUSES.has(requestedStatus) ||
-        (currentStatus === "issued" && requestedStatus !== "issued");
-      if (invalidStatusTransition) {
-        await logAction(existingInvoice.companyId, (req as any).user?.id || "system", "INVOICE_UPDATE_BLOCKED", "invoice", String(invoiceId), {
-          reasons: [`requested status ${requestedStatus}`],
-        });
-        return res.status(409).json({
-          message: currentStatus === "issued"
-            ? "Issued invoices can be corrected in place but cannot change status. Use a credit note, debit note or reversal for posted documents."
-            : "Only draft, quote or issued invoices can be edited. Use a credit note, debit note or reversal for posted documents.",
-        });
+      let draftNoteId: number | undefined;
+      if (isIssueTransition && currentStatus === "draft" &&
+        (existingInvoice.transactionType === "CreditNote" || existingInvoice.transactionType === "DebitNote")) {
+        const [journal] = await db.select({ id: journalEntries.id }).from(journalEntries).where(and(
+          eq(journalEntries.companyId, existingInvoice.companyId),
+          eq(journalEntries.referenceType, "INVOICE"),
+          eq(journalEntries.referenceId, String(invoiceId)),
+          ne(journalEntries.status, "VOID"),
+        )).limit(1);
+        if (!journal && !invoiceFiscalEvidence(existingInvoice).length) draftNoteId = invoiceId;
+      }
+      if (requestedStatus !== currentStatus && !isIssueTransition &&
+        !(DRAFT_INVOICE_STATUSES.has(currentStatus) && DRAFT_INVOICE_STATUSES.has(requestedStatus)) &&
+        requestedStatus !== "issued") {
+        return res.status(409).json({ message: "This invoice status change is unavailable." });
       }
 
       const lineSource = input.items || existingInvoice.items || [];
@@ -13459,9 +13751,6 @@ export async function registerRoutes(
         asOf: input.issueDate instanceof Date ? input.issueDate : new Date(input.issueDate || existingInvoice.issueDate || Date.now()),
         priceExchangeRate,
         declared: {
-          subtotal: input.subtotal,
-          taxAmount: input.taxAmount,
-          total: input.total,
           discountAmount: input.discountAmount ?? savedHeaderDiscount,
         },
       });
@@ -13473,10 +13762,24 @@ export async function registerRoutes(
         "customerName", "customerPhone", "deliveryAddress", "deliveryNotes", "diningOption",
         "covers", "departmentId", "costCenterId", "locationId", "status",
       ];
+      if (input.customerId != null) {
+        const cust = await storage.getCustomer(Number(input.customerId));
+        if (!cust || cust.companyId !== existingInvoice.companyId) {
+          return res.status(400).json({ message: "The selected customer does not belong to this company" });
+        }
+      }
+      if ((input as any).relatedInvoiceId != null) {
+        const related = await storage.getInvoice(Number((input as any).relatedInvoiceId));
+        if (!related || related.companyId !== existingInvoice.companyId) {
+          return res.status(400).json({ message: "The related invoice does not belong to this company" });
+        }
+      }
+
       const updateData: Record<string, any> = {};
       for (const key of editableFields) {
         if ((input as any)[key] !== undefined) updateData[key] = (input as any)[key];
       }
+      if (requestedStatus === "issued" && !isIssueTransition) updateData.status = existingInvoice.status;
       updateData.subtotal = computed.subtotal.toFixed(2);
       updateData.taxAmount = computed.taxAmount.toFixed(2);
       updateData.total = computed.total.toFixed(2);
@@ -13874,12 +14177,12 @@ export async function registerRoutes(
   });
 
   // Currency Routes
-  app.get(api.currencies.list.path, requireAuth, async (req, res) => {
+  app.get(api.currencies.list.path, requireCompanyAuth, async (req, res) => {
     const currencies = await storage.getCurrencies(Number(req.params.companyId));
     res.json(currencies);
   });
 
-  app.post(api.currencies.create.path, requireAuth, async (req, res) => {
+  app.post(api.currencies.create.path, requireCompanyAuth, async (req, res) => {
     try {
       const input = api.currencies.create.input.parse(req.body);
       const currency = await storage.createCurrency({
@@ -13899,8 +14202,12 @@ export async function registerRoutes(
   app.patch(api.currencies.update.path, requireAuth, async (req, res) => {
     try {
       const id = Number(req.params.id);
+      const [existing] = await db.select({ companyId: currencies.companyId }).from(currencies).where(eq(currencies.id, id)).limit(1);
+      if (!existing) return res.status(404).json({ message: "Currency not found" });
+      if (!(await checkCompanyAccess(storage, req.user, existing.companyId))) return res.status(403).json({ message: "Forbidden" });
       const input = api.currencies.update.input.parse(req.body);
-      const updated = await storage.updateCurrency(id, input);
+      const { companyId: _ignoreCompanyId, ...safeInput } = input as any;
+      const updated = await storage.updateCurrency(id, safeInput);
       if (!updated) return res.status(404).json({ message: "Currency not found" });
       res.json(updated);
     } catch (err) {
@@ -13911,7 +14218,11 @@ export async function registerRoutes(
 
   app.delete(api.currencies.delete.path, requireAuth, async (req, res) => {
     try {
-      await storage.deleteCurrency(Number(req.params.id));
+      const id = Number(req.params.id);
+      const [existing] = await db.select({ companyId: currencies.companyId }).from(currencies).where(eq(currencies.id, id)).limit(1);
+      if (!existing) return res.status(404).json({ message: "Currency not found" });
+      if (!(await checkCompanyAccess(storage, req.user, existing.companyId))) return res.status(403).json({ message: "Forbidden" });
+      await storage.deleteCurrency(id);
       res.status(204).end();
     } catch (err) {
       console.error(err);
@@ -14088,6 +14399,10 @@ export async function registerRoutes(
       const originalInvoice = await storage.getInvoice(id);
       if (!originalInvoice) return res.status(404).json({ message: "Invoice not found" });
 
+      if (!(await checkCompanyAccess(storage, req.user, originalInvoice.companyId))) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+
       // Permission check: invoices.void required
       const voidUserId = (req as any).user?.id;
       const voidIsSuperAdmin = !!(req as any).user?.isSuperAdmin;
@@ -14228,8 +14543,7 @@ export async function registerRoutes(
       const company = await storage.getCompany(invoice.companyId);
       const emailSettings = company?.emailSettings as any; // Cast jsonb to any or specific interface
 
-      console.log("[DEBUG] Email Route - Company ID:", invoice.companyId);
-      console.log("[DEBUG] Email Route - Email Settings:", JSON.stringify(emailSettings, null, 2));
+      console.log("[DEBUG] Email Route - Company ID:", invoice.companyId, "Provider:", emailSettings?.provider || "default");
       console.log("[DEBUG] Email Route - Target Email:", email);
 
       await sendInvoiceEmail(email, invoice.invoiceNumber, pdfBuffer, emailSettings);
@@ -14280,8 +14594,7 @@ export async function registerRoutes(
       const hasAccess = await checkCompanyAccess(storage, req.user, invoice.companyId);
       if (!hasAccess) return res.status(403).json({ message: "Forbidden" });
 
-      // Older drafts can already have a posted journal. Let the client offer
-      // fiscalization of the saved document while keeping its values locked.
+      // Older drafts can already have a posted journal and can be fiscalized directly.
       const [activeJournal] = invoice.status === "draft" ? await db
         .select({ status: journalEntries.status })
         .from(journalEntries)
@@ -14293,9 +14606,7 @@ export async function registerRoutes(
         ))
         .limit(1) : [];
 
-      const draftIssueBlockedReasons = invoice.status === "draft" ? invoiceImmutabilityReasons(invoice) : [];
-      if (activeJournal) draftIssueBlockedReasons.push("a general-ledger entry already exists");
-      res.json({ ...invoice, hasPostedJournal: activeJournal?.status === "POSTED", draftIssueBlockedReasons });
+      res.json({ ...invoice, hasPostedJournal: activeJournal?.status === "POSTED" });
     } catch (err) {
       console.error(err);
       res.status(500).json({ message: "Failed to fetch invoice" });
@@ -14311,7 +14622,7 @@ export async function registerRoutes(
       const hasAccess = await checkCompanyAccess(storage, req.user, invoice.companyId);
       if (!hasAccess) return res.status(403).json({ message: "Forbidden" });
 
-      const blockReasons = invoiceImmutabilityReasons(invoice);
+      const blockReasons = invoiceDeletionReasons(invoice);
       const [postedEntry] = await db
         .select({ id: journalEntries.id })
         .from(journalEntries)
@@ -14481,6 +14792,10 @@ export async function registerRoutes(
       const invoiceId = Number(req.params.invoiceId);
       const invoice = await invoiceForRequester(req, res, invoiceId);
       if (!invoice) return;
+      if (!(await requireAccountingPermission(req, res, invoice.companyId, "accounting.receipts"))) return;
+      if (invoice.vehicle?.itemizedAgencyInvoice) {
+        return res.status(409).json({ message: "Record this payment on the vehicle’s Customer Payments tab." });
+      }
 
       // Validate input
       const input = api.payments.create.input.parse(req.body);
@@ -14552,10 +14867,13 @@ export async function registerRoutes(
       const payment = await storage.getPayment(Number(req.params.id));
       if (!payment) return res.status(404).json({ message: "Payment not found" });
 
-      // IDOR check: verify user has access to this payment's company
-      if (payment.companyId) {
+      // IDOR + permission check: never allow null-company bypass
+      if (!payment.companyId) {
+        if (!(req.user as any)?.isSuperAdmin) return res.status(403).json({ message: "Forbidden" });
+      } else {
         const hasAccess = await checkCompanyAccess(storage, req.user, payment.companyId);
         if (!hasAccess) return res.status(403).json({ message: "Forbidden" });
+        if (!(await requireAccountingPermission(req, res, payment.companyId, "accounting.receipts"))) return;
       }
 
       // A receipt with ledger, clearing or allocation history is a financial
@@ -14652,6 +14970,9 @@ export async function registerRoutes(
   app.get("/api/customers/:id/statement", requireAuth, async (req, res) => {
     try {
       const customerId = Number(req.params.id);
+      const [cust] = await db.select({ companyId: customers.companyId }).from(customers).where(eq(customers.id, customerId)).limit(1);
+      if (!cust) return res.status(404).json({ message: "Customer not found" });
+      if (!(await checkCompanyAccess(storage, req.user, cust.companyId))) return res.status(403).json({ message: "Forbidden" });
       const { startDate, endDate, currency } = req.query;
 
       if (!startDate || !endDate) {
@@ -14802,9 +15123,19 @@ export async function registerRoutes(
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.view"))) return;
       const customerId = Number(req.params.customerId);
+      if (!Number.isInteger(customerId) || customerId <= 0) return res.status(400).json({ message: "Invalid customer ID" });
       const [receiptTotals, allocationTotals] = await Promise.all([
-        db.select({ total: sql<number>`coalesce(sum(${payments.amount}), 0)` }).from(payments).leftJoin(invoices, eq(payments.invoiceId, invoices.id)).where(and(eq(payments.companyId, companyId), or(eq(invoices.customerId, customerId), isNull(payments.invoiceId)))),
-        db.select({ total: sql<number>`coalesce(sum(${paymentAllocations.amount}), 0)` }).from(paymentAllocations).innerJoin(invoices, eq(paymentAllocations.invoiceId, invoices.id)).where(and(eq(paymentAllocations.companyId, companyId), eq(invoices.customerId, customerId), isNull(paymentAllocations.reversedAt))),
+        db.select({ total: sql<number>`coalesce(sum(${payments.amount}), 0)` })
+          .from(payments)
+          .leftJoin(invoices, eq(payments.invoiceId, invoices.id))
+          .where(and(
+            eq(payments.companyId, companyId),
+            or(eq(payments.customerId, customerId), eq(invoices.customerId, customerId)),
+          )),
+        db.select({ total: sql<number>`coalesce(sum(${paymentAllocations.amount}), 0)` })
+          .from(paymentAllocations)
+          .innerJoin(invoices, eq(paymentAllocations.invoiceId, invoices.id))
+          .where(and(eq(paymentAllocations.companyId, companyId), eq(invoices.customerId, customerId), isNull(paymentAllocations.reversedAt))),
       ]);
       res.json({
         received: Number(receiptTotals[0]?.total || 0),
@@ -15055,13 +15386,22 @@ export async function registerRoutes(
   });
 
   // --- Subscription Routes ---
+  const ANNUAL_SUBSCRIPTION_PRICE = Number(process.env.ANNUAL_SUBSCRIPTION_PRICE || 150);
+
   app.post("/api/companies/:id/subscriptions/initiate", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = req.params.id ? Number(req.params.id) : (req as any).apiKeyCompanyId;
-      const { amount, macAddress, email, serialNo: manualSerial } = req.body;
+      const { macAddress, email, serialNo: manualSerial } = req.body;
       const company = await storage.getCompany(companyId);
 
       if (!company) return res.status(404).json({ message: "Company not found" });
+
+      if (!(req as any).apiKeyCompanyId && !req.user?.isSuperAdmin) {
+        const membership = await storage.getCompanyMembership(req.user!.id, companyId);
+        if (!membership || (membership.legacyRole !== "owner" && membership.legacyRole !== "admin")) {
+          return res.status(403).json({ message: "Forbidden: Owner or admin access required to manage subscriptions" });
+        }
+      }
 
       const serialNo = manualSerial || company.fdmsDeviceSerialNo;
       if (!serialNo) {
@@ -15072,7 +15412,7 @@ export async function registerRoutes(
         companyId,
         serialNo,
         macAddress,
-        amount || 150, // Default $150/year as per requirements
+        ANNUAL_SUBSCRIPTION_PRICE,
         email || company.email || "billing@example.com"
       );
 
@@ -15095,6 +15435,11 @@ export async function registerRoutes(
   app.get("/api/subscriptions/:reference/status", requireAuth, async (req, res) => {
     try {
       const { reference } = req.params;
+      const subscription = await storage.getSubscriptionByReference(reference);
+      if (!subscription) return res.status(404).json({ message: "Subscription not found" });
+      if (!(await checkCompanyAccess(storage, req.user, subscription.companyId))) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
       const status = await paynowService.checkStatus(reference);
       res.json({ status });
     } catch (error: any) {
@@ -15155,7 +15500,15 @@ export async function registerRoutes(
 
   // PIN Management
   // User Management
-  app.post("/api/auth/forgot-password", async (req, res) => {
+  const passwordResetLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: "Too many attempts, please try again later" },
+  });
+
+  app.post("/api/auth/forgot-password", passwordResetLimiter, async (req, res) => {
     try {
       const { email } = req.body;
       if (!email) return res.status(400).json({ message: "Email is required" });
@@ -15164,7 +15517,8 @@ export async function registerRoutes(
       const user = await storage.getUserByEmail(email.trim().toLowerCase());
       if (user) {
         const token = await storage.createResetToken(user.id);
-        const resetUrl = `${req.protocol}://${req.get('host')}/reset-password?token=${token}`;
+        const appOrigin = (process.env.APP_URL || process.env.PUBLIC_APP_URL || "https://fiscalstack.co.zw").replace(/\/+$/, "");
+        const resetUrl = `${appOrigin}/reset-password?token=${encodeURIComponent(token)}`;
 
         const { Resend } = await import("resend");
         const apiKey = process.env.RESEND_API_KEY;
@@ -15191,7 +15545,7 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/auth/reset-password", async (req, res) => {
+  app.post("/api/auth/reset-password", passwordResetLimiter, async (req, res) => {
     try {
       const { token, newPassword } = req.body;
       if (!token || !newPassword) return res.status(400).json({ message: "Token and password required" });
@@ -15206,6 +15560,7 @@ export async function registerRoutes(
       // Hash and update the password
       const hashedPassword = await bcrypt.hash(newPassword, 10);
       await storage.updateUser(userId, { password: hashedPassword, passwordChanged: true });
+      await db.delete(refreshTokens).where(eq(refreshTokens.userId, userId));
 
       // Mark token as used
       await storage.consumeResetToken(token);
@@ -15280,7 +15635,7 @@ export async function registerRoutes(
   });
 
   // Advanced Reporting Routes
-  app.get("/api/reports/summary/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/summary/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const range = parseReportRange(req.query, { default: "all" });
@@ -15294,7 +15649,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/reports/charts/revenue/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/charts/revenue/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const range = parseReportRange(req.query, { default: "all" });
@@ -15308,7 +15663,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/reports/charts/sales-by-category/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/charts/sales-by-category/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const range = parseReportRange(req.query, { default: "all" });
@@ -15322,7 +15677,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/reports/charts/sales-by-payment-method/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/charts/sales-by-payment-method/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const range = parseReportRange(req.query, { default: "all" });
@@ -15336,7 +15691,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/reports/charts/sales-by-user/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/charts/sales-by-user/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const range = parseReportRange(req.query, { default: "all" });
@@ -15350,7 +15705,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/reports/sales/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/sales/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const range = parseReportRange(req.query, { default: "all" });
@@ -15368,7 +15723,7 @@ export async function registerRoutes(
   });
 
   // Excel Exports
-  app.get("/api/reports/export/sales/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/export/sales/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const range = parseReportRange(req.query, { default: "all" });
@@ -15406,7 +15761,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/reports/export/expenses/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/export/expenses/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const data = await storage.getExpenses(companyId);
@@ -15433,7 +15788,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/reports/export/financial/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/export/financial/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const range = parseOptionalRange(req.query);
@@ -15472,7 +15827,7 @@ export async function registerRoutes(
   });
 
   // Operational Metrics
-  app.get("/api/reports/operational-metrics/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/operational-metrics/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const range = parseReportRange(req.query, { default: "all" });
@@ -15487,7 +15842,7 @@ export async function registerRoutes(
   });
 
   // Stock Alerts
-  app.get("/api/reports/stock-alerts/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/stock-alerts/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const data = await storage.getLowStockItems(companyId, getBranchId(req));
@@ -15498,7 +15853,7 @@ export async function registerRoutes(
   });
 
   // Stock on Hand
-  app.get("/api/reports/inventory/stock-on-hand/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/inventory/stock-on-hand/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const ownerGroupScope = await getUserOwnerGroupScope((req.user as any)?.id);
@@ -15511,7 +15866,7 @@ export async function registerRoutes(
   });
 
   // Inventory Movements
-  app.get("/api/reports/inventory/movements/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/inventory/movements/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const range = parseReportRange(req.query, { default: "all" });
@@ -15528,7 +15883,7 @@ export async function registerRoutes(
   });
 
   // Stock Adjustments Report
-  app.get("/api/reports/inventory/adjustments/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/inventory/adjustments/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const range = parseReportRange(req.query, { default: "all" });
@@ -15545,7 +15900,7 @@ export async function registerRoutes(
   });
 
   // Purchase History
-  app.get("/api/reports/inventory/purchases/:id", requireAuth, async (req, res) => {
+  app.get("/api/reports/inventory/purchases/:id", requireCompanyAuth, async (req, res) => {
     try {
       const companyId = parseInt(req.params.id);
       const range = parseReportRange(req.query, { default: "all" });
@@ -15797,7 +16152,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/pos/reports/sales", requireAuth, async (req, res) => {
+  app.get("/api/pos/reports/sales", requireCompanyAuth, async (req, res) => {
     try {
       const user = req.user as any;
       const companyId = parseInt(req.query.companyId as string) || user.companyId;
@@ -15818,7 +16173,7 @@ export async function registerRoutes(
   });
 
   // Today's receipts for reprint (all POS sales by this cashier today)
-  app.get("/api/pos/last-receipt", requireAuth, async (req, res) => {
+  app.get("/api/pos/last-receipt", requireCompanyAuth, async (req, res) => {
     try {
       const user = req.user as any;
       const companyId = parseInt(req.query.companyId as string) || user.companyId;
@@ -15841,7 +16196,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/pos/my-sales", requireAuth, async (req, res) => {
+  app.get("/api/pos/my-sales", requireCompanyAuth, async (req, res) => {
     try {
       const user = req.user as any;
       const companyId = parseInt(req.query.companyId as string) || user.companyId;
@@ -15876,7 +16231,7 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/pos/all-sales", requireAuth, async (req, res) => {
+  app.get("/api/pos/all-sales", requireCompanyAuth, async (req, res) => {
     try {
       const user = req.user as any;
       const companyId = parseInt(req.query.companyId as string) || user.companyId;
@@ -15905,7 +16260,7 @@ export async function registerRoutes(
   });
 
   // Invoice search for Credit/Debit Note issuance — searches ALL company invoices
-  app.get("/api/pos/invoice-search", requireAuth, async (req, res) => {
+  app.get("/api/pos/invoice-search", requireCompanyAuth, async (req, res) => {
     try {
       const user = req.user as any;
       const companyId = parseInt(req.query.companyId as string) || user.companyId;
@@ -16790,10 +17145,56 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.coa.manage"))) return;
-      const account = await storage.createAccount({ ...req.body, companyId });
-      res.json(account);
+
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const code = String(body.code || "").trim();
+      const name = String(body.name || "").trim();
+      const type = String(body.type || "").trim().toUpperCase();
+      if (!code || !name) return res.status(400).json({ message: "Account code and name are required" });
+      if (!["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"].includes(type)) {
+        return res.status(400).json({ message: "Account type must be ASSET, LIABILITY, EQUITY, REVENUE, or EXPENSE" });
+      }
+      const defaultNormal = ["ASSET", "EXPENSE"].includes(type) ? "DEBIT" : "CREDIT";
+      const normalBalanceVal = body.normalBalance ? String(body.normalBalance).trim().toUpperCase() : defaultNormal;
+      if (!["DEBIT", "CREDIT"].includes(normalBalanceVal)) {
+        return res.status(400).json({ message: "normalBalance must be DEBIT or CREDIT" });
+      }
+
+      if (body.parentId != null && body.parentId !== "") {
+        const parent = await storage.getAccountById(companyId, Number(body.parentId));
+        if (!parent) return res.status(400).json({ message: "Parent account not found for this company" });
+      }
+      if (body.defaultCostCenterId != null && body.defaultCostCenterId !== "") {
+        const cc = await storage.getCostCenter(Number(body.defaultCostCenterId));
+        if (!cc || cc.companyId !== companyId) return res.status(400).json({ message: "Default cost center not found for this company" });
+      }
+      if (body.defaultDepartmentId != null && body.defaultDepartmentId !== "") {
+        const [dept] = await db.select({ id: departments.id }).from(departments)
+          .where(and(eq(departments.id, Number(body.defaultDepartmentId)), eq(departments.companyId, companyId))).limit(1);
+        if (!dept) return res.status(400).json({ message: "Default department not found for this company" });
+      }
+
+      const account = await storage.createAccount({
+        companyId,
+        code,
+        name,
+        type,
+        subType: body.subType ?? null,
+        category: body.category ?? null,
+        normalBalance: normalBalanceVal,
+        ifrsMappingTag: body.ifrsMappingTag ?? null,
+        cashFlowCategory: body.cashFlowCategory ?? null,
+        parentId: body.parentId ? Number(body.parentId) : null,
+        defaultCostCenterId: body.defaultCostCenterId ? Number(body.defaultCostCenterId) : null,
+        defaultDepartmentId: body.defaultDepartmentId ? Number(body.defaultDepartmentId) : null,
+        description: body.description ?? null,
+        isActive: body.isActive ?? true,
+        isControlAccount: !!body.isControlAccount,
+        isSystem: false,
+      } as any);
+      res.status(201).json(account);
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   };
 
@@ -16871,11 +17272,21 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.coa.manage"))) return;
+      const code = String(req.body.code || "").trim();
+      const name = String(req.body.name || "").trim();
+      if (!code || !name) return res.status(400).json({ message: "Cost center code and name are required" });
+      let parentId: number | null = null;
+      if (req.body.parentId != null && req.body.parentId !== "") {
+        parentId = Number(req.body.parentId);
+        if (!Number.isInteger(parentId) || parentId <= 0) return res.status(400).json({ message: "Invalid parentId" });
+        const parent = await storage.getCostCenter(parentId);
+        if (!parent || parent.companyId !== companyId) return res.status(400).json({ message: "Parent cost center not found for this company" });
+      }
       const [row] = await db.insert(costCenters).values({
         companyId,
-        parentId: req.body.parentId ? Number(req.body.parentId) : null,
-        code: String(req.body.code || "").trim(),
-        name: String(req.body.name || "").trim(),
+        parentId,
+        code,
+        name,
         description: req.body.description || null,
         isActive: req.body.isActive ?? true,
       }).returning();
@@ -16925,6 +17336,9 @@ export async function registerRoutes(
       const { from, to } = req.query;
       const dateFrom = from ? new Date(from as string) : undefined;
       const dateTo = to ? new Date(to as string) : undefined;
+      if ((dateFrom && Number.isNaN(dateFrom.getTime())) || (dateTo && Number.isNaN(dateTo.getTime()))) {
+        return res.status(400).json({ message: "Invalid date filter" });
+      }
       
       const branchId = getBranchId(req);
       const entries = await storage.getJournalEntries(companyId, dateFrom, dateTo, branchId);
@@ -16953,8 +17367,9 @@ export async function registerRoutes(
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.journal.create"))) return;
 
+      const sanitized = sanitizeManualJournalPayload(req.body);
       const draft = await storage.createJournalEntryDraft(companyId, {
-        ...req.body,
+        ...sanitized,
         createdBy: req.user?.id,
       });
       res.json(draft);
@@ -16972,12 +17387,26 @@ export async function registerRoutes(
       const userId = req.user?.id;
       const isSuperAdmin = !!req.user?.isSuperAdmin;
       const draftId = Number(req.params.id);
+      if (!Number.isInteger(draftId) || draftId <= 0) {
+        return res.status(400).json({ message: "Invalid journal draft ID" });
+      }
       const drafts = await storage.getJournalEntryDrafts(companyId);
       const draft = drafts.find((d) => d.id === draftId);
-      const draftAmount = (draft as any)?.lines?.reduce?.(
-        (sum: number, line: any) => sum + Math.max(Number(line.debit || 0), Number(line.credit || 0)),
-        0
-      ) ?? Number((draft as any)?.totalDebit || 0);
+      if (!draft) {
+        return res.status(404).json({ message: "Journal draft not found" });
+      }
+      if (draft.status !== "DRAFT") {
+        return res.status(409).json({ message: `Only DRAFT journal entries can be posted (current: ${draft.status})` });
+      }
+      // Evaluate voucher amount in base currency (sum of debits = 1x voucher value)
+      const draftLines: any[] = Array.isArray((draft as any).lines) ? (draft as any).lines : [];
+      const draftAmount = draftLines.reduce((sum: number, line: any) => {
+        const rate = Number(line.exchangeRate || 1);
+        const validRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
+        if (line.type === "DEBIT") return sum + Number(line.amount || 0) / validRate;
+        if (line.debit) return sum + Number(line.debit || 0) / validRate;
+        return sum;
+      }, 0);
       const access = await resolveActionAccess(
         userId,
         companyId,
@@ -17024,11 +17453,25 @@ export async function registerRoutes(
       const isSuperAdmin = !!req.user?.isSuperAdmin;
       const rawPayload = req.body && typeof req.body === "object" ? req.body : {};
       const journalLines = Array.isArray(rawPayload.lines) ? rawPayload.lines : [];
-      // Approval thresholds are calculated from the original submission before sanitizing.
-      const journalAmount = journalLines.reduce(
-        (sum: number, line: any) => sum + Math.max(Number(line.debit || 0), Number(line.credit || 0), Number(line.amount || 0)),
-        0
-      );
+      // Approval thresholds are calculated as 1x the voucher total (max of debits/credits in base currency).
+      const headerRate = Number(rawPayload.exchangeRate || 1);
+      const validHeaderRate = Number.isFinite(headerRate) && headerRate > 0 ? headerRate : 1;
+      let totalDebitBase = 0;
+      let totalCreditBase = 0;
+      for (const line of journalLines) {
+        const lineRate = Number(line?.exchangeRate || validHeaderRate);
+        const validRate = Number.isFinite(lineRate) && lineRate > 0 ? lineRate : 1;
+        const d = Number(line?.debit || 0);
+        const c = Number(line?.credit || 0);
+        const amt = Number(line?.amount || 0);
+        if (d > 0) totalDebitBase += d / validRate;
+        else if (c > 0) totalCreditBase += c / validRate;
+        else if (amt > 0) {
+          if (String(line?.type || "").toUpperCase() === "CREDIT") totalCreditBase += amt / validRate;
+          else totalDebitBase += amt / validRate;
+        }
+      }
+      const journalAmount = Math.max(totalDebitBase, totalCreditBase);
       const description = String(rawPayload.description || "Manual entry");
       const manualEntry = sanitizeManualJournalPayload(rawPayload);
       // Belt-and-braces: these fields are never client-owned on a manual journal.
@@ -17094,6 +17537,9 @@ export async function registerRoutes(
       
       const { date } = req.query;
       const asOfDate = date ? new Date(date as string) : undefined;
+      if (asOfDate && Number.isNaN(asOfDate.getTime())) {
+        return res.status(400).json({ message: "Invalid trial balance date" });
+      }
       
       const branchId = getBranchId(req);
       const costCenterId = await getCostCenterId(req, companyId);
@@ -17138,9 +17584,15 @@ export async function registerRoutes(
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.view"))) return;
       
       const { accountId, from, to } = req.query;
-      const accId = accountId && accountId !== 'all' ? parseInt(accountId as string) : undefined;
+      const accId = accountId && accountId !== 'all' ? Number(accountId) : undefined;
+      if (accId !== undefined && (!Number.isInteger(accId) || accId <= 0)) {
+        return res.status(400).json({ message: "Invalid accountId" });
+      }
       const dateFrom = from ? new Date(from as string) : undefined;
       const dateTo = to ? new Date(to as string) : undefined;
+      if ((dateFrom && Number.isNaN(dateFrom.getTime())) || (dateTo && Number.isNaN(dateTo.getTime()))) {
+        return res.status(400).json({ message: "Invalid date filter" });
+      }
       
       const branchId = getBranchId(req);
       const costCenterId = await getCostCenterId(req, companyId);
@@ -17157,30 +17609,50 @@ export async function registerRoutes(
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.cashbook"))) return;
 
-      const { fromAccountId, toAccountId, amount, reference, date, notes } = req.body;
-      
-      // We need to fetch account codes for the IDs provided — scoped to this
-      // company, because an account ID from another tenant is not a transfer
-      // the requester is allowed to see or fund.
-      const fromAcc = await storage.getAccountById(companyId, Number(fromAccountId));
-      const toAcc = await storage.getAccountById(companyId, Number(toAccountId));
+      const { fromAccountId, toAccountId, amount, reference, date, notes, currency = "USD", exchangeRate = 1 } = req.body;
+      const parsedFromId = Number(fromAccountId);
+      const parsedToId = Number(toAccountId);
+      const parsedAmount = Number(amount);
+      const parsedRate = Number(exchangeRate ?? 1);
+      if (!Number.isInteger(parsedFromId) || parsedFromId <= 0 || !Number.isInteger(parsedToId) || parsedToId <= 0) {
+        return res.status(400).json({ message: "Valid source and destination account IDs are required" });
+      }
+      if (parsedFromId === parsedToId) {
+        return res.status(400).json({ message: "Source and destination accounts must be different" });
+      }
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+        return res.status(400).json({ message: "Transfer amount must be a positive finite number" });
+      }
+      if (!Number.isFinite(parsedRate) || parsedRate <= 0) {
+        return res.status(400).json({ message: "Exchange rate must be a positive finite number" });
+      }
+      const entryDate = date ? new Date(date) : new Date();
+      if (Number.isNaN(entryDate.getTime())) {
+        return res.status(400).json({ message: "A valid transfer date is required" });
+      }
 
-      if (!fromAcc || !toAcc) throw new Error("Source or destination account not found");
+      const fromAcc = await storage.getAccountById(companyId, parsedFromId);
+      const toAcc = await storage.getAccountById(companyId, parsedToId);
 
+      if (!fromAcc || !toAcc) return res.status(404).json({ message: "Source or destination account not found" });
+
+      const curr = String(currency || "USD").trim().toUpperCase();
       const entry = await storage.postToLedger(companyId, {
         referenceType: "TRANSFER",
         referenceId: reference || `TRF-${Date.now()}`,
-        entryDate: date ? new Date(date) : new Date(),
+        entryDate,
         description: notes || "Funds Transfer",
+        currency: curr,
+        exchangeRate: parsedRate,
         lines: [
-          { accountCode: fromAcc.code, type: 'CREDIT', amount: Number(amount) },
-          { accountCode: toAcc.code, type: 'DEBIT', amount: Number(amount) }
+          { accountCode: fromAcc.code, type: 'CREDIT', amount: parsedAmount, currency: curr, exchangeRate: parsedRate },
+          { accountCode: toAcc.code, type: 'DEBIT', amount: parsedAmount, currency: curr, exchangeRate: parsedRate }
         ],
         createdBy: req.user?.id
       });
       res.json(entry);
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
 
@@ -17219,15 +17691,37 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.cashbook"))) return;
+      const type = String(req.body.type || "").toUpperCase();
+      if (type !== "PAYMENT" && type !== "RECEIPT") {
+        return res.status(400).json({ message: "Cashbook entry type must be RECEIPT or PAYMENT" });
+      }
+      const bankAccountId = Number(req.body.bankAccountId);
+      const counterpartyAccountId = Number(req.body.counterpartyAccountId);
+      const amount = Number(req.body.amount);
+      const entryDate = req.body.date ? new Date(req.body.date) : new Date();
+      if (!Number.isInteger(bankAccountId) || bankAccountId <= 0 || !Number.isInteger(counterpartyAccountId) || counterpartyAccountId <= 0) {
+        return res.status(400).json({ message: "Valid bankAccountId and counterpartyAccountId are required" });
+      }
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return res.status(400).json({ message: "A positive finite amount is required" });
+      }
+      if (Number.isNaN(entryDate.getTime())) {
+        return res.status(400).json({ message: "A valid entry date is required" });
+      }
       const entry = await storage.createCashTransaction({
         companyId,
-        type: req.body.type === "PAYMENT" ? "PAYMENT" : "RECEIPT",
-        bankAccountId: Number(req.body.bankAccountId),
-        counterpartyAccountId: Number(req.body.counterpartyAccountId),
-        amount: Number(req.body.amount),
-        date: req.body.date ? new Date(req.body.date) : new Date(),
-        description: String(req.body.description || "Cashbook entry"),
+        type,
+        bankAccountId,
+        counterpartyAccountId,
+        amount,
+        date: entryDate,
+        description: String(req.body.description || "Cashbook entry").trim() || "Cashbook entry",
         reference: req.body.reference,
+        currency: req.body.currency,
+        exchangeRate: req.body.exchangeRate != null ? Number(req.body.exchangeRate) : undefined,
+        branchId: req.body.branchId ? Number(req.body.branchId) : getBranchId(req),
+        method: req.body.method,
+        counterpartyName: req.body.counterpartyName,
         createdBy: req.user?.id,
       });
       res.status(201).json(entry);
@@ -17290,7 +17784,13 @@ export async function registerRoutes(
       const asOf = parseAsOfDate(req.query);
       if (!asOf.ok) return res.status(400).json({ message: asOf.message });
       const asOfDate = asOf.date;
-      const branchId = getBranchId(req);
+      const queryBranchId = req.query?.branchId && req.query.branchId !== "all" ? Number(req.query.branchId) : undefined;
+      let branchId = getBranchId(req);
+      if (!branchId && queryBranchId && Number.isInteger(queryBranchId) && queryBranchId > 0) {
+        const [b] = await db.select({ id: branches.id }).from(branches)
+          .where(and(eq(branches.id, queryBranchId), eq(branches.companyId, companyId))).limit(1);
+        if (b) branchId = b.id;
+      }
       const costCenterId = await getCostCenterId(req, companyId);
 
       // Use trial balance as the base data, narrowed by branch and/or cost center
@@ -17299,7 +17799,8 @@ export async function registerRoutes(
       if (branchId) {
         const tbFilters: any[] = [
           eq(journalEntries.companyId, companyId),
-          eq(ledgerEntries.branchId, branchId),
+          inArray(journalEntries.status, ["POSTED", "REVERSED"]),
+          or(eq(ledgerEntries.branchId, branchId), eq(journalEntries.branchId, branchId)),
           lte(journalEntries.entryDate, throughEndOfDay(asOfDate)),
         ];
         if (costCenterId) tbFilters.push(eq(ledgerEntries.costCenterId, costCenterId));
@@ -17310,8 +17811,8 @@ export async function registerRoutes(
             accountName: accounts.name,
             accountType: accounts.type,
             accountCategory: accounts.category,
-            debit: sql<number>`sum(case when ${ledgerEntries.type} = 'DEBIT' then ${ledgerEntries.amount} else 0 end)`,
-            credit: sql<number>`sum(case when ${ledgerEntries.type} = 'CREDIT' then ${ledgerEntries.amount} else 0 end)`,
+            debit: sql<number>`sum(case when ${ledgerEntries.type} = 'DEBIT' then coalesce(${ledgerEntries.baseAmount}, ${ledgerEntries.amount}) else 0 end)`,
+            credit: sql<number>`sum(case when ${ledgerEntries.type} = 'CREDIT' then coalesce(${ledgerEntries.baseAmount}, ${ledgerEntries.amount}) else 0 end)`,
           })
           .from(ledgerEntries)
           .innerJoin(journalEntries, eq(ledgerEntries.journalEntryId, journalEntries.id))
@@ -17459,7 +17960,7 @@ export async function registerRoutes(
       const cashBalance = tb
         .filter((line: any) => String(line.accountCode).startsWith("10"))
         .reduce((sum: number, line: any) => sum + Number(line.balance || 0), 0);
-      const currentPeriod = periods.find((period: any) => today >= new Date(period.startDate) && today <= new Date(period.endDate)) || null;
+      const currentPeriod = periods.find((period: any) => today >= new Date(period.startDate) && today <= throughEndOfDay(new Date(period.endDate))) || null;
       const unreconciledBankLines = await db.select({ count: sql<number>`count(*)` })
         .from(bankStatementLines)
         .innerJoin(bankStatements, eq(bankStatementLines.statementId, bankStatements.id))
@@ -17638,6 +18139,12 @@ export async function registerRoutes(
       }
 
       const result = await db.transaction(async (tx) => {
+        const [lockedCompany] = await tx.select().from(companies).where(eq(companies.id, companyId)).for("update");
+        const lockedSettings = accountingSettingsOf(lockedCompany);
+        if (lockedSettings.openingBalances?.locked) {
+          throw Object.assign(new Error("Opening balances are already posted and locked. Reverse the opening journal to make changes."), { statusCode: 409 });
+        }
+
         const entry = await storage.postToLedger(companyId, {
           entryDate: openingDate,
           description: `Opening balances as of ${format(openingDate, "yyyy-MM-dd")}`,
@@ -17649,7 +18156,7 @@ export async function registerRoutes(
           lines,
         }, tx);
 
-        const customerSubledgerDocs = [];
+        const customerSubledgerDocs: Array<{ customerId: number; customerName: string; invoiceId: number; amount: number }> = [];
         for (const row of customerBalances) {
           const amount = Number(row.amount || 0);
           const name = String(row.name || "").trim();
@@ -17667,9 +18174,11 @@ export async function registerRoutes(
             }).returning();
           }
 
+          const obIndex = customerSubledgerDocs.length + 1;
           const [invoice] = await tx.insert(invoices).values({
             companyId,
-                        invoiceNumber: `OB-AR-${customer.id}-${entry.id}`,
+            customerId: customer.id,
+            invoiceNumber: `OB-AR-${customer.id}-${entry.id}-${obIndex}`,
             issueDate: openingDate,
             dueDate: row.dueDate ? new Date(row.dueDate) : openingDate,
             subtotal: amount.toFixed(2),
@@ -17795,6 +18304,9 @@ export async function registerRoutes(
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.journal.reverse"))) return;
       const originalId = Number(req.params.id);
+      if (!Number.isInteger(originalId) || originalId <= 0) {
+        return res.status(400).json({ message: "Valid journal entry ID is required" });
+      }
       const reversalDate = req.body.date ? new Date(req.body.date) : new Date();
       if (Number.isNaN(reversalDate.getTime())) {
         return res.status(400).json({ message: "A valid reversal date is required" });
@@ -17804,6 +18316,9 @@ export async function registerRoutes(
       const [original] = await db.select().from(journalEntries).where(and(eq(journalEntries.id, originalId), eq(journalEntries.companyId, companyId)));
       if (!original) return res.status(404).json({ message: "Journal entry not found" });
       if (original.referenceType === "REVERSAL") return res.status(400).json({ message: "Reversal journals cannot be reversed again." });
+      if (original.status !== "POSTED") {
+        return res.status(400).json({ message: `Only POSTED journal entries can be reversed (current status: ${original.status}).` });
+      }
 
       const company = await storage.getCompany(companyId);
       const settings = accountingSettingsOf(company);
@@ -17836,16 +18351,30 @@ export async function registerRoutes(
           accountCode: accounts.code,
           type: ledgerEntries.type,
           amount: ledgerEntries.amount,
+          baseAmount: ledgerEntries.baseAmount,
+          currency: ledgerEntries.currency,
+          exchangeRate: ledgerEntries.exchangeRate,
+          memo: ledgerEntries.memo,
+          branchId: ledgerEntries.branchId,
+          departmentId: ledgerEntries.departmentId,
+          costCenterId: ledgerEntries.costCenterId,
+          segmentId: ledgerEntries.segmentId,
+          vatTypeId: ledgerEntries.vatTypeId,
+          vatAmount: ledgerEntries.vatAmount,
         })
           .from(ledgerEntries)
           .innerJoin(accounts, eq(ledgerEntries.accountId, accounts.id))
           .where(eq(ledgerEntries.journalEntryId, originalId));
 
+        const firstLine = originalLines[0];
         const posted = await storage.postToLedger(companyId, {
           entryDate: reversalDate,
           description: req.body.reason || `Reversal of journal ${originalId}: ${original.description}`,
           referenceType: "REVERSAL",
           referenceId: String(originalId),
+          branchId: original.branchId ?? undefined,
+          currency: firstLine?.currency || "USD",
+          exchangeRate: firstLine?.exchangeRate != null ? Number(firstLine.exchangeRate) : 1,
           postingKey: reversalPostingKey,
           createdBy: req.user?.id,
           deduplicate: true,
@@ -17853,8 +18382,25 @@ export async function registerRoutes(
             accountCode: line.accountCode,
             type: line.type === "DEBIT" ? "CREDIT" : "DEBIT",
             amount: Number(line.amount),
+            baseAmount: line.baseAmount != null ? Number(line.baseAmount) : undefined,
+            currency: line.currency || "USD",
+            exchangeRate: line.exchangeRate != null ? Number(line.exchangeRate) : 1,
+            memo: line.memo ?? undefined,
+            branchId: line.branchId ?? undefined,
+            departmentId: line.departmentId ?? undefined,
+            costCenterId: line.costCenterId ?? undefined,
+            segmentId: line.segmentId ?? undefined,
+            vatTypeId: line.vatTypeId ?? undefined,
+            vatAmount: line.vatAmount != null ? Number(line.vatAmount) : undefined,
           })),
         }, tx);
+
+        await tx.update(journalEntries)
+          .set({ status: "REVERSED" })
+          .where(and(eq(journalEntries.id, originalId), eq(journalEntries.companyId, companyId)));
+        await tx.update(journalEntries)
+          .set({ reversalOfJournalEntryId: originalId })
+          .where(and(eq(journalEntries.id, posted.id), eq(journalEntries.companyId, companyId)));
 
         if (isOpeningBalanceReversal) {
           const customerDocIds = (settings.openingBalances.customerSubledgerDocs || []).map((doc: any) => Number(doc.invoiceId)).filter(Boolean);
@@ -17905,11 +18451,14 @@ export async function registerRoutes(
 
       const filters: any[] = [
         eq(journalEntries.companyId, companyId),
+        inArray(journalEntries.status, ["POSTED", "REVERSED"]),
+        // Exclude automated year-end P&L closing sweeps so closed fiscal years show real P&L performance.
+        sql`NOT (coalesce(${journalEntries.referenceType}, '') = 'SYSTEM' AND coalesce(${journalEntries.referenceId}, '') = 'YEC-SWEEP')`,
         inArray(accounts.type, ["REVENUE", "EXPENSE"]),
       ];
       if (startDate) filters.push(gte(journalEntries.entryDate, startDate));
       if (endDate) filters.push(lte(journalEntries.entryDate, endDate));
-      if (branchId) filters.push(eq(ledgerEntries.branchId, branchId));
+      if (branchId) filters.push(or(eq(ledgerEntries.branchId, branchId), eq(journalEntries.branchId, branchId)));
       if (costCenterId) filters.push(eq(ledgerEntries.costCenterId, costCenterId));
 
       const rows = await db
@@ -17919,8 +18468,8 @@ export async function registerRoutes(
           accountName: accounts.name,
           accountType: accounts.type,
           accountCategory: accounts.category,
-          debit: sql<number>`sum(case when ${ledgerEntries.type} = 'DEBIT' then ${ledgerEntries.amount} else 0 end)`,
-          credit: sql<number>`sum(case when ${ledgerEntries.type} = 'CREDIT' then ${ledgerEntries.amount} else 0 end)`,
+          debit: sql<number>`sum(case when ${ledgerEntries.type} = 'DEBIT' then coalesce(${ledgerEntries.baseAmount}, ${ledgerEntries.amount}) else 0 end)`,
+          credit: sql<number>`sum(case when ${ledgerEntries.type} = 'CREDIT' then coalesce(${ledgerEntries.baseAmount}, ${ledgerEntries.amount}) else 0 end)`,
         })
         .from(ledgerEntries)
         .innerJoin(journalEntries, eq(ledgerEntries.journalEntryId, journalEntries.id))
@@ -18004,43 +18553,87 @@ export async function registerRoutes(
       const costCenterId = await getCostCenterId(req, companyId);
 
       // Build filters for journal entries in the period
-      const jeFilters: any[] = [eq(journalEntries.companyId, companyId)];
+      const jeFilters: any[] = [
+        eq(journalEntries.companyId, companyId),
+        inArray(journalEntries.status, ["POSTED", "REVERSED"]),
+      ];
       if (startDate) jeFilters.push(gte(journalEntries.entryDate, startDate));
       if (endDate) jeFilters.push(lte(journalEntries.entryDate, endDate));
-      if (branchId) jeFilters.push(eq(journalEntries.branchId, branchId));
+      if (branchId) jeFilters.push(or(eq(ledgerEntries.branchId, branchId), eq(journalEntries.branchId, branchId)));
       if (costCenterId) jeFilters.push(eq(ledgerEntries.costCenterId, costCenterId));
 
-      // Query ledger entries joined to accounts — classify by cashFlowCategory
+      // Query cash/bank (10xx) movements in base currency
       const rows = await db
         .select({
+          journalEntryId: journalEntries.id,
           accountId: accounts.id,
           accountCode: accounts.code,
           accountName: accounts.name,
           accountType: accounts.type,
-          cashFlowCategory: accounts.cashFlowCategory, // Operating, Investing, Financing
+          cashFlowCategory: accounts.cashFlowCategory,
           entryDate: journalEntries.entryDate,
           description: journalEntries.description,
           referenceType: journalEntries.referenceType,
           referenceId: journalEntries.referenceId,
           ledgerType: ledgerEntries.type,
-          amount: ledgerEntries.amount,
+          amount: sql<string>`coalesce(${ledgerEntries.baseAmount}, ${ledgerEntries.amount})`,
         })
         .from(ledgerEntries)
         .innerJoin(journalEntries, eq(ledgerEntries.journalEntryId, journalEntries.id))
         .innerJoin(accounts, eq(ledgerEntries.accountId, accounts.id))
         .where(and(
           ...jeFilters,
-          // Cash movement only: the 10xx cash & bank series. Other ASSET accounts
-          // (AR 12xx, inventory 13xx) would report a credit sale as cash coming in.
           eq(accounts.type, 'ASSET'),
           like(accounts.code, '10%'),
-          // Moving money between own bank accounts is not a cash flow.
           or(isNull(journalEntries.referenceType), ne(journalEntries.referenceType, 'TRANSFER')),
         ))
         .orderBy(journalEntries.entryDate);
 
+      // Classify each cash movement by its offsetting (non-10xx) account(s) per IAS 7
+      const journalIds = Array.from(new Set(rows.map((r) => r.journalEntryId)));
+      const contraCategoryByJournal = new Map<number, string>();
+      if (journalIds.length > 0) {
+        const contraRows = await db
+          .select({
+            journalEntryId: ledgerEntries.journalEntryId,
+            accountCode: accounts.code,
+            accountType: accounts.type,
+            accountCategory: accounts.category,
+            cashFlowCategory: accounts.cashFlowCategory,
+          })
+          .from(ledgerEntries)
+          .innerJoin(accounts, eq(ledgerEntries.accountId, accounts.id))
+          .where(and(
+            inArray(ledgerEntries.journalEntryId, journalIds),
+            sql`NOT (${accounts.type} = 'ASSET' AND ${accounts.code} LIKE '10%')`,
+          ));
+
+        const classifyContra = (c: { accountCode: string; accountType: string; accountCategory: string | null; cashFlowCategory: string | null }): "Investing" | "Financing" | "Operating" => {
+          const explicit = String(c.cashFlowCategory || "").toLowerCase();
+          if (explicit.includes("invest")) return "Investing";
+          if (explicit.includes("financ")) return "Financing";
+          const codeNum = parseInt(c.accountCode, 10);
+          const catLower = String(c.accountCategory || "").toLowerCase();
+          if (c.accountType === "ASSET" && (catLower.includes("non-current") || (Number.isFinite(codeNum) && codeNum >= 1500 && codeNum <= 1999))) {
+            return "Investing";
+          }
+          if (c.accountType === "EQUITY" || (c.accountType === "LIABILITY" && (catLower.includes("non-current") || (Number.isFinite(codeNum) && codeNum >= 2300 && codeNum <= 2999)))) {
+            return "Financing";
+          }
+          return "Operating";
+        };
+
+        for (const c of contraRows) {
+          const cat = classifyContra(c);
+          const existing = contraCategoryByJournal.get(c.journalEntryId);
+          // Prefer Investing / Financing over default Operating when a journal has multiple contra lines
+          if (!existing || (existing === "Operating" && cat !== "Operating")) {
+            contraCategoryByJournal.set(c.journalEntryId, cat);
+          }
+        }
+      }
+
       // DEBIT on a cash account = cash in, CREDIT = cash out.
-      // Map each entry to a category
       type CfLine = {
         date: Date;
         description: string;
@@ -18063,14 +18656,14 @@ export async function registerRoutes(
       for (const row of rows) {
         const isInflow = row.ledgerType === 'DEBIT';
         const amount = Number(row.amount);
-        // Default: Operating if no cashFlowCategory is set on the account
-        const cat = (row.cashFlowCategory || 'Operating').toLowerCase();
+        const resolvedCategory = contraCategoryByJournal.get(row.journalEntryId) || row.cashFlowCategory || 'Operating';
+        const cat = resolvedCategory.toLowerCase();
         const line: CfLine = {
           date: row.entryDate,
           description: row.description,
           accountCode: row.accountCode,
           accountName: row.accountName,
-          category: row.cashFlowCategory || 'Operating',
+          category: resolvedCategory,
           type: isInflow ? 'inflow' : 'outflow',
           amount,
           referenceType: row.referenceType,
@@ -18237,12 +18830,79 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.fixedassets"))) return;
-      
-      const payload = { ...req.body, companyId };
-      const asset = await storage.createFixedAsset(payload);
-      res.json(asset);
+
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const name = String(body.name || "").trim();
+      const purchaseDate = body.purchaseDate ? new Date(body.purchaseDate) : null;
+      const purchasePrice = Number(body.purchasePrice);
+      const salvageValue = Number(body.salvageValue ?? 0);
+      const usefulLifeYears = Number(body.usefulLifeYears);
+      const assetAccountId = Number(body.assetAccountId);
+      const depreciationExpenseAccountId = Number(body.depreciationExpenseAccountId);
+      const accumulatedDepreciationAccountId = Number(body.accumulatedDepreciationAccountId);
+
+      if (!name) return res.status(400).json({ message: "Asset name is required" });
+      if (!purchaseDate || Number.isNaN(purchaseDate.getTime())) {
+        return res.status(400).json({ message: "A valid purchaseDate is required" });
+      }
+      if (!Number.isFinite(purchasePrice) || purchasePrice <= 0) {
+        return res.status(400).json({ message: "purchasePrice must be a positive finite number" });
+      }
+      if (!Number.isFinite(salvageValue) || salvageValue < 0 || salvageValue > purchasePrice) {
+        return res.status(400).json({ message: "salvageValue must be between 0 and purchasePrice" });
+      }
+      if (!Number.isFinite(usefulLifeYears) || usefulLifeYears <= 0) {
+        return res.status(400).json({ message: "usefulLifeYears must be greater than zero" });
+      }
+      if (!Number.isInteger(assetAccountId) || assetAccountId <= 0 ||
+          !Number.isInteger(depreciationExpenseAccountId) || depreciationExpenseAccountId <= 0 ||
+          !Number.isInteger(accumulatedDepreciationAccountId) || accumulatedDepreciationAccountId <= 0) {
+        return res.status(400).json({ message: "Asset, Depreciation Expense, and Accumulated Depreciation accounts are required" });
+      }
+
+      const [assetAcc, deprExpAcc, accumDeprAcc] = await Promise.all([
+        storage.getAccountById(companyId, assetAccountId),
+        storage.getAccountById(companyId, depreciationExpenseAccountId),
+        storage.getAccountById(companyId, accumulatedDepreciationAccountId),
+      ]);
+      if (!assetAcc || !deprExpAcc || !accumDeprAcc) {
+        return res.status(400).json({ message: "All fixed asset GL accounts must belong to this company" });
+      }
+
+      let branchId: number | null = null;
+      if (body.branchId != null && body.branchId !== "") {
+        branchId = Number(body.branchId);
+        const [b] = await db.select({ id: branches.id }).from(branches)
+          .where(and(eq(branches.id, branchId), eq(branches.companyId, companyId))).limit(1);
+        if (!b) return res.status(400).json({ message: "Branch not found for this company" });
+      }
+
+      const depreciationMethod = ["STRAIGHT_LINE", "DECLINING_BALANCE"].includes(String(body.depreciationMethod || "").toUpperCase())
+        ? String(body.depreciationMethod).toUpperCase()
+        : "STRAIGHT_LINE";
+
+      const asset = await storage.createFixedAsset({
+        companyId,
+        branchId,
+        name,
+        code: body.code ? String(body.code).trim() : null,
+        category: body.category ? String(body.category).trim() : null,
+        description: body.description ? String(body.description).trim() : null,
+        purchaseDate,
+        purchasePrice: purchasePrice.toFixed(2),
+        salvageValue: salvageValue.toFixed(2),
+        usefulLifeYears: Math.round(usefulLifeYears),
+        depreciationMethod,
+        assetAccountId,
+        depreciationExpenseAccountId,
+        accumulatedDepreciationAccountId,
+        accumulatedDepreciation: "0.00",
+        netBookValue: purchasePrice.toFixed(2),
+        status: "ACTIVE",
+      } as any);
+      res.status(201).json(asset);
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
 
@@ -18253,12 +18913,15 @@ export async function registerRoutes(
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.fixedassets"))) return;
       
       const asOfDate = req.body.date ? new Date(req.body.date) : new Date();
+      if (Number.isNaN(asOfDate.getTime())) {
+        return res.status(400).json({ message: "A valid depreciation date is required" });
+      }
       const userId = req.user?.id || 'system';
       
       const result = await storage.runDepreciation(companyId, asOfDate, userId);
       res.json(result);
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
 
@@ -18294,6 +18957,10 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.periods"))) return;
+      const role = await storage.getCompanyUserRole((req.user as any)?.id, companyId);
+      if (role !== "owner" && role !== "admin" && !(req.user as any)?.isSuperAdmin) {
+        return res.status(403).json({ message: "Only owner/admin can create financial periods." });
+      }
 
       const startDate = req.body.startDate ? new Date(req.body.startDate) : null;
       const rawEndDate = req.body.endDate ? new Date(req.body.endDate) : null;
@@ -18301,13 +18968,20 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Period name, start date, and end date are required" });
       }
       const endDate = throughEndOfDay(rawEndDate);
+      const status = String(req.body.status || "OPEN").toUpperCase();
+      if (!["OPEN", "CLOSED", "LOCKED"].includes(status)) {
+        return res.status(400).json({ message: "Invalid period status. Allowed: OPEN, CLOSED, LOCKED." });
+      }
+      const actorId = (req.user as any)?.id || null;
 
-      const payload = {
+      const payload: any = {
         name: String(req.body.name).trim(),
         startDate,
         endDate,
-        status: req.body.status || "OPEN",
+        status,
         companyId,
+        ...(status === "CLOSED" ? { closedBy: actorId, closedAt: new Date() } : {}),
+        ...(status === "LOCKED" ? { lockedBy: actorId, lockedAt: new Date() } : {}),
       };
       const period = await storage.createFinancialPeriod(payload);
       res.json(period);
@@ -18407,26 +19081,31 @@ export async function registerRoutes(
       }
 
       await storage.runYearEndClose(companyId, asOfDate);
-      const companyAfter = await storage.getCompany(companyId);
-      const settingsAfter = accountingSettingsOf(companyAfter);
-      await storage.updateCompany(companyId, {
-        accountingSettings: {
-          ...settingsAfter,
-          yearEndCloses: [
-            ...(settingsAfter.yearEndCloses || []),
-            {
-              postingKey,
-              year,
-              asOfDate: asOfDate.toISOString(),
-              createdAt: new Date().toISOString(),
-              createdBy: req.user?.id || "system",
+      await db.transaction(async (tx) => {
+        const [comp] = await tx.select().from(companies).where(eq(companies.id, companyId)).for("update");
+        const settingsAfter = accountingSettingsOf(comp);
+        const existingCloses = settingsAfter.yearEndCloses || [];
+        if (!existingCloses.some((row: any) => row?.postingKey === postingKey)) {
+          await tx.update(companies).set({
+            accountingSettings: {
+              ...settingsAfter,
+              yearEndCloses: [
+                ...existingCloses,
+                {
+                  postingKey,
+                  year,
+                  asOfDate: asOfDate.toISOString(),
+                  createdAt: new Date().toISOString(),
+                  createdBy: req.user?.id || "system",
+                },
+              ],
             },
-          ],
-        },
-      } as any);
+          } as any).where(eq(companies.id, companyId));
+        }
+      });
       res.json({ success: true, message: "Year-End closing sweep completed.", postingKey });
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
 
@@ -18454,8 +19133,14 @@ export async function registerRoutes(
       
       const { startDate, endDate } = req.query;
       const from = startDate ? new Date(startDate) : undefined;
-      const to = endDate ? new Date(endDate) : undefined;
-      if (to && !Number.isNaN(to.getTime())) to.setHours(23, 59, 59, 999);
+      const rawTo = endDate ? new Date(endDate) : undefined;
+      if ((from && Number.isNaN(from.getTime())) || (rawTo && Number.isNaN(rawTo.getTime()))) {
+        return res.status(400).json({ message: "Invalid startDate or endDate" });
+      }
+      if (from && rawTo && rawTo < from) {
+        return res.status(400).json({ message: "endDate cannot be earlier than startDate" });
+      }
+      const to = rawTo ? throughEndOfDay(rawTo) : undefined;
 
       const report = await storage.getVatReturn(companyId, from, to);
       res.json(report);
@@ -18482,38 +19167,44 @@ export async function registerRoutes(
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "reports.tax"))) return;
       const startDate = req.body.startDate ? new Date(req.body.startDate) : null;
-      const endDate = req.body.endDate ? new Date(req.body.endDate) : null;
-      if (!startDate || !endDate || Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+      const rawEndDate = req.body.endDate ? new Date(req.body.endDate) : null;
+      if (!startDate || !rawEndDate || Number.isNaN(startDate.getTime()) || Number.isNaN(rawEndDate.getTime())) {
         return res.status(400).json({ message: "Valid startDate and endDate are required" });
       }
-      endDate.setHours(23, 59, 59, 999);
+      if (rawEndDate < startDate) {
+        return res.status(400).json({ message: "endDate cannot be earlier than startDate" });
+      }
+      const endDate = throughEndOfDay(rawEndDate);
 
-      const company = await storage.getCompany(companyId);
-      if (!company) return res.status(404).json({ message: "Company not found" });
-      const settings = accountingSettingsOf(company);
       const report = await storage.getVatReturn(companyId, startDate, endDate);
       const draftId = `VAT-${companyId}-${format(startDate, "yyyyMMdd")}-${format(endDate, "yyyyMMdd")}`;
-      const existing = (settings.vatReturns || []).find((row: any) => row.id === draftId);
-      if (existing?.status === "SUBMITTED") {
-        return res.status(409).json({ message: "A submitted VAT return already exists for this period." });
-      }
-      const draft = {
-        id: draftId,
-        startDate: startDate.toISOString(),
-        endDate: endDate.toISOString(),
-        status: "DRAFT",
-        snapshot: report,
-        reviewedAt: null,
-        submittedAt: null,
-        createdAt: new Date().toISOString(),
-        createdBy: req.user?.id || "system",
-      };
 
-      const vatReturns = [...(settings.vatReturns || []).filter((row: any) => row.id !== draft.id), draft];
-      await storage.updateCompany(companyId, { accountingSettings: { ...settings, vatReturns } } as any);
+      const draft = await db.transaction(async (tx) => {
+        const [company] = await tx.select().from(companies).where(eq(companies.id, companyId)).for("update");
+        if (!company) throw Object.assign(new Error("Company not found"), { statusCode: 404 });
+        const settings = accountingSettingsOf(company);
+        const existing = (settings.vatReturns || []).find((row: any) => row.id === draftId);
+        if (existing?.status === "SUBMITTED") {
+          throw Object.assign(new Error("A submitted VAT return already exists for this period."), { statusCode: 409 });
+        }
+        const nextDraft = {
+          id: draftId,
+          startDate: startDate.toISOString(),
+          endDate: endDate.toISOString(),
+          status: "DRAFT",
+          snapshot: report,
+          reviewedAt: null,
+          submittedAt: null,
+          createdAt: new Date().toISOString(),
+          createdBy: req.user?.id || "system",
+        };
+        const vatReturns = [...(settings.vatReturns || []).filter((row: any) => row.id !== nextDraft.id), nextDraft];
+        await tx.update(companies).set({ accountingSettings: { ...settings, vatReturns } } as any).where(eq(companies.id, companyId));
+        return nextDraft;
+      });
       res.status(201).json(draft);
     } catch (err: any) {
-      res.status(400).json({ message: err.message });
+      res.status(err?.statusCode ?? 400).json({ message: err.message });
     }
   });
 
@@ -18522,22 +19213,25 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "reports.tax"))) return;
-      const company = await storage.getCompany(companyId);
-      if (!company) return res.status(404).json({ message: "Company not found" });
-      const settings = accountingSettingsOf(company);
-      const target = (settings.vatReturns || []).find((row: any) => row.id === req.params.id);
-      if (!target) return res.status(404).json({ message: "VAT return draft not found" });
-      if (target.status !== "DRAFT") {
-        return res.status(409).json({ message: `Only DRAFT VAT returns can be reviewed (current status: ${target.status}).` });
-      }
-      const updated = {
-        ...target,
-        status: "REVIEWED",
-        reviewedAt: new Date().toISOString(),
-        reviewedBy: req.user?.id || "system",
-      };
-      const vatReturns = (settings.vatReturns || []).map((row: any) => row.id === req.params.id ? updated : row);
-      await storage.updateCompany(companyId, { accountingSettings: { ...settings, vatReturns } } as any);
+      const updated = await db.transaction(async (tx) => {
+        const [company] = await tx.select().from(companies).where(eq(companies.id, companyId)).for("update");
+        if (!company) throw Object.assign(new Error("Company not found"), { statusCode: 404 });
+        const settings = accountingSettingsOf(company);
+        const target = (settings.vatReturns || []).find((row: any) => row.id === req.params.id);
+        if (!target) throw Object.assign(new Error("VAT return draft not found"), { statusCode: 404 });
+        if (target.status !== "DRAFT") {
+          throw Object.assign(new Error(`Only DRAFT VAT returns can be reviewed (current status: ${target.status}).`), { statusCode: 409 });
+        }
+        const next = {
+          ...target,
+          status: "REVIEWED",
+          reviewedAt: new Date().toISOString(),
+          reviewedBy: req.user?.id || "system",
+        };
+        const vatReturns = (settings.vatReturns || []).map((row: any) => row.id === req.params.id ? next : row);
+        await tx.update(companies).set({ accountingSettings: { ...settings, vatReturns } } as any).where(eq(companies.id, companyId));
+        return next;
+      });
       res.json(updated);
     } catch (err: any) {
       res.status(err?.statusCode ?? 400).json({ message: err.message });
@@ -18549,24 +19243,27 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "reports.tax"))) return;
-      const company = await storage.getCompany(companyId);
-      if (!company) return res.status(404).json({ message: "Company not found" });
-      const settings = accountingSettingsOf(company);
-      const target = (settings.vatReturns || []).find((row: any) => row.id === req.params.id);
-      if (!target) return res.status(404).json({ message: "VAT return not found" });
-      if (target.status !== "REVIEWED") {
-        return res.status(409).json({ message: `Only REVIEWED VAT returns can be submitted (current status: ${target.status}).` });
-      }
-      const submitted = {
-        ...target,
-        status: "SUBMITTED",
-        submittedAt: new Date().toISOString(),
-        submittedBy: req.user?.id || "system",
-        submissionReference: req.body.submissionReference || null,
-        submittedSnapshot: target.snapshot,
-      };
-      const vatReturns = (settings.vatReturns || []).map((row: any) => row.id === req.params.id ? submitted : row);
-      await storage.updateCompany(companyId, { accountingSettings: { ...settings, vatReturns } } as any);
+      const submitted = await db.transaction(async (tx) => {
+        const [company] = await tx.select().from(companies).where(eq(companies.id, companyId)).for("update");
+        if (!company) throw Object.assign(new Error("Company not found"), { statusCode: 404 });
+        const settings = accountingSettingsOf(company);
+        const target = (settings.vatReturns || []).find((row: any) => row.id === req.params.id);
+        if (!target) throw Object.assign(new Error("VAT return not found"), { statusCode: 404 });
+        if (target.status !== "REVIEWED") {
+          throw Object.assign(new Error(`Only REVIEWED VAT returns can be submitted (current status: ${target.status}).`), { statusCode: 409 });
+        }
+        const next = {
+          ...target,
+          status: "SUBMITTED",
+          submittedAt: new Date().toISOString(),
+          submittedBy: req.user?.id || "system",
+          submissionReference: req.body.submissionReference || null,
+          submittedSnapshot: target.snapshot,
+        };
+        const vatReturns = (settings.vatReturns || []).map((row: any) => row.id === req.params.id ? next : row);
+        await tx.update(companies).set({ accountingSettings: { ...settings, vatReturns } } as any).where(eq(companies.id, companyId));
+        return next;
+      });
       res.json(submitted);
     } catch (err: any) {
       res.status(err?.statusCode ?? 400).json({ message: err.message });
@@ -18594,11 +19291,18 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "reports.tax"))) return;
+      const code = String(req.body.code || "").trim();
+      const name = String(req.body.name || "").trim();
+      const parsedRate = Number(req.body.rate);
+      if (!code || !name) return res.status(400).json({ message: "WHT rate code and name are required" });
+      if (!Number.isFinite(parsedRate) || parsedRate < 0 || parsedRate > 100) {
+        return res.status(400).json({ message: "WHT rate must be a finite percentage between 0 and 100" });
+      }
       const [row] = await db.insert(withholdingTaxRates).values({
         companyId,
-        code: String(req.body.code || "").trim(),
-        name: String(req.body.name || "").trim(),
-        rate: Number(req.body.rate || 0).toFixed(2),
+        code,
+        name,
+        rate: parsedRate.toFixed(2),
         category: String(req.body.category || "CONTRACT").trim().toUpperCase(),
         effectiveFrom: req.body.effectiveFrom || format(new Date(), "yyyy-MM-dd"),
         effectiveTo: req.body.effectiveTo || null,
@@ -18906,10 +19610,13 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.view"))) return;
-      const analysis = await storage.getDebtorAnalysis(companyId, Number(req.params.id));
+      const customerId = Number(req.params.id);
+      if (!Number.isInteger(customerId) || customerId <= 0) return res.status(400).json({ message: "Invalid customer ID" });
+      const analysis = await storage.getDebtorAnalysis(companyId, customerId);
       res.json(analysis);
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      const status = /not found/i.test(String(err?.message)) ? 404 : (err?.statusCode || 500);
+      res.status(status).json({ message: err.message });
     }
   });
 
@@ -18918,10 +19625,13 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.view"))) return;
-      const analysis = await storage.getCreditorAnalysis(companyId, Number(req.params.id));
+      const supplierId = Number(req.params.id);
+      if (!Number.isInteger(supplierId) || supplierId <= 0) return res.status(400).json({ message: "Invalid supplier ID" });
+      const analysis = await storage.getCreditorAnalysis(companyId, supplierId);
       res.json(analysis);
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      const status = /not found/i.test(String(err?.message)) ? 404 : (err?.statusCode || 500);
+      res.status(status).json({ message: err.message });
     }
   });
 
@@ -18982,7 +19692,7 @@ export async function registerRoutes(
       
       res.json(stmt);
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
 
@@ -18992,7 +19702,14 @@ export async function registerRoutes(
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.view"))) return;
       const { accountId } = req.query;
-      const stmts = await storage.getBankStatements(companyId, accountId ? Number(accountId) : undefined);
+      let parsedAccountId: number | undefined;
+      if (accountId !== undefined && accountId !== "") {
+        parsedAccountId = Number(accountId);
+        if (!Number.isInteger(parsedAccountId) || parsedAccountId <= 0) {
+          return res.status(400).json({ message: "Invalid accountId" });
+        }
+      }
+      const stmts = await storage.getBankStatements(companyId, parsedAccountId);
       res.json(stmts);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -19004,7 +19721,11 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.view"))) return;
-      const lines = await storage.getBankStatementLines(companyId, Number(req.params.id));
+      const statementId = Number(req.params.id);
+      if (!Number.isInteger(statementId) || statementId <= 0) {
+        return res.status(400).json({ message: "Invalid bank statement ID" });
+      }
+      const lines = await storage.getBankStatementLines(companyId, statementId);
       res.json(lines);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -19016,8 +19737,11 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.view"))) return;
-      const { accountId } = req.query;
-      const entries = await storage.getUnreconciledLedger(companyId, Number(accountId));
+      const accountId = Number(req.query.accountId);
+      if (!Number.isInteger(accountId) || accountId <= 0) {
+        return res.status(400).json({ message: "Valid accountId is required" });
+      }
+      const entries = await storage.getUnreconciledLedger(companyId, accountId);
       res.json(entries);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -19070,7 +19794,7 @@ export async function registerRoutes(
       await assertOpenAccountingPeriod(companyId, line.date || new Date(), "Bank reconciliation entry");
       notImplemented(res, "Manual bank reconciliation match");
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
   app.post("/api/accounting/reconciliation/statements/:id/auto-match", requireAuth, async (req: any, res: any) => {
@@ -19088,7 +19812,7 @@ export async function registerRoutes(
       const matched = await storage.autoReconcile(companyId, Number(req.params.id));
       res.json({ success: true, matchedCount: matched });
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
 

@@ -289,8 +289,11 @@ export function evaluateThreeWayMatch(
     // Over-receipt is always a mismatch. Short receipt is allowed and treated as partial.
     const qtyVar = Math.max(grv.quantity - po.quantity, Math.abs(grv.quantity - inv.quantity));
     const unitTol = Math.max(priceToleranceAbs, priceToleranceRate * Math.max(po.netUnitPrice, grv.netUnitPrice));
-    const poInvUnitVar = Math.abs(po.netUnitPrice - inv.netUnitPrice);
-    const grvInvUnitVar = Math.abs(grv.netUnitPrice - inv.netUnitPrice);
+    // On a partial delivery/billing of a multi-line PO, lines with 0 received and 0 invoiced
+    // should not trigger a false PRICE_VARIANCE simply because inv.netUnitPrice === 0.
+    const isUnreceivedUnbilledPoLine = po.quantity > 0 && grv.quantity === 0 && inv.quantity === 0;
+    const poInvUnitVar = isUnreceivedUnbilledPoLine ? 0 : Math.abs(po.netUnitPrice - inv.netUnitPrice);
+    const grvInvUnitVar = isUnreceivedUnbilledPoLine ? 0 : Math.abs(grv.netUnitPrice - inv.netUnitPrice);
     const unitVar = Math.max(poInvUnitVar, grvInvUnitVar);
 
     quantityVariance += Math.max(0, qtyVar);

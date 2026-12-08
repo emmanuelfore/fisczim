@@ -26,7 +26,7 @@ export function BalanceSheetView({
   const branchParam = branchId ? `&branchId=${branchId}` : "";
   const costCenterParam = costCenterId ? `&costCenterId=${costCenterId}` : "";
   const { data, isLoading, isError, refetch } = useQuery<any>({
-    queryKey: [`/api/accounting/reports/balance-sheet`, { date: asOfDate, branchId, costCenterId }],
+    queryKey: [`/api/accounting/reports/balance-sheet`, companyId, { date: asOfDate, branchId, costCenterId }],
     queryFn: async () => {
       const res = await apiFetch(`/api/accounting/reports/balance-sheet?date=${asOfDate}${branchParam}${costCenterParam}`);
       if (!res.ok) throw new Error("Failed to load balance sheet");

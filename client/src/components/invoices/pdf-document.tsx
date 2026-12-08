@@ -266,6 +266,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
     const vehicleCostLines = (invoice.vehicleCosts || []).filter((c: any) => c.status !== "cancelled");
     const accountingModel = invoice.accountingModel || invoice.vehicle?.accountingModel;
     const isAgencyFeeInvoice = accountingModel === "agent" || (invoice.vehicle && !accountingModel);
+    const itemizedAgencyInvoice = invoice.vehicle?.itemizedAgencyInvoice;
     const shownVehicleCostLines = isAgencyFeeInvoice ? [] : vehicleCostLines;
     const disbursements = isAgencyFeeInvoice
         ? vehicleInvoiceDisbursements(vehicleCostLines, invoice.exchangeRate)
@@ -497,14 +498,14 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                             <Text style={{ fontSize: 7 }}>
                                 <Text style={{ color: '#64748b' }}>Serial: </Text>
                                 <Text style={{ fontWeight: 700 }}>{company?.fdmsDeviceSerialNo || "N/A"}</Text>
-                                {invoice.notes && (
-                                    <View style={{ marginTop: 3 }}>
-                                        <Text style={{ fontSize: 8, fontStyle: 'italic', color: '#64748b' }}>
-                                            Reason: {invoice.notes}
-                                        </Text>
-                                    </View>
-                                )}
                             </Text>
+                            {invoice.notes && (
+                                <View style={{ marginTop: 3 }}>
+                                    <Text style={{ fontSize: 8, fontStyle: 'italic', color: '#64748b' }}>
+                                        Reason: {invoice.notes}
+                                    </Text>
+                                </View>
+                            )}
                         </View>
                     </View>
                 ) : null}
@@ -539,7 +540,10 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                         const qty = Number(item.quantity);
                         const unitPrice = Number(item.unitPrice);
                         // If company is not VAT registered, effective tax rate is 0
-                        const effectiveTaxRate = company?.vatRegistered ? Number(item.taxRate || 15.5) : 0;
+                        const rawTaxRate = item.taxRate !== null && item.taxRate !== undefined && item.taxRate !== ""
+                            ? Number(item.taxRate)
+                            : 15.5;
+                        const effectiveTaxRate = company?.vatRegistered ? rawTaxRate : 0;
                         const taxRate = effectiveTaxRate;
 
                         let displayPrice = unitPrice;
@@ -671,7 +675,10 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                             {(() => {
                                 // ... existing tax calculation ...
                                 const taxSummary = invoice.items?.reduce((acc: any, item: any) => {
-                                    const taxRate = company?.vatRegistered ? Number(item.taxRate || item.product?.taxRate || 0) : 0;
+                                    const itemRate = item.taxRate !== null && item.taxRate !== undefined && item.taxRate !== ""
+                                        ? Number(item.taxRate)
+                                        : Number(item.product?.taxRate ?? 0);
+                                    const taxRate = company?.vatRegistered ? itemRate : 0;
                                     const lineTotal = Number(item.lineTotal);
                                     let netAmount = 0;
                                     let taxAmount = 0;
@@ -749,10 +756,18 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                             <Text>Total amount {company?.vatRegistered ? "(incl. tax)" : ""}</Text>
                             <Text>{formatCurrencyAmount(Number(invoice.total), invoice.currency)}</Text>
                         </View>
+                        {itemizedAgencyInvoice && [
+                            { label: "Amount paid", amount: Number(invoice.paidAmount || 0) },
+                            { label: "Balance due", amount: Math.max(0, Number(invoice.total) - Number(invoice.paidAmount || 0)) },
+                        ].map(row => (
+                            <View key={row.label} style={[styles.grandTotal, { borderTopColor: accentColor }]}>
+                                <Text>{row.label}</Text><Text>{formatCurrencyAmount(row.amount, invoice.currency)}</Text>
+                            </View>
+                        ))}
                     </View>
                 </View>
 
-                {isAgencyFeeInvoice && (disbursements.length > 0 || invoice.vehicle?.dealSummary) ? (
+                {isAgencyFeeInvoice && !itemizedAgencyInvoice && (disbursements.length > 0 || invoice.vehicle?.dealSummary) ? (
                     <View style={{ marginTop: 14, padding: 9, borderWidth: 1, borderColor, borderRadius: template.radius, backgroundColor: sectionBg }}>
                         <Text style={{ fontSize: 8, fontWeight: 700, color: accentColor, marginBottom: 4, textTransform: "uppercase" }}>Vehicle import cost breakdown</Text>
                         <Text style={{ fontSize: 7, color: "#64748b", lineHeight: 1.5 }}>

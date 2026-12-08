@@ -420,7 +420,7 @@ describe("Invoices Router — Property 5: Invoice total arithmetic is always cor
             return mockInvoice({ companyId: authCompanyId }) as any;
           });
 
-          await dispatch("POST", "/", authCompany, { items });
+          await dispatch("POST", "/", authCompany, { items, subtotal: 999999, taxAmount: 999999, total: 999999 });
 
           expect(capturedArgs).not.toBeNull();
 

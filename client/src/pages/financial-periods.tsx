@@ -222,8 +222,9 @@ export default function FinancialPeriodsPage() {
   });
 
   // --- Mutations ---
+  const [reopenReason, setReopenReason] = useState("");
   const toggleMutation = useMutation({
-    mutationFn: async (payload: { id: number; status?: string; apLocked?: boolean; arLocked?: boolean; inventoryLocked?: boolean; glLocked?: boolean }) => {
+    mutationFn: async (payload: { id: number; status?: string; apLocked?: boolean; arLocked?: boolean; inventoryLocked?: boolean; glLocked?: boolean; reopenJustification?: string }) => {
       const { id, ...updates } = payload;
       const res = await apiRequest(
         "PATCH",
@@ -237,6 +238,7 @@ export default function FinancialPeriodsPage() {
         title: "Period updated",
         description: `${data.name} locks have been updated.`,
       });
+      setReopenReason("");
       invalidatePeriods();
     },
     onError: (err: any) => {
@@ -262,6 +264,9 @@ export default function FinancialPeriodsPage() {
       setIsSweepOpen(false);
       setYearChecks({});
       invalidatePeriods();
+      queryClient.invalidateQueries({
+        predicate: (q) => typeof q.queryKey?.[0] === "string" && q.queryKey[0].startsWith("/api/accounting"),
+      });
     },
     onError: (err: any) =>
       toast({
@@ -630,22 +635,22 @@ export default function FinancialPeriodsPage() {
                               <div className="space-y-4">
                                 <div className="flex items-center justify-between">
                                   <Label>Accounts Payable (AP)</Label>
-                                  <Switch checked={period.apLocked} onCheckedChange={(checked) => toggleMutation.mutate({ id: period.id, apLocked: checked })} disabled={toggleMutation.isPending} />
+                                  <Switch checked={period.apLocked} onCheckedChange={(checked) => toggleMutation.mutate({ id: period.id, apLocked: checked })} disabled={toggleMutation.isPending || !canClosePeriods} />
                                 </div>
                                 <div className="flex items-center justify-between">
                                   <Label>Accounts Receivable (AR)</Label>
-                                  <Switch checked={period.arLocked} onCheckedChange={(checked) => toggleMutation.mutate({ id: period.id, arLocked: checked })} disabled={toggleMutation.isPending} />
+                                  <Switch checked={period.arLocked} onCheckedChange={(checked) => toggleMutation.mutate({ id: period.id, arLocked: checked })} disabled={toggleMutation.isPending || !canClosePeriods} />
                                 </div>
                                 <div className="flex items-center justify-between">
                                   <Label>Inventory & Procurement</Label>
-                                  <Switch checked={period.inventoryLocked} onCheckedChange={(checked) => toggleMutation.mutate({ id: period.id, inventoryLocked: checked })} disabled={toggleMutation.isPending} />
+                                  <Switch checked={period.inventoryLocked} onCheckedChange={(checked) => toggleMutation.mutate({ id: period.id, inventoryLocked: checked })} disabled={toggleMutation.isPending || !canClosePeriods} />
                                 </div>
                                 <div className="flex items-center justify-between">
                                   <Label>General Ledger (GL)</Label>
-                                  <Switch checked={period.glLocked} onCheckedChange={(checked) => toggleMutation.mutate({ id: period.id, glLocked: checked })} disabled={toggleMutation.isPending} />
+                                  <Switch checked={period.glLocked} onCheckedChange={(checked) => toggleMutation.mutate({ id: period.id, glLocked: checked })} disabled={toggleMutation.isPending || !canClosePeriods} />
                                 </div>
                               </div>
-                              <div className="border-t pt-4">
+                              <div className="border-t pt-4 space-y-3">
                                 {period.status === "OPEN" ? (
                                   <Button
                                     variant="destructive"
@@ -662,20 +667,34 @@ export default function FinancialPeriodsPage() {
                                     Close Entire Period
                                   </Button>
                                 ) : (
-                                  <Button
-                                    variant="outline"
-                                    className="w-full"
-                                    onClick={() =>
-                                      toggleMutation.mutate({
-                                        id: period.id,
-                                        status: "OPEN",
-                                        apLocked: false, arLocked: false, inventoryLocked: false, glLocked: false
-                                      })
-                                    }
-                                    disabled={toggleMutation.isPending || !canClosePeriods}
-                                  >
-                                    Reopen Period
-                                  </Button>
+                                  <>
+                                    <div className="space-y-1.5">
+                                      <Label className="text-xs font-semibold text-slate-600">
+                                        Reopen Justification <span className="text-rose-600">*</span>
+                                      </Label>
+                                      <Input
+                                        value={reopenReason}
+                                        onChange={(e) => setReopenReason(e.target.value)}
+                                        placeholder="Enter audit reason for reopening this period..."
+                                        disabled={!canClosePeriods}
+                                      />
+                                    </div>
+                                    <Button
+                                      variant="outline"
+                                      className="w-full"
+                                      onClick={() =>
+                                        toggleMutation.mutate({
+                                          id: period.id,
+                                          status: "OPEN",
+                                          apLocked: false, arLocked: false, inventoryLocked: false, glLocked: false,
+                                          reopenJustification: reopenReason.trim(),
+                                        })
+                                      }
+                                      disabled={toggleMutation.isPending || !canClosePeriods || !reopenReason.trim()}
+                                    >
+                                      Reopen Period
+                                    </Button>
+                                  </>
                                 )}
                               </div>
                             </div>

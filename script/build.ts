@@ -1,5 +1,5 @@
 import { build as esbuild } from "esbuild";
-import { rm, readFile } from "fs/promises";
+import { copyFile, readFile } from "fs/promises";
 
 // server deps to bundle to reduce openat(2) syscalls
 // which helps cold start times
@@ -55,6 +55,7 @@ async function buildAll() {
     external: externals,
     logLevel: "info",
   });
+  await copyFile("server/templates/zimra-production-application.xlsx", "dist/zimra-production-application.xlsx");
 }
 
 buildAll().catch((err) => {

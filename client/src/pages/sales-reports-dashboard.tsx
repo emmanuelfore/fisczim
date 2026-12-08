@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useRoute } from "wouter";
 import {
+  startOfDay,
+  endOfDay,
+  subDays,
   startOfMonth,
   endOfMonth,
   subMonths,
   startOfQuarter,
   endOfQuarter,
+  startOfYear,
   format,
   isValid,
 } from "date-fns";
@@ -15,6 +19,7 @@ import {
   ArrowRight,
   BarChart3,
   CalendarDays,
+  ChevronDown,
   CircleDollarSign,
   ClipboardList,
   Download,
@@ -23,10 +28,18 @@ import {
   Loader2,
   MonitorCheck,
   Package,
+  Printer,
   Receipt,
+  RefreshCw,
   Search,
   Users,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import type { LucideIcon } from "lucide-react";
 
 import { Layout } from "@/components/layout";
@@ -58,6 +71,7 @@ import { cn } from "@/lib/utils";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useAuth } from "@/hooks/use-auth";
 import { useCompany } from "@/hooks/use-companies";
+import { useToast } from "@/hooks/use-toast";
 
 interface DateRangeState {
   from: Date;
@@ -111,6 +125,14 @@ const ANALYSIS_REPORTS: SalesNavItem[] = [
     description: "Gross profit and margin per product sold.",
     href: "/sales-reports/profitability",
     icon: CircleDollarSign,
+    internal: true,
+  },
+  {
+    key: "abc",
+    label: "ABC Analysis",
+    description: "Pareto ranking of products into Class A (top 70%), B (next 20%), and C (remaining 10%).",
+    href: "/sales-reports/abc",
+    icon: BarChart3,
     internal: true,
   },
 ];
@@ -230,6 +252,7 @@ function formatCurrencyMap(values: Map<string, number>) {
 }
 
 function SalesToolbar({
+  activeReport,
   dateRange,
   onDateRangeChange,
   search,
@@ -238,6 +261,7 @@ function SalesToolbar({
   onHideZeroActivityChange,
   onExport,
 }: {
+  activeReport: string;
   dateRange: DateRangeState;
   onDateRangeChange: (range: DateRangeState) => void;
   search: string;
@@ -246,19 +270,30 @@ function SalesToolbar({
   onHideZeroActivityChange: (value: boolean) => void;
   onExport: () => void;
 }) {
+  const queryClient = useQueryClient();
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [activePreset, setActivePreset] = useState<string>("this-month");
+
+  const activeMeta = ANALYSIS_REPORTS.find((r) => r.key === activeReport);
 
   const quickSelect = (
-    preset: "this-month" | "last-month" | "this-quarter" | "all-time",
+    preset: "today" | "7d" | "this-month" | "last-month" | "this-quarter" | "ytd" | "all-time",
   ) => {
     const now = new Date();
-    if (preset === "this-month") {
+    setActivePreset(preset);
+    if (preset === "today") {
+      onDateRangeChange({ from: startOfDay(now), to: endOfDay(now) });
+    } else if (preset === "7d") {
+      onDateRangeChange({ from: startOfDay(subDays(now, 6)), to: endOfDay(now) });
+    } else if (preset === "this-month") {
       onDateRangeChange({ from: startOfMonth(now), to: endOfMonth(now) });
     } else if (preset === "last-month") {
       const last = subMonths(now, 1);
       onDateRangeChange({ from: startOfMonth(last), to: endOfMonth(last) });
     } else if (preset === "this-quarter") {
       onDateRangeChange({ from: startOfQuarter(now), to: endOfQuarter(now) });
+    } else if (preset === "ytd") {
+      onDateRangeChange({ from: startOfYear(now), to: endOfDay(now) });
     } else {
       onDateRangeChange({
         from: new Date("2000-01-01"),
@@ -267,165 +302,251 @@ function SalesToolbar({
     }
   };
 
+  const handleRefresh = () => {
+    queryClient.invalidateQueries({
+      predicate: (query) =>
+        Array.isArray(query.queryKey) &&
+        typeof query.queryKey[0] === "string" &&
+        query.queryKey[0].startsWith("reports/"),
+    });
+  };
+
   const selectedRange: DateRange = {
     from: dateRange.from,
     to: dateRange.to,
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-white px-5 py-3">
-      <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
-        <PopoverTrigger asChild>
+    <>
+      {activeMeta && (
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-slate-50/80 via-white to-indigo-50/40 px-5 py-4">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-100 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
+                <activeMeta.icon className="h-3 w-3" />
+                Sales Analysis
+              </span>
+              {isValid(dateRange.from) && isValid(dateRange.to) && (
+                <span className="text-[11px] font-semibold text-slate-400">
+                  {format(dateRange.from, "dd MMM yyyy")} – {format(dateRange.to, "dd MMM yyyy")}
+                </span>
+              )}
+            </div>
+            <h1 className="text-xl font-black tracking-tight text-slate-900">
+              {activeMeta.label}
+            </h1>
+            <p className="text-xs font-medium text-slate-500">
+              {activeMeta.description}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 print:hidden">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 gap-1.5 rounded-lg border-slate-200 px-3 text-xs font-semibold"
+              onClick={handleRefresh}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 gap-1.5 rounded-lg border-slate-200 px-3 text-xs font-semibold"
+              onClick={() => window.print()}
+            >
+              <Printer className="h-3.5 w-3.5" />
+              Print
+            </Button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-white px-5 py-3 print:hidden">
+        <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
+          <PopoverTrigger asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              className={cn(
+                "h-9 gap-1.5 rounded-lg border-slate-200 px-3 text-sm font-medium",
+                calendarOpen && "border-indigo-300 bg-indigo-50 text-indigo-700",
+              )}
+            >
+              <CalendarDays className="h-3.5 w-3.5" />
+              {isValid(dateRange.from) && isValid(dateRange.to)
+                ? `${format(dateRange.from, "dd MMM yyyy")} – ${format(dateRange.to, "dd MMM yyyy")}`
+                : "Select date range"}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-auto rounded-2xl p-0 shadow-2xl" align="start">
+            <Calendar
+              initialFocus
+              mode="range"
+              defaultMonth={dateRange.from}
+              selected={selectedRange}
+              onSelect={(range) => {
+                setActivePreset("custom");
+                if (range?.from && range?.to) {
+                  onDateRangeChange({ from: range.from, to: range.to });
+                  setCalendarOpen(false);
+                } else if (range?.from) {
+                  onDateRangeChange({ from: range.from, to: range.from });
+                }
+              }}
+              numberOfMonths={2}
+              className="p-3"
+            />
+          </PopoverContent>
+        </Popover>
+
+        <div className="flex flex-wrap gap-1">
+          {(
+            [
+              ["today", "Today"],
+              ["7d", "7D"],
+              ["this-month", "This Month"],
+              ["last-month", "Last Month"],
+              ["this-quarter", "This Quarter"],
+              ["ytd", "YTD"],
+              ["all-time", "All Time"],
+            ] as const
+          ).map(([key, label]) => (
+            <Button
+              key={key}
+              variant="ghost"
+              size="sm"
+              className={cn(
+                "h-8 rounded-lg px-2.5 text-xs font-semibold",
+                activePreset === key
+                  ? "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200"
+                  : "text-slate-500 hover:bg-indigo-50 hover:text-indigo-700",
+              )}
+              onClick={() => quickSelect(key)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+
+        <label className="flex cursor-pointer items-center gap-2 border-l border-slate-200 py-1 pl-4 text-xs font-semibold text-slate-500">
+          <input
+            type="checkbox"
+            checked={hideZeroActivity}
+            onChange={(event) => onHideZeroActivityChange(event.target.checked)}
+            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+          />
+          Hide empty records
+        </label>
+
+        <div className="flex-1" />
+
+        <div className="relative">
+          <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <Input
+            placeholder="Search..."
+            value={search}
+            onChange={(event) => onSearchChange(event.target.value)}
+            className="h-9 w-52 rounded-lg border-slate-200 pl-8 text-sm"
+          />
+        </div>
+        {!activeMeta && (
           <Button
             variant="outline"
             size="sm"
-            className={cn(
-              "h-9 gap-1.5 rounded-lg border-slate-200 px-3 text-sm font-medium",
-              calendarOpen && "border-indigo-300 bg-indigo-50 text-indigo-700",
-            )}
+            className="h-9 gap-1.5 rounded-lg border-slate-200 px-3 text-sm"
+            onClick={() => window.print()}
           >
-            <CalendarDays className="h-3.5 w-3.5" />
-            {isValid(dateRange.from) && isValid(dateRange.to)
-              ? `${format(dateRange.from, "dd MMM yyyy")} – ${format(dateRange.to, "dd MMM yyyy")}`
-              : "Select date range"}
+            <Printer className="h-3.5 w-3.5" />
+            Print
           </Button>
-        </PopoverTrigger>
-        <PopoverContent className="w-auto rounded-2xl p-0 shadow-2xl" align="start">
-          <Calendar
-            initialFocus
-            mode="range"
-            defaultMonth={dateRange.from}
-            selected={selectedRange}
-            onSelect={(range) => {
-              if (range?.from && range?.to) {
-                onDateRangeChange({ from: range.from, to: range.to });
-                setCalendarOpen(false);
-              } else if (range?.from) {
-                onDateRangeChange({ from: range.from, to: range.from });
-              }
-            }}
-            numberOfMonths={2}
-            className="p-3"
-          />
-        </PopoverContent>
-      </Popover>
-
-      <div className="flex gap-1">
-        {(
-          [
-            ["this-month", "This Month"],
-            ["last-month", "Last Month"],
-            ["this-quarter", "This Quarter"],
-            ["all-time", "All Time"],
-          ] as const
-        ).map(([key, label]) => (
-          <Button
-            key={key}
-            variant="ghost"
-            size="sm"
-            className="h-9 rounded-lg px-2.5 text-xs font-semibold text-slate-500 hover:bg-indigo-50 hover:text-indigo-700"
-            onClick={() => quickSelect(key)}
-          >
-            {label}
-          </Button>
-        ))}
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-9 gap-1.5 rounded-lg border-slate-200 px-3 text-sm"
+          onClick={onExport}
+        >
+          <Download className="h-3.5 w-3.5" />
+          Export CSV
+        </Button>
       </div>
-
-      <label className="flex cursor-pointer items-center gap-2 border-l border-slate-200 py-1 pl-4 text-xs font-semibold text-slate-500">
-        <input
-          type="checkbox"
-          checked={hideZeroActivity}
-          onChange={(event) => onHideZeroActivityChange(event.target.checked)}
-          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-        />
-        Hide empty records
-      </label>
-
-      <div className="flex-1" />
-
-      <div className="relative">
-        <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-        <Input
-          placeholder="Search..."
-          value={search}
-          onChange={(event) => onSearchChange(event.target.value)}
-          className="h-9 w-52 rounded-lg border-slate-200 pl-8 text-sm"
-        />
-      </div>
-      <Button
-        variant="outline"
-        size="sm"
-        className="h-9 gap-1.5 rounded-lg border-slate-200 px-3 text-sm"
-        onClick={onExport}
-      >
-        <Download className="h-3.5 w-3.5" />
-        Export CSV
-      </Button>
-    </div>
+    </>
   );
 }
 
-function SalesSidebar({ activeReport }: { activeReport: string }) {
+function SalesHorizontalMenu({ activeReport }: { activeReport: string }) {
   return (
-    <div className="sticky top-[88px] flex h-[calc(100vh-96px)] w-72 shrink-0 flex-col overflow-hidden rounded-[14px] border border-slate-200 bg-white shadow-sm">
-      <div className="shrink-0 border-b border-slate-100 px-4 py-3">
-        <span className="text-base font-black uppercase tracking-tight text-slate-800">
-          Sales Reports
-        </span>
-      </div>
+    <div className="flex flex-wrap items-center gap-1.5 rounded-[14px] border border-slate-200 bg-white px-3 py-2 shadow-sm">
+      <Link href="/sales-reports">
+        <div
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition-colors whitespace-nowrap cursor-pointer",
+            activeReport === "overview"
+              ? "bg-indigo-600 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+          )}
+        >
+          <LayoutDashboard className="h-4 w-4 shrink-0" />
+          <span>Dashboard</span>
+        </div>
+      </Link>
 
-      <div className="flex-1 overflow-y-auto py-2">
-        <Link href="/sales-reports" className="block px-2 pb-2">
-          <div
-            className={cn(
-              "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-bold transition-colors",
-              activeReport === "overview"
-                ? "bg-indigo-600 text-white shadow-sm"
-                : "text-slate-600 hover:bg-slate-50 hover:text-slate-800",
-            )}
+      <div className="mx-1 h-5 w-px bg-slate-200" />
+
+      {ANALYSIS_REPORTS.map((item) => {
+        const Icon = item.icon;
+        const isActive = activeReport === item.key;
+        return (
+          <Link key={item.key} href={item.href}>
+            <div
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer",
+                isActive
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+              )}
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              <span>{item.label}</span>
+            </div>
+          </Link>
+        );
+      })}
+
+      <div className="mx-1 h-5 w-px bg-slate-200" />
+
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 whitespace-nowrap outline-none"
           >
-            <LayoutDashboard className="h-4 w-4 shrink-0" />
-            <span>Dashboard</span>
-          </div>
-        </Link>
-
-        <p className="px-5 pb-1 pt-2 text-[10px] font-black uppercase tracking-widest text-slate-400">
-          Analysis
-        </p>
-        {ANALYSIS_REPORTS.map((item) => {
-          const Icon = item.icon;
-          return (
-            <Link key={item.key} href={item.href} className="block px-2">
-              <div
-                className={cn(
-                  "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors",
-                  activeReport === item.key
-                    ? "bg-indigo-600 text-white shadow-sm"
-                    : "text-slate-500 hover:bg-slate-50 hover:text-slate-800",
-                )}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </div>
-            </Link>
-          );
-        })}
-
-        <p className="px-5 pb-1 pt-4 text-[10px] font-black uppercase tracking-widest text-slate-400">
-          Sales workflows
-        </p>
-        {SALES_WORKFLOWS.map((item) => {
-          const Icon = item.icon;
-          return (
-            <Link key={item.key} href={item.href} className="block px-2">
-              <div className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-800">
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
-              </div>
-            </Link>
-          );
-        })}
-      </div>
+            <ClipboardList className="h-4 w-4 shrink-0" />
+            <span>Sales Workflows</span>
+            <ChevronDown className="h-3.5 w-3.5 opacity-60" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-60 rounded-xl p-1.5">
+          {SALES_WORKFLOWS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <DropdownMenuItem key={item.key} asChild className="cursor-pointer rounded-lg px-2.5 py-2">
+                <Link
+                  href={item.href}
+                  className="flex w-full items-center justify-between text-sm font-medium text-slate-700"
+                >
+                  <span className="flex items-center gap-2 truncate">
+                    <Icon className="h-4 w-4 shrink-0 text-slate-400" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-40" />
+                </Link>
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }
@@ -730,6 +851,260 @@ function SalesDashboardOverview({
   );
 }
 
+function SalesAbcAnalysisReport({
+  companyId,
+  dateRange,
+  search,
+  hideZeroActivity,
+  companyCurrency,
+}: SalesReportComponentProps & { companyCurrency: string }) {
+  const [classFilter, setClassFilter] = useState<"ALL" | "A" | "B" | "C">("ALL");
+
+  const { data = [], isLoading, isError } = useQuery<
+    Array<{
+      productId: number;
+      name: string;
+      sku: string | null;
+      quantity?: number;
+      revenue: number;
+      share: number;
+      cumulativeShare: number;
+      category: "A" | "B" | "C";
+    }>
+  >({
+    queryKey: ["reports/abc-analysis", companyId, dateRange.from, dateRange.to],
+    queryFn: async () => {
+      const res = await apiFetch(reportUrl(companyId, "abc-analysis", dateRange));
+      if (!res.ok) throw new Error("Failed to load ABC analysis");
+      return res.json();
+    },
+    enabled: !!companyId,
+  });
+
+  const baseRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return data.filter((row) => {
+      if (hideZeroActivity && Number(row.revenue) === 0 && Number(row.quantity || 0) === 0) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        String(row.name || "").toLowerCase().includes(q) ||
+        String(row.sku || "").toLowerCase().includes(q) ||
+        String(row.category || "").toLowerCase() === q
+      );
+    });
+  }, [data, search, hideZeroActivity]);
+
+  const filteredRows = useMemo(() => {
+    if (classFilter === "ALL") return baseRows;
+    return baseRows.filter((row) => row.category === classFilter);
+  }, [baseRows, classFilter]);
+
+  const summary = useMemo(() => {
+    const totalRev = baseRows.reduce((s, r) => s + Number(r.revenue || 0), 0);
+    const byClass = { A: { count: 0, revenue: 0 }, B: { count: 0, revenue: 0 }, C: { count: 0, revenue: 0 } };
+    for (const row of baseRows) {
+      byClass[row.category].count += 1;
+      byClass[row.category].revenue += Number(row.revenue || 0);
+    }
+    return { totalRev, byClass, totalProducts: baseRows.length };
+  }, [baseRows]);
+
+  useReportExport(() => ({
+    label: "sales-abc-analysis",
+    columns: [
+      { key: "rank", header: "Rank" },
+      { key: "category", header: "Class" },
+      { key: "name", header: "Product" },
+      { key: "sku", header: "SKU" },
+      { key: "quantity", header: "Units Sold" },
+      { key: "revenue", header: "Revenue" },
+      { key: "share", header: "Revenue Share (%)" },
+      { key: "cumulativeShare", header: "Cumulative Share (%)" },
+    ],
+    rows: filteredRows.map((row, idx) => ({
+      rank: idx + 1,
+      category: row.category,
+      name: row.name,
+      sku: row.sku || "",
+      quantity: Number(row.quantity || 0).toFixed(2),
+      revenue: Number(row.revenue || 0).toFixed(2),
+      share: Number(row.share || 0).toFixed(2),
+      cumulativeShare: Number(row.cumulativeShare || 0).toFixed(2),
+    })),
+  }));
+
+  const badgeStyle = (cat: "A" | "B" | "C") => {
+    if (cat === "A") return "bg-emerald-50 text-emerald-700 border-emerald-200";
+    if (cat === "B") return "bg-amber-50 text-amber-700 border-amber-200";
+    return "bg-slate-100 text-slate-600 border-slate-200";
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center py-16 text-sm font-semibold text-slate-400 gap-2">
+        <Loader2 className="h-4 w-4 animate-spin" /> Loading ABC analysis…
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="m-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">
+        Could not load ABC analysis for the selected period.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4 p-5">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <SummaryStatCard
+          label="Total Ranked Revenue"
+          value={`${companyCurrency || "USD"} ${formatNumber(summary.totalRev)}`}
+          valueClassName="text-lg"
+          icon={CircleDollarSign}
+          tone="blue"
+        />
+        <SummaryStatCard
+          label={`Class A (${summary.byClass.A.count} items)`}
+          value={`${companyCurrency || "USD"} ${formatNumber(summary.byClass.A.revenue)}`}
+          valueClassName="text-lg"
+          icon={BarChart3}
+          tone="emerald"
+        />
+        <SummaryStatCard
+          label={`Class B (${summary.byClass.B.count} items)`}
+          value={`${companyCurrency || "USD"} ${formatNumber(summary.byClass.B.revenue)}`}
+          valueClassName="text-lg"
+          icon={Package}
+          tone="amber"
+        />
+        <SummaryStatCard
+          label={`Class C (${summary.byClass.C.count} items)`}
+          value={`${companyCurrency || "USD"} ${formatNumber(summary.byClass.C.revenue)}`}
+          valueClassName="text-lg"
+          icon={Package}
+          tone="slate"
+        />
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { id: "ALL", label: `All (${summary.totalProducts})` },
+              { id: "A", label: `Class A · Top 70% (${summary.byClass.A.count})` },
+              { id: "B", label: `Class B · Next 20% (${summary.byClass.B.count})` },
+              { id: "C", label: `Class C · Bottom 10% (${summary.byClass.C.count})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setClassFilter(tab.id)}
+              className={cn(
+                "rounded-full px-3 py-1 text-xs font-bold transition-colors",
+                classFilter === tab.id
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200",
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs font-medium text-slate-400">
+          Products ranked by net revenue contribution (credit notes deducted)
+        </p>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+        {filteredRows.length === 0 ? (
+          <div className="py-12 text-center text-sm font-medium text-slate-400">
+            No product sales found for this selection.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
+                  <th className="px-4 py-3 w-14">#</th>
+                  <th className="px-4 py-3 w-24">Class</th>
+                  <th className="px-4 py-3">Product</th>
+                  <th className="px-4 py-3">SKU</th>
+                  <th className="px-4 py-3 text-right">Units Sold</th>
+                  <th className="px-4 py-3 text-right">Revenue</th>
+                  <th className="px-4 py-3 w-48">Revenue Share</th>
+                  <th className="px-4 py-3 text-right">Cumulative</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredRows.map((row, idx) => (
+                  <tr
+                    key={row.productId}
+                    className="border-b border-slate-100 last:border-none hover:bg-slate-50/70"
+                  >
+                    <td className="px-4 py-3 font-mono text-xs font-bold text-slate-400">
+                      {idx + 1}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={cn(
+                          "inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-black",
+                          badgeStyle(row.category),
+                        )}
+                      >
+                        Class {row.category}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 font-semibold text-slate-800">
+                      {row.name}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-xs text-slate-500">
+                      {row.sku || "—"}
+                    </td>
+                    <td className="px-4 py-3 text-right font-medium text-slate-700">
+                      {formatNumber(Number(row.quantity || 0))}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold text-slate-900">
+                      {companyCurrency || "USD"} {formatNumber(Number(row.revenue || 0))}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-2">
+                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                          <div
+                            className={cn(
+                              "h-full rounded-full",
+                              row.category === "A"
+                                ? "bg-emerald-500"
+                                : row.category === "B"
+                                  ? "bg-amber-500"
+                                  : "bg-slate-400",
+                            )}
+                            style={{ width: `${Math.min(100, Math.max(2, Number(row.share || 0)))}%` }}
+                          />
+                        </div>
+                        <span className="w-12 text-right font-mono text-xs font-semibold text-slate-600">
+                          {Number(row.share || 0).toFixed(1)}%
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-slate-500">
+                      {Number(row.cumulativeShare || 0).toFixed(1)}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ActiveSalesReport({
   activeReport,
   props,
@@ -748,6 +1123,13 @@ function ActiveSalesReport({
       return <SalesByItemReport {...props} />;
     case "profitability":
       return <ProductProfitMarginsReport {...props} />;
+    case "abc":
+      return (
+        <SalesAbcAnalysisReport
+          {...props}
+          companyCurrency={companyCurrency}
+        />
+      );
     default:
       return (
         <SalesDashboardOverview {...props} companyCurrency={companyCurrency} />
@@ -761,6 +1143,7 @@ export default function SalesReportsDashboardPage() {
   const activeReport = params?.reportKey || "overview";
 
   const { user } = useAuth();
+  const { toast } = useToast();
   const { activeCompanyId, isLoading } = useActiveCompany(!!user);
   const { data: company } = useCompany(activeCompanyId || 0);
   const companyCurrency = String((company as any)?.currency || "USD");
@@ -787,9 +1170,15 @@ export default function SalesReportsDashboardPage() {
 
   const handleExport = () => {
     const entry = exportBuilder.current;
-    if (!entry || entry.reportKey !== activeReport) return;
+    if (!entry || entry.reportKey !== activeReport) {
+      toast({ title: "Nothing to export", description: "Wait for the report to finish loading." });
+      return;
+    }
     const { rows, columns, label } = entry.build();
-    if (rows.length === 0) return;
+    if (rows.length === 0) {
+      toast({ title: "Nothing to export", description: "There are no rows matching the current filters." });
+      return;
+    }
     downloadCsv(
       generateCsvFilename(label, dateRange.from, dateRange.to),
       generateCsv(rows, columns),
@@ -833,9 +1222,12 @@ export default function SalesReportsDashboardPage() {
         .sales-reports-workspace table { font-size: 0.875rem; }
         .sales-reports-workspace th { font-size: 0.75rem !important; }
         .sales-reports-workspace td { font-size: 0.875rem !important; }
+        @media print {
+          .sales-reports-nav { display: none !important; }
+        }
       `}</style>
-      <div className="sales-reports-workspace flex flex-col gap-4 lg:flex-row">
-        <div className="lg:hidden">
+      <div className="sales-reports-workspace flex flex-col gap-4">
+        <div className="sales-reports-nav md:hidden">
           <select
             value={activeReport}
             onChange={(event) =>
@@ -856,12 +1248,13 @@ export default function SalesReportsDashboardPage() {
           </select>
         </div>
 
-        <div className="hidden lg:block">
-          <SalesSidebar activeReport={activeReport} />
+        <div className="sales-reports-nav hidden md:block">
+          <SalesHorizontalMenu activeReport={activeReport} />
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[14px] border border-slate-200 bg-white shadow-sm">
+        <div className="flex min-w-0 w-full flex-1 flex-col overflow-hidden rounded-[14px] border border-slate-200 bg-white shadow-sm">
           <SalesToolbar
+            activeReport={activeReport}
             dateRange={dateRange}
             onDateRangeChange={setDateRange}
             search={search}

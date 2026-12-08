@@ -46,7 +46,7 @@ import {
 import { PDFDownloadLink } from "@react-pdf/renderer";
 import { InvoicePDF } from "@/components/invoices/pdf-document";
 import { useCompany } from "@/hooks/use-companies";
-import QRCode from "qrcode";
+import { createInvoicePdfPreview, createInvoiceQrDataUrl } from "@/lib/invoice-pdf-preview";
 import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { PaymentModal } from "@/components/invoices/payment-modal";
@@ -172,44 +172,56 @@ export default function InvoiceDetailsPage() {
   const [pdfGenerating, setPdfGenerating] = useState(false);
   const autoDownloadedRef = useRef(false);
 
+  const itemizedAgencyInvoice = Boolean((invoice as any)?.vehicle?.itemizedAgencyInvoice);
   const totalPaid = Number(
-    paymentSummary?.allocatedTotal ??
+    (itemizedAgencyInvoice ? invoice?.paidAmount : paymentSummary?.allocatedTotal) ??
       payments?.reduce((sum: number, p: any) => sum + Number(p.allocatedToThisInvoice ?? p.amount ?? 0), 0) ??
       0,
   );
+  const recordInvoicePayment = () => {
+    if (itemizedAgencyInvoice) setLocation(`/vehicles/${(invoice as any).vehicle.id}?tab=payments`);
+    else setShowPaymentModal(true);
+  };
   const balanceDue = Math.max(0, Number(invoice?.total || 0) - totalPaid);
   const isPaid = balanceDue <= 0.01;
 
   useEffect(() => {
-    if (invoice?.fiscalCode) {
-      const dataToEncode = invoice?.qrCodeData || company?.qrUrl;
-      if (dataToEncode)
-        QRCode.toDataURL(dataToEncode)
-          .then(setQrCodeDataUrl)
-          .catch(console.error);
-    } else {
-      setQrCodeDataUrl("");
+    let active = true;
+    setQrCodeDataUrl("");
+    if (invoice) {
+      createInvoiceQrDataUrl(invoice, company)
+        .then((url) => { if (active) setQrCodeDataUrl(url); })
+        .catch(console.error);
     }
+    return () => { active = false; };
   }, [invoice?.fiscalCode, invoice?.qrCodeData, company?.qrUrl]);
+
+  const pdfBlobUrlRef = useRef<string | null>(null);
+  useEffect(() => {
+    pdfBlobUrlRef.current = pdfBlobUrl;
+  }, [pdfBlobUrl]);
+  useEffect(() => {
+    return () => {
+      if (pdfBlobUrlRef.current) URL.revokeObjectURL(pdfBlobUrlRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    autoDownloadedRef.current = false;
+  }, [invoiceId]);
 
   // Generate PDF blob URL for the viewer (no internal scroll)
   useEffect(() => {
     if (!invoice || !company || !canPreview) {
-      setPdfBlobUrl(null);
+      setPdfBlobUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
       return;
     }
     let revoked = false;
     setPdfGenerating(true);
-    pdf(
-      <InvoicePDF
-        invoice={invoice}
-        company={company}
-        customer={invoice.customer}
-        qrCodeUrl={qrCodeDataUrl}
-        taxTypes={taxTypes.data}
-      />,
-    )
-      .toBlob()
+    createInvoicePdfPreview(invoice, company, taxTypes.data, qrCodeDataUrl)
       .then((blob) => {
         if (revoked) return;
         const url = URL.createObjectURL(blob);
@@ -230,6 +242,10 @@ export default function InvoiceDetailsPage() {
     invoice?.id,
     invoice?.status,
     invoice?.fiscalCode,
+    invoice?.paidAmount,
+    invoice?.total,
+    invoice?.items,
+    taxTypes.data,
     qrCodeDataUrl,
     company?.id,
     company?.bankName,
@@ -302,6 +318,7 @@ export default function InvoiceDetailsPage() {
           company={company}
           customer={invoice.customer}
           qrCodeUrl={qrCodeDataUrl}
+          taxTypes={taxTypes.data}
         />,
       ).toBlob();
       const file = new File([blob], `${invoice.invoiceNumber}.pdf`, {
@@ -334,42 +351,46 @@ export default function InvoiceDetailsPage() {
           company={company}
           customer={invoice.customer}
           qrCodeUrl={qrCodeDataUrl}
+          taxTypes={taxTypes.data}
         />,
       ).toBlob();
-      const reader = new FileReader();
-      reader.readAsDataURL(blob);
-      reader.onloadend = async () => {
-        const res = await apiFetch(`/api/invoices/${invoiceId}/email`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, pdfBase64: reader.result }),
-        });
-        if (!res.ok) throw new Error((await res.json()).message || "Failed");
-        toast({
-          title: "Email Sent",
-          description: `Sent to ${email}`,
-          className: "bg-emerald-600 text-white",
-        });
-        setShowEmailDialog(false);
-        setIsSendingEmail(false);
-      };
+      const pdfBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (typeof reader.result === "string") resolve(reader.result);
+          else reject(new Error("Failed to read generated PDF"));
+        };
+        reader.onerror = () => reject(reader.error || new Error("Failed to read generated PDF"));
+        reader.readAsDataURL(blob);
+      });
+      const res = await apiFetch(`/api/invoices/${invoiceId}/email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, pdfBase64 }),
+      });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        throw new Error(errBody.message || "Failed to send email");
+      }
+      toast({
+        title: "Email Sent",
+        description: `Sent to ${email}`,
+        className: "bg-emerald-600 text-white",
+      });
+      setShowEmailDialog(false);
     } catch (e: any) {
       toast({
         title: "Email Failed",
-        description: e.message,
+        description: e?.message || "Failed to send email",
         variant: "destructive",
       });
+    } finally {
       setIsSendingEmail(false);
     }
   };
 
   const isCreditNote = invoice?.transactionType === "CreditNote";
-  const blockedReasons = invoice?.draftIssueBlockedReasons ?? [];
-  const isLockedDraft = invoice?.status === "draft" && (blockedReasons.length > 0 || invoice.hasPostedJournal);
-  const canIssueDraft = invoice?.status === "draft" && !isLockedDraft;
-  const lockedDraftStatus = invoice?.fiscalCode || invoice?.syncedWithFdms ||
-    invoice?.fdmsStatus === "fiscalized" ? "fiscalized" :
-    invoice?.hasPostedJournal ? "posted" : "pending";
+  const canIssueDraft = invoice?.status === "draft";
   const canPreview = !invoice?.fiscalCode || !!qrCodeDataUrl;
 
   return (
@@ -701,11 +722,10 @@ export default function InvoiceDetailsPage() {
                   </span>
                   <StatusBadge
                     status={
-                      isLockedDraft ? lockedDraftStatus : canIssueDraft ? "draft" :
+                      canIssueDraft ? "draft" :
                         invoice.fdmsStatus === "failed" || invoice.validationStatus === "red" ? "failed" : invoice.status!
                     }
                   >
-                    {isLockedDraft && lockedDraftStatus === "pending" ? "Needs review" : undefined}
                   </StatusBadge>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
@@ -746,7 +766,7 @@ export default function InvoiceDetailsPage() {
                         variant="outline"
                         size="sm"
                         className="h-8 px-3 text-xs gap-1.5 bg-blue-50 text-blue-700 border-blue-200"
-                        onClick={() => setShowPaymentModal(true)}
+                        onClick={recordInvoicePayment}
                       >
                         <CreditCard className="w-3 h-3" /> Pay
                       </Button>
@@ -892,17 +912,13 @@ export default function InvoiceDetailsPage() {
                           Edit Quotation
                         </DropdownMenuItem>
                       )}
-                      {invoice.status === "issued" &&
-                        invoice.transactionType !== "CreditNote" &&
-                        invoice.transactionType !== "DebitNote" &&
-                        !invoice.fiscalCode &&
-                        !invoice.syncedWithFdms && (
+                      {["issued", "partial", "paid", "fiscalized"].includes(invoice.status || "") && (
                           <DropdownMenuItem
                             onClick={() =>
                               setLocation(`/invoices/new?edit=${invoiceId}`)
                             }
                           >
-                            <ShieldCheck className="w-4 h-4 mr-2" /> Correct & Fiscalize
+                            Edit Document
                           </DropdownMenuItem>
                         )}
                       {["issued", "paid", "fiscalized"].includes(
@@ -932,23 +948,12 @@ export default function InvoiceDetailsPage() {
                 </div>
               </div>
 
-              {isLockedDraft && (
-                <p className="mx-4 mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
-                  {lockedDraftStatus === "posted" ? "This document is already posted to the general ledger." :
-                    lockedDraftStatus === "fiscalized" ? "Fiscal proof is already recorded for this document." :
-                      "Review the existing fiscal or accounting record before proceeding."}
-                  {blockedReasons.length > 0 && <span className="block text-xs text-slate-600">{blockedReasons.join(", ")}</span>}
-                </p>
-              )}
-
               {/* Validation banners */}
               {(invoice as any)?.validationErrors?.length > 0 && (
                 <div className="px-4 pt-2 shrink-0">
                   <ValidationErrorsDisplay
                     errors={(invoice as any).validationErrors}
-                    onEdit={!invoice.hasPostedJournal && !invoice.syncedWithFdms && !invoice.fiscalCode &&
-                      (canIssueDraft || (invoice.status === "issued" &&
-                        invoice.transactionType !== "CreditNote" && invoice.transactionType !== "DebitNote"))
+                    onEdit={["draft", "issued", "partial", "paid", "fiscalized"].includes(invoice.status || "")
                       ? () => setLocation(`/invoices/new?edit=${invoiceId}`)
                       : undefined}
                     onResubmit={!invoice.syncedWithFdms && !invoice.fiscalCode &&
@@ -1085,7 +1090,7 @@ export default function InvoiceDetailsPage() {
                           ) && (
                             <Button
                               className="mt-4 h-9 w-full gap-2 bg-blue-600 text-white hover:bg-blue-700"
-                              onClick={() => setShowPaymentModal(true)}
+                              onClick={recordInvoicePayment}
                             >
                               <CreditCard className="h-4 w-4" /> Record Payment
                             </Button>
@@ -1195,7 +1200,7 @@ export default function InvoiceDetailsPage() {
                             </div>
                           </div>
 
-                          {((invoice as any)?.vehicleCosts?.length > 0 || (invoice as any)?.vehicle?.dealSummary) && (() => {
+                          {!itemizedAgencyInvoice && ((invoice as any)?.vehicleCosts?.length > 0 || (invoice as any)?.vehicle?.dealSummary) && (() => {
                             const inv = invoice as any;
                             const costs = (inv.vehicleCosts ?? []).filter((c: any) => c.status !== "cancelled");
                             const landed = costs.reduce((sum: number, c: any) => sum + Number(c.baseAmount ?? c.amount ?? 0), 0);
@@ -1322,7 +1327,7 @@ export default function InvoiceDetailsPage() {
                                     size="sm"
                                     variant="outline"
                                     className="h-7 text-xs"
-                                    onClick={() => setShowPaymentModal(true)}
+                                    onClick={recordInvoicePayment}
                                   >
                                     Add
                                   </Button>

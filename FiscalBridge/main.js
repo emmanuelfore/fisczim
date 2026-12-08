@@ -36,6 +36,7 @@ const LOCAL_FILE = path.join(__dirname, 'index.html');
 
 // Store active watchers and configuration
 const activeWatchers = new Map();
+let watcherError = '';
 const pendingFileEvents = new Map(); // filePath -> debounce timer
 let mainWindow = null;
 let configManager = null;
@@ -421,6 +422,8 @@ function registerIpcHandlers() {
   // Folder monitoring (replaces Windows Forms timer-based file watching)
   ipcMain.handle('start-folder-watch', async (_event, sourceFolder, targetFolder) => {
     try {
+      watcherError = '';
+      await checkWatchFolders(sourceFolder, targetFolder);
       // Stop existing watcher if any
       const existingWatcher = activeWatchers.get('source');
       if (existingWatcher) {
@@ -466,6 +469,8 @@ function registerIpcHandlers() {
       // Unhandled 'error' events crash the main process
       watcher.on('error', (err) => {
         const message = err && err.message ? err.message : String(err);
+        watcherError = message;
+        updateTrayPresentation();
         log.error('[FolderWatch] Watcher error:', message);
         if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
           try {
@@ -479,6 +484,8 @@ function registerIpcHandlers() {
       updateTrayPresentation();
       return { success: true };
     } catch (err) {
+      watcherError = err.message;
+      updateTrayPresentation();
       log.error('[FolderWatch] Failed to start:', err.message);
       return { success: false, error: err.message };
     }
@@ -486,6 +493,7 @@ function registerIpcHandlers() {
 
   ipcMain.handle('stop-folder-watch', async () => {
     try {
+      watcherError = '';
       const watcher = activeWatchers.get('source');
       if (watcher) {
         await watcher.close();
@@ -634,6 +642,31 @@ function registerIpcHandlers() {
     } catch (e) {
       log.error('[FiscalPdf] Failed:', e.message);
       return { success: false, error: e.message };
+    }
+  });
+
+  ipcMain.handle('check-watch-folders', async () => {
+    const cfg = readConfig();
+    try {
+      await checkWatchFolders(cfg.sourceFolder, cfg.targetFolder);
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error.message };
+    }
+  });
+
+  ipcMain.handle('preview-stamp', async (_event, inputPath, box) => {
+    const dir = await fs.promises.mkdtemp(path.join(app.getPath('temp'), 'fiscalbridge-stamp-'));
+    try {
+      const outputPath = path.join(dir, 'preview.pdf');
+      await require('./pdfStamp').stampPdf({ inputPath, outputPath, box, fiscal: {
+        training: true, invoiceNumber: 'SAMPLE', deviceId: '12345', fiscalDay: 1,
+        receiptCounter: 1, receiptGlobalNo: 1, verificationCode: 'SAMPLE',
+        qrPayload: 'FiscalBridge placement preview'
+      } });
+      return (await fs.promises.readFile(outputPath)).toString('base64');
+    } finally {
+      await fs.promises.rm(dir, { recursive: true, force: true });
     }
   });
 
@@ -1659,6 +1692,32 @@ async function checkForUpdatesFromTray() {
   }
 }
 
+async function checkWatchFolders(source, target) {
+  const folders = [[source, 'Watched folder', fs.constants.R_OK],
+    [target, 'Output folder', fs.constants.W_OK]];
+  for (const [folder, label, access] of folders) {
+    if (!folder) throw new Error(label + ' is missing.');
+    try {
+      if (!(await fs.promises.stat(folder)).isDirectory()) throw new Error();
+      await fs.promises.access(folder, access);
+    } catch {
+      throw new Error(label + ' is unavailable or permissions are missing.');
+    }
+  }
+  const paths = await Promise.all([source, target].map(folder => fs.promises.realpath(folder)));
+  const [inbox, output] = paths.map(folder => process.platform === 'win32' ? folder.toLowerCase() : folder);
+  const relative = path.relative(inbox, output);
+  if (!relative || (!path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..')) {
+    throw new Error('The output folder must be outside the watched folder.');
+  }
+}
+
+function monitoringLabel(cfg) {
+  if (watcherError) return 'Monitoring needs attention';
+  if (!cfg.setupComplete || !cfg.sourceFolder || !cfg.targetFolder) return 'Monitoring needs setup';
+  return activeWatchers.has('source') ? 'Monitoring active' : 'Monitoring paused';
+}
+
 function buildTrayMenu() {
   const status = getStatusIndicator().getStatusObject();
   const cfg = readConfig();
@@ -1684,9 +1743,8 @@ function buildTrayMenu() {
     });
   }
 
-  const sourceName = cfg.sourceFolder ? path.basename(cfg.sourceFolder) : null;
   template.push({
-    label: watching ? `Watching ${sourceName || 'inbox'}` : 'Watching paused',
+    label: monitoringLabel(cfg),
     enabled: false
   });
 
@@ -1752,7 +1810,7 @@ function updateTrayPresentation() {
   }
 
   try {
-    tray.setToolTip(statusIndicator.getTooltip());
+    tray.setToolTip(`${monitoringLabel(readConfig())} · ${statusIndicator.getTooltip()}`.slice(0, 127));
   } catch (e) {
     log.warn('[Tray] Failed to update tooltip:', e.message);
   }
@@ -1763,7 +1821,7 @@ function updateTrayPresentation() {
   const signature = JSON.stringify([
     s.status, s.queueCount, d.companyName, d.deviceId, d.fiscalDay,
     trayDayState(d, cfg),
-    activeWatchers.has('source'), cfg.sourceFolder, cfg.targetFolder, cfg.errorFolder,
+    monitoringLabel(cfg), cfg.sourceFolder, cfg.targetFolder, cfg.errorFolder,
     !!autoUpdater && app.isPackaged
   ]);
   if (signature === lastTraySignature) return;

@@ -6026,7 +6026,7 @@ router.post("/runs/:id/reverse", requirePayrollApproval, async (req, res) => {
 
     // Resolve the journal that is actually in the GL before any run field is
     // overwritten. Payslip data is mutable, so it is only a last-resort fallback.
-    const postedJournalId = await resolvePostedPayrollJournalId(companyId, run.journalEntryId, db);
+    const postedJournalId = await resolvePostedPayrollJournalId(companyId, run.journalEntryId, db, runId);
     const postedReversalLines = postedJournalId
       ? await loadPostedPayrollReversalLines(companyId, postedJournalId, db)
       : [];

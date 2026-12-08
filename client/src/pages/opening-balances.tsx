@@ -7,6 +7,9 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import { useActiveCompany } from "@/hooks/use-active-company";
+import { accountingKey, fetchAccounting, invalidateAccountingCache } from "@/lib/accounting-query";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type Account } from "@shared/schema";
 import { format } from "date-fns";
@@ -33,18 +36,32 @@ type ParsedData = {
 };
 
 export default function OpeningBalancesPage() {
+  const { activeCompany } = useActiveCompany();
+  const companyId = activeCompany?.id;
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [openingEquityAccountId, setOpeningEquityAccountId] = useState<string>("");
   const [parsedData, setParsedData] = useState<ParsedData | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: accounts = [] } = useQuery<Account[]>({
-    queryKey: ["/api/accounting/accounts"],
+    queryKey: accountingKey("accounts", companyId),
+    enabled: !!companyId,
+    queryFn: () => fetchAccounting<Account[]>("/api/accounting/accounts"),
   });
   const { data: opening } = useQuery<OpeningState>({
-    queryKey: ["/api/accounting/opening-balances"],
+    queryKey: accountingKey("opening-balances", companyId),
+    enabled: !!companyId,
+    queryFn: () => fetchAccounting<OpeningState>("/api/accounting/opening-balances"),
   });
+
+  const equityAccounts = accounts.filter((a) => String(a.type).toUpperCase() === "EQUITY");
+  const defaultEquityAccount =
+    equityAccounts.find((a) => a.code === "3105") ||
+    equityAccounts.find((a) => a.code === "3110") ||
+    equityAccounts[0];
+  const resolvedEquityAccountId = openingEquityAccountId || (defaultEquityAccount ? String(defaultEquityAccount.id) : "");
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -145,8 +162,14 @@ export default function OpeningBalancesPage() {
         throw new Error("Cannot post invalid data.");
       }
       
+      const difference = Math.abs(parsedData.totalDebit - parsedData.totalCredit);
+      if (difference >= 0.01 && !resolvedEquityAccountId) {
+        throw new Error("Select an Opening Balance Equity account to absorb the debit/credit difference.");
+      }
+
       const payload = {
         date,
+        openingEquityAccountId: resolvedEquityAccountId ? Number(resolvedEquityAccountId) : undefined,
         trialBalanceLines: parsedData.lines.map((line) => ({
           accountId: line.accountId,
           debit: line.debit,
@@ -166,9 +189,7 @@ export default function OpeningBalancesPage() {
         description: "The opening entry is locked and available in the audit trail.",
       });
       setParsedData(null);
-      queryClient.invalidateQueries({ queryKey: ["/api/accounting/opening-balances"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/accounting/journal"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/accounting/trial-balance"] });
+      invalidateAccountingCache(queryClient);
     },
     onError: (error: any) => {
       toast({
@@ -322,26 +343,52 @@ export default function OpeningBalancesPage() {
                     </div>
                   </div>
 
-                  <div className="border-t pt-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                      <span className="font-bold text-slate-800">
-                        Total Debit: {parsedData.totalDebit.toFixed(2)}
-                      </span>
-                      <span className="mx-3 text-slate-300">|</span>
-                      <span className="font-bold text-slate-800">
-                        Total Credit: {parsedData.totalCredit.toFixed(2)}
-                      </span>
-                      <span className="mx-3 text-slate-300">|</span>
-                      <span className="text-slate-500 text-sm">
-                        Difference {(parsedData.totalDebit - parsedData.totalCredit).toFixed(2)} will post to opening equity.
-                      </span>
+                  <div className="border-t pt-4 space-y-4">
+                    {Math.abs(parsedData.totalDebit - parsedData.totalCredit) >= 0.01 && (
+                      <div className="max-w-md space-y-1.5">
+                        <Label className="text-xs font-semibold text-slate-700">
+                          Opening Balance Equity Offset Account
+                        </Label>
+                        <Select value={resolvedEquityAccountId} onValueChange={setOpeningEquityAccountId}>
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select Equity account (e.g., 3105 Opening Balance Equity)" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {equityAccounts.map((acc) => (
+                              <SelectItem key={acc.id} value={String(acc.id)}>
+                                {acc.code} - {acc.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div>
+                        <span className="font-bold text-slate-800">
+                          Total Debit: {parsedData.totalDebit.toFixed(2)}
+                        </span>
+                        <span className="mx-3 text-slate-300">|</span>
+                        <span className="font-bold text-slate-800">
+                          Total Credit: {parsedData.totalCredit.toFixed(2)}
+                        </span>
+                        <span className="mx-3 text-slate-300">|</span>
+                        <span className="text-slate-500 text-sm">
+                          Difference {(parsedData.totalDebit - parsedData.totalCredit).toFixed(2)} will post to opening equity.
+                        </span>
+                      </div>
+                      <Button
+                        disabled={
+                          parsedData.errors.length > 0 ||
+                          postMutation.isPending ||
+                          (Math.abs(parsedData.totalDebit - parsedData.totalCredit) >= 0.01 && !resolvedEquityAccountId) ||
+                          (parsedData.lines.length === 0 && parsedData.customers.length === 0 && parsedData.suppliers.length === 0 && parsedData.inventoryValue === 0)
+                        }
+                        onClick={() => postMutation.mutate()}
+                      >
+                        <Lock className="mr-2 h-4 w-4" /> Post and Lock Opening Balances
+                      </Button>
                     </div>
-                    <Button
-                      disabled={parsedData.errors.length > 0 || postMutation.isPending || (parsedData.lines.length === 0 && parsedData.customers.length === 0 && parsedData.suppliers.length === 0 && parsedData.inventoryValue === 0)}
-                      onClick={() => postMutation.mutate()}
-                    >
-                      <Lock className="mr-2 h-4 w-4" /> Post and Lock Opening Balances
-                    </Button>
                   </div>
                 </CardContent>
               </Card>

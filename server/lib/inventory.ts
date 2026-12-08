@@ -510,15 +510,11 @@ export async function recordBatchStockIn(
                 costCenterId: purchaseCostCenterId,
             });
             const lines = [];
+            const netInventoryCost = Number(totalInventoryCost.toFixed(2));
             
-            if (totalInventoryCost > 0) {
-                lines.push(glLine(inventoryAccCode, "DEBIT", Number(totalInventoryCost.toFixed(2))));
-            }
-            if (totalRecoverableVat > 0 && inputVatAccCode) {
-                lines.push(glLine(inputVatAccCode, "DEBIT", Number(totalRecoverableVat.toFixed(2))));
-            }
-            if (grandTotal > 0) {
-                lines.push(glLine(grniAccCode, "CREDIT", Number((totalInventoryCost + totalRecoverableVat).toFixed(2))));
+            if (netInventoryCost > 0) {
+                lines.push(glLine(inventoryAccCode, "DEBIT", netInventoryCost));
+                lines.push(glLine(grniAccCode, "CREDIT", netInventoryCost));
             }
 
             // Inside the caller's transaction — posting on a second connection

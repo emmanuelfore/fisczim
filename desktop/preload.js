@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getSerialPorts: () => ipcRenderer.invoke('get-serial-ports'),
 
   // Manager PIN (offline verification)
-  verifyManagerPin: (pin, companyId) => ipcRenderer.invoke('verify-manager-pin', pin, companyId),
+  verifyManagerPin: (pin, companyId, authToken) => ipcRenderer.invoke('verify-manager-pin', pin, companyId, authToken),
   cacheManagerPins: (companyId, hashes) => ipcRenderer.invoke('cache-manager-pins', companyId, hashes),
 
   // Storage

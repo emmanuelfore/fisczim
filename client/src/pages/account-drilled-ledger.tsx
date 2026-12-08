@@ -56,16 +56,15 @@ export default function AccountDrilledLedgerPage() {
       }),
   });
 
-  // Running balance calculation based on account type
+  // Running balance calculation honoring explicit account.normalBalance (critical for contra accounts like 1506)
+  const isNormalDebit = account?.normalBalance
+    ? String(account.normalBalance).toUpperCase() === "DEBIT"
+    : ["ASSET", "EXPENSE"].includes(account?.type || "");
+
   let currentBalance = 0;
   const entriesWithBalance = ledgerEntries?.map((entry) => {
-    const amount = Number(entry.amount);
+    const amount = Number((entry as any).baseAmount ?? entry.amount);
     const isDebit = entry.type === "DEBIT";
-
-    // Logic:
-    // Assets/Expenses: Balance = Balance + Debit - Credit
-    // Liabilities/Equity/Revenue: Balance = Balance + Credit - Debit
-    const isNormalDebit = ["ASSET", "EXPENSE"].includes(account?.type || "");
 
     if (isNormalDebit) {
       currentBalance += isDebit ? amount : -amount;
@@ -120,9 +119,7 @@ export default function AccountDrilledLedgerPage() {
                 Normal Balance
               </span>
               <p className="text-lg font-bold text-slate-800">
-                {["ASSET", "EXPENSE"].includes(account?.type || "")
-                  ? "Debit"
-                  : "Credit"}
+                {isNormalDebit ? "Debit" : "Credit"}
               </p>
             </CardContent>
           </Card>

@@ -15,6 +15,7 @@ import {
   Alert,
   Animated,
   Easing,
+  Switch,
   useWindowDimensions,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -62,6 +63,7 @@ import {
 import { usePrinter } from "../hooks/usePrinter";
 import { PrinterSettingsModal } from "../ui/PrinterSettingsModal";
 import { StatusBar } from "expo-status-bar";
+import * as ScreenOrientation from "expo-screen-orientation";
 import { useTheme, hexAlpha } from "../ui/PremiumColors";
 import * as Haptics from "expo-haptics";
 import { playCheckoutSound, playAddToCartSound } from "../lib/checkoutSound";
@@ -72,7 +74,16 @@ import { apiFetch } from "../lib/api";
 import { ensureInvoiceReadyForPrint } from "../lib/fiscal-print";
 import { refreshOfflineFiscalCache, mergeCompanyWithCachedZimraConfig } from "../lib/fiscalStorage";
 import { DoneTextInput as TextInput } from "../ui/DoneTextInput";
-import { getSelectedBranchId, setSelectedBranchId } from "../lib/storage";
+import {
+  getSelectedBranchId,
+  setSelectedBranchId,
+  getFiscalizationEnabled,
+  setFiscalizationEnabled,
+  getShowStockOnPos,
+  setShowStockOnPos,
+  getBlockOutOfStock,
+  setBlockOutOfStock,
+} from "../lib/storage";
 import { supabase } from "../lib/supabase";
 import { ManagerPinModal } from "../ui/ManagerPinModal";
 import {
@@ -238,8 +249,26 @@ const ProductImage = ({ url, fallbackColor, color }: { url: string; fallbackColo
 export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectionSignal = 0 }: Props) {
   const insets = useSafeAreaInsets();
   const { theme: C, isDark } = useTheme();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const isTablet = Math.min(windowWidth, windowHeight) >= 600;
   const isWide = windowWidth >= 768;
+  const cartPanelWidth = isWide ? Math.min(360, Math.max(290, Math.round(windowWidth * 0.31))) : 0;
+  const productPanePadding = isWide ? 20 : 14;
+  const productPaneWidth = Math.max(280, windowWidth - cartPanelWidth);
+  const gridColumns = !isWide ? 2 : productPaneWidth >= 960 ? 4 : productPaneWidth >= 640 ? 3 : 2;
+  const gridGap = isWide ? 14 : 10;
+  const gridCardWidth = Math.floor(
+    (productPaneWidth - productPanePadding * 2 - gridGap * (gridColumns - 1)) / gridColumns
+  );
+
+  // Keep tablets in landscape orientation while on the POS screen
+  useEffect(() => {
+    if (!isTablet || Platform.OS === "web") return;
+    ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => {});
+    return () => {
+      ScreenOrientation.unlockAsync().catch(() => {});
+    };
+  }, [isTablet]);
 
   // Unified Brand Core
   const POS_SURFACE = C.bg.base; 
@@ -288,8 +317,9 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     data: productsData,
     isLoading: loadingProducts,
     fromCache: productsFromCache,
-    refresh: refreshProducts
-  } = useProducts(companyId);
+    refresh: refreshProducts,
+    decrementLocalStock
+  } = useProducts(companyId, selectedBranchId);
   const { data: customersData, fromCache: customersFromCache, refresh: refreshCustomers } = useCustomers(companyId);
   const { data: company } = useCompany(companyId);
   const { data: currencies } = useCurrencies(companyId);
@@ -297,6 +327,10 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   const { create: createInvoice } = useCreateInvoice(companyId);
 
   const [search, setSearch] = useState("");
+  const [scannerMode, setScannerMode] = useState(false);
+  const [scanFeedback, setScanFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
+  const searchInputRef = useRef<any>(null);
+  const scanFeedbackTimerRef = useRef<any>(null);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [cart, setCart] = useState<CartItem[]>([]);
   const [priceInputs, setPriceInputs] = useState<Record<number, string>>({});
@@ -334,7 +368,57 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   const [isAmountFocused, setIsAmountFocused] = useState(false);
   const [showBranchPicker, setShowBranchPicker] = useState(false);
   const [fiscalStatus, setFiscalStatus] = useState<string>("Day Closed");
-  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+  const [fiscalizationEnabled, setFiscalizationEnabledState] = useState<boolean>(true);
+  const [showStockOnPos, setShowStockOnPosState] = useState<boolean>(true);
+  const [blockOutOfStock, setBlockOutOfStockState] = useState<boolean>(false);
+  const [viewMode, setViewMode] = useState<"list" | "grid">(isTablet || isWide ? "grid" : "list");
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      getFiscalizationEnabled(companyId),
+      getShowStockOnPos(companyId),
+      getBlockOutOfStock(companyId),
+    ])
+      .then(([fiscalEnabled, stockEnabled, blockStock]) => {
+        if (active) {
+          setFiscalizationEnabledState(fiscalEnabled);
+          setShowStockOnPosState(stockEnabled);
+          setBlockOutOfStockState(blockStock);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [companyId]);
+
+  const toggleFiscalization = (nextValue?: boolean) => {
+    setFiscalizationEnabledState((prev) => {
+      const next = typeof nextValue === "boolean" ? nextValue : !prev;
+      setFiscalizationEnabled(companyId, next).catch(() => {});
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      return next;
+    });
+  };
+
+  const toggleShowStockOnPos = (nextValue?: boolean) => {
+    setShowStockOnPosState((prev) => {
+      const next = typeof nextValue === "boolean" ? nextValue : !prev;
+      setShowStockOnPos(companyId, next).catch(() => {});
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      return next;
+    });
+  };
+
+  const toggleBlockOutOfStock = (nextValue?: boolean) => {
+    setBlockOutOfStockState((prev) => {
+      const next = typeof nextValue === "boolean" ? nextValue : !prev;
+      setBlockOutOfStock(companyId, next).catch(() => {});
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      return next;
+    });
+  };
 
   const fetchFiscalStatus = async () => {
     if (!isOnline) return;
@@ -530,7 +614,8 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
         const matchesSearch =
           !normalizedSearch ||
           (p.name?.toLowerCase().includes(normalizedSearch) ?? false) ||
-          (p.sku?.toLowerCase().includes(normalizedSearch) ?? false);
+          (p.sku?.toLowerCase().includes(normalizedSearch) ?? false) ||
+          (p.barcode?.toLowerCase().includes(normalizedSearch) ?? false);
         const matchesCategory = selectedCategory === "All" || p.category === selectedCategory;
         return normalizedSearch ? matchesSearch : matchesCategory;
       });
@@ -540,14 +625,64 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     }
   }, [resolvedProducts, search, selectedCategory]);
 
-  const currencyInfo = useMemo(() => {
-    if (selectedCurrency === "USD") return { symbol: "$", rate: 1 };
-    const cur = (currencies || []).find((c: any) => c.code === selectedCurrency);
-    return {
-      symbol: cur?.symbol || selectedCurrency,
-      rate: Number(cur?.exchangeRate || 1)
+  const defaultCurrencySymbol = (code: string) => {
+    const upper = (code || "USD").toUpperCase();
+    if (upper === "USD") return "$";
+    if (upper === "ZAR") return "R";
+    if (upper === "EUR") return "€";
+    if (upper === "GBP") return "£";
+    if (upper === "BWP") return "P";
+    if (upper === "LSL") return "M";
+    return upper;
+  };
+
+  const availableCurrencies = useMemo(() => {
+    const active = resolvedCurrencies.filter((c: any) => c && c.code);
+    const explicitBase = active.find((c: any) => c.isBase);
+    if (explicitBase) {
+      return [explicitBase, ...active.filter((c: any) => c.code !== explicitBase.code)];
+    }
+    const defaultBaseCode = String(company?.currency || "USD").toUpperCase();
+    const matchingBase = active.find(
+      (c: any) => String(c.code).toUpperCase() === defaultBaseCode,
+    );
+    const base = matchingBase || {
+      code: defaultBaseCode,
+      symbol: defaultCurrencySymbol(defaultBaseCode),
+      exchangeRate: "1",
+      isBase: true,
     };
-  }, [selectedCurrency, currencies]);
+    return [base, ...active.filter((c: any) => String(c.code).toUpperCase() !== String(base.code).toUpperCase())];
+  }, [resolvedCurrencies, company?.currency]);
+
+  const baseCurrencyCode = availableCurrencies[0]?.code || String(company?.currency || "USD").toUpperCase();
+  const configuredBranchCurrency = branchesData?.find(
+    (branch: any) => branch.id === selectedBranchId,
+  )?.posDefaultCurrency;
+  const branchDefaultCurrency = availableCurrencies.find(
+    (currency: any) => currency.code === configuredBranchCurrency,
+  )?.code;
+
+  useEffect(() => {
+    if (branchDefaultCurrency) setSelectedCurrency(branchDefaultCurrency);
+  }, [selectedBranchId, branchDefaultCurrency]);
+
+  useEffect(() => {
+    if (!availableCurrencies.some((c: any) => c.code === selectedCurrency)) {
+      setSelectedCurrency(branchDefaultCurrency || baseCurrencyCode);
+    }
+  }, [availableCurrencies, baseCurrencyCode, branchDefaultCurrency, selectedCurrency]);
+
+  const currencyInfo = useMemo(() => {
+    const cur = availableCurrencies.find((c: any) => c.code === selectedCurrency) || availableCurrencies[0];
+    const code = cur?.code || baseCurrencyCode;
+    const isBase = code === baseCurrencyCode || Boolean(cur?.isBase);
+    return {
+      code,
+      symbol: cur?.symbol || defaultCurrencySymbol(code),
+      rate: isBase ? 1 : Number(cur?.exchangeRate || 1),
+    };
+  }, [selectedCurrency, availableCurrencies, baseCurrencyCode]);
 
   const fmt = (val: number) => {
     const converted = val * currencyInfo.rate;
@@ -648,27 +783,28 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   const selectedCustomer = resolvedCustomers.find((c: any) => c.id === selectedCustomerId);
   const isDefaultCustomerSelected = selectedCustomerId === defaultCustomerId;
 
-  const addToCart = (product: any, event?: any, qty?: number) => {
+  const addToCart = (product: any, event?: any, qty?: number): boolean => {
     if (isWeighed(product) && qty === undefined) {
       setWeightProduct(product);
       setWeightInput("");
       setAmountInput("");
-      return;
+      return false;
     }
     const availableStock = Number(product.branchStock ?? product.stockLevel ?? 0);
-    // Allow negative stock
-    // if (product.isTracked) {
-    //   const inCart = cart.find((item: CartItem) => item.productId === product.id)?.quantity || 0;
-    //   const nextQty = inCart + (qty ?? 1);
-    //   if (nextQty > availableStock) {
-    //     if (availableStock === 0) {
-    //       Alert.alert("Out of Stock", `${product.name} is out of stock in this branch.`);
-    //     } else {
-    //       Alert.alert("Insufficient Stock", `Only ${availableStock} ${product.unitOfMeasure ?? "units"} available for ${product.name}.`);
-    //     }
-    //     return;
-    //   }
-    // }
+    if (blockOutOfStock && product.isTracked) {
+      const inCart = cart.find((item: CartItem) => item.productId === product.id)?.quantity || 0;
+      const nextQty = +(inCart + (qty ?? 1)).toFixed(3);
+      if (availableStock <= 0) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+        Alert.alert("Out of Stock", `${product.name} is out of stock.`);
+        return false;
+      }
+      if (nextQty > availableStock) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+        Alert.alert("Insufficient Stock", `Only ${availableStock} ${product.unitOfMeasure ?? "units"} available for ${product.name}.`);
+        return false;
+      }
+    }
 
     // Spawn flying particle animation towards cart
     if (event?.nativeEvent && cartPos) {
@@ -711,6 +847,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     });
     // Record this product as frequently sold (fire-and-forget)
     recordAdd({ productId: product.id, name: product.name, price: Number(product.price), category: product.category });
+    return true;
   };
 
   const updateQuantity = (productId: number, delta: number, event?: any) => {
@@ -721,10 +858,15 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     if (delta < 0 && nextQty < step) {
       return;
     }
-    // Allow negative stock
-    // if (delta > 0 && item.isTracked && nextQty > (item.stockLevel || 0)) {
-    //   return;
-    // }
+    if (blockOutOfStock && delta > 0 && item.isTracked) {
+      const liveProduct = resolvedProducts.find((p: any) => p.id === productId);
+      const availableStock = Number(liveProduct?.branchStock ?? liveProduct?.stockLevel ?? item.stockLevel ?? 0);
+      if (nextQty > availableStock) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+        Alert.alert("Insufficient Stock", `Only ${availableStock} ${item.unitOfMeasure ?? "units"} available for ${item.name}.`);
+        return;
+      }
+    }
 
     if (delta > 0 && event?.nativeEvent && cartPos) {
       const { pageX, pageY } = event.nativeEvent;
@@ -1093,8 +1235,8 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
             const created = await res.json().catch(() => null);
             await removePendingNote(note.id);
             successCount++;
-            // Fiscalise for VAT companies
-            if (isFiscalCompany && created?.id) {
+            // Fiscalise for VAT companies when fiscalisation is enabled
+            if (isFiscalCompany && fiscalizationEnabled && note.payload?.isFiscalized !== false && created?.id) {
               apiFetch(`/api/invoices/${created.id}/fiscalize`, { method: "POST" }).catch((e) => {
                 console.warn("Note fiscalisation failed after sync:", e);
               });
@@ -1228,7 +1370,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     // paid is in local currency, total is in base — compare in same unit
     const paid = parseFloat(paidAmount || "0");
     if (paid < total * currencyInfo.rate - 0.001) return;
-    const currencyObj = resolvedCurrencies.find((c: any) => c.code === selectedCurrency) || { code: "USD", exchangeRate: "1" };
+    const currencyObj = availableCurrencies.find((c: any) => c.code === selectedCurrency) || availableCurrencies[0] || { code: baseCurrencyCode, exchangeRate: "1" };
     const issueDate = buildSaleIssueDate(saleDate);
     const todayEnd = new Date();
     todayEnd.setHours(23, 59, 59, 999);
@@ -1248,7 +1390,8 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       currency: currencyObj.code, exchangeRate: currencyObj.exchangeRate,
       paymentMethod: "CASH", status: "issued", notes: "POS Transaction (Mobile)",
       discountAmount: orderDiscount.toFixed(2), taxInclusive,
-      transactionType: company?.vatRegistered ? "FiscalInvoice" : "Invoice",
+      transactionType: company?.vatRegistered && fiscalizationEnabled ? "FiscalInvoice" : "Invoice",
+      isFiscalized: fiscalizationEnabled,
       isPos: true,
       shiftId: currentShift?.id, // Link to current shift for accurate summaries
       invoiceNumber: `POS-${Date.now()}`,
@@ -1290,7 +1433,8 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     const optimisticInvoice = { ...invoiceData, id: `optimistic_${Date.now()}`, _pending: true };
     const printItems = Array.isArray(invoiceData.items) ? invoiceData.items : [];
 
-    // ── OPTIMISTIC UI: clear state and show success immediately ─────────────
+    // ── OPTIMISTIC UI: decrement local stock, clear state and show success immediately ──
+    decrementLocalStock(cart.map((item: CartItem) => ({ productId: item.productId, quantity: item.quantity })));
     setLastInvoice(optimisticInvoice);
     setCart([]); setOrderDiscount(0); setOrderDiscountInput("");
     setShowCheckout(false); setPaidAmount(""); setSaleDate(formatLocalDateInput());
@@ -1324,21 +1468,9 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     };
 
     if (!isOnline) {
-      // Offline — generate offline signature and print immediately
-      const { processOfflineFiscalization } = require('../lib/offline-fiscal');
-      processOfflineFiscalization(companyId, invoiceData, currencyInfo?.code || "USD", taxInclusive, { tryRefresh: false }).then((fiscalData: any) => {
-        let finalInvoiceData = { ...invoiceData, _offline: true };
-        let invoiceToPrint: any = { ...optimisticInvoice, _offline: true };
-        if (fiscalData) {
-          finalInvoiceData = { ...invoiceData, ...fiscalData };
-          invoiceToPrint = {
-            ...optimisticInvoice,
-            ...fiscalData,
-            invoiceNumber: `${fiscalData.receiptGlobalNo}`,
-            _offline: true,
-          };
-        }
-        
+      if (!fiscalizationEnabled) {
+        const finalInvoiceData = { ...invoiceData, isFiscalized: false, _offline: true };
+        const invoiceToPrint: any = { ...optimisticInvoice, isFiscalized: false, _offline: true };
         if (printerConfig.autoPrint) {
           setTimeout(() => { printTicket(invoiceToPrint).catch(console.error); }, 200);
         }
@@ -1346,7 +1478,48 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
           setLastInvoice((prev: any) => ({ ...invoiceToPrint, id: offlineId, _offline: true, items: prev?.items || printItems }));
         });
         setTimeout(() => refreshProducts().catch(console.error), 500);
-      });
+      } else {
+        // Offline — generate offline signature and print immediately
+        const { processOfflineFiscalization } = require('../lib/offline-fiscal');
+        processOfflineFiscalization(companyId, invoiceData, currencyInfo?.code || "USD", taxInclusive, { tryRefresh: false }).then((fiscalData: any) => {
+          let finalInvoiceData = { ...invoiceData, _offline: true };
+          let invoiceToPrint: any = { ...optimisticInvoice, _offline: true };
+          if (fiscalData) {
+            finalInvoiceData = { ...invoiceData, ...fiscalData };
+            invoiceToPrint = {
+              ...optimisticInvoice,
+              ...fiscalData,
+              invoiceNumber: `${fiscalData.receiptGlobalNo}`,
+              _offline: true,
+            };
+          }
+          
+          if (printerConfig.autoPrint) {
+            setTimeout(() => { printTicket(invoiceToPrint).catch(console.error); }, 200);
+          }
+          addPendingSale(companyId, finalInvoiceData, selectedBranchId).then((offlineId) => {
+            setLastInvoice((prev: any) => ({ ...invoiceToPrint, id: offlineId, _offline: true, items: prev?.items || printItems }));
+          });
+          setTimeout(() => refreshProducts().catch(console.error), 500);
+        });
+      }
+    } else if (!fiscalizationEnabled) {
+      // Fiscalisation disabled — skip local/server fiscal signing and print immediately
+      const nonFiscalInvoice = { ...optimisticInvoice, isFiscalized: false };
+      setLastInvoice(nonFiscalInvoice);
+      if (printerConfig.autoPrint) {
+        setTimeout(() => { printTicket(nonFiscalInvoice).catch(console.error); }, 100);
+      }
+      createInvoice({ ...invoiceData, isFiscalized: false })
+        .then((created: any) => {
+          const confirmed = { ...nonFiscalInvoice, ...created, isFiscalized: false, items: created?.items || nonFiscalInvoice.items };
+          setLastInvoice(confirmed);
+          setTimeout(() => refreshProducts().catch(console.error), 500);
+        })
+        .catch((err: any) => {
+          console.warn('[POS] Background server sync failed for non-fiscal sale:', err?.message);
+          addPendingSale(companyId, { ...invoiceData, isFiscalized: false, _offline: true }, selectedBranchId).catch(console.error);
+        });
     } else {
       // ── LOCAL-FIRST SIGNING: sign instantly with cached RSA key, then sync ──
       // The private key is pre-warmed when the app loads fiscal context, so
@@ -1458,6 +1631,65 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     });
   };
 
+  const showScanFeedback = (text: string, isError = false) => {
+    if (scanFeedbackTimerRef.current) clearTimeout(scanFeedbackTimerRef.current);
+    setScanFeedback({ text, isError });
+    scanFeedbackTimerRef.current = setTimeout(() => {
+      setScanFeedback(null);
+    }, 1800);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (scanFeedbackTimerRef.current) clearTimeout(scanFeedbackTimerRef.current);
+    };
+  }, []);
+
+  const handleBarcodeSubmit = (rawValue?: string) => {
+    const code = (rawValue ?? search).trim();
+    if (!code) return;
+    const normalized = code.toLowerCase();
+
+    const exactMatch =
+      resolvedProducts.find((p: any) => p.barcode && String(p.barcode).trim().toLowerCase() === normalized) ||
+      resolvedProducts.find((p: any) => p.sku && String(p.sku).trim().toLowerCase() === normalized) ||
+      resolvedProducts.find((p: any) => p.name && String(p.name).trim().toLowerCase() === normalized) ||
+      (filteredProducts.length === 1 ? filteredProducts[0] : null);
+
+    if (exactMatch) {
+      const added = addToCart(exactMatch);
+      setSearch("");
+      if (added) {
+        showScanFeedback(`Added ${exactMatch.name}`);
+      } else if (blockOutOfStock && exactMatch.isTracked) {
+        showScanFeedback(`Out of stock: ${exactMatch.name}`, true);
+      }
+    } else {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+      showScanFeedback(`No item found for "${code}"`, true);
+      if (scannerMode) setSearch("");
+    }
+
+    if (scannerMode) {
+      setTimeout(() => searchInputRef.current?.focus?.(), 40);
+    }
+  };
+
+  const toggleScannerMode = () => {
+    setScannerMode((prev) => {
+      const next = !prev;
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      if (next) {
+        Keyboard.dismiss();
+        setTimeout(() => searchInputRef.current?.focus?.(), 60);
+        showScanFeedback("Scanner ready — scan barcode");
+      } else {
+        searchInputRef.current?.blur?.();
+      }
+      return next;
+    });
+  };
+
   const getProductMeta = (product: any, index: number) => ({
     color: CAT_PALETTE[index % CAT_PALETTE.length],
     emoji: PROD_EMOJIS[index % PROD_EMOJIS.length],
@@ -1495,21 +1727,136 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
               backgroundColor: POS_SURFACE_RAISED,
               borderRadius: 14,
               paddingHorizontal: 12,
+              borderWidth: scannerMode ? 1.5 : 0,
+              borderColor: scannerMode ? C.amber.primary : "transparent",
               shadowColor: "#000",
               shadowOpacity: 0.12,
               shadowRadius: 8,
               shadowOffset: { width: 0, height: 4 },
               elevation: 4,
             }}>
-              <Search size={18} color={C.text.secondary} strokeWidth={2.2} />
+              <Search size={18} color={scannerMode ? C.amber.primary : C.text.secondary} strokeWidth={2.2} />
               <TextInput
+                ref={searchInputRef}
                 style={{ flex: 1, color: C.text.primary, fontSize: 15, fontWeight: "700", paddingVertical: 0 }}
-                placeholder="Search items..."
-                placeholderTextColor={C.text.secondary}
+                placeholder={scannerMode ? "Scanner ready — scan barcode..." : "Search or scan barcode..."}
+                placeholderTextColor={scannerMode ? C.amber.primary : C.text.secondary}
                 value={search}
                 onChangeText={setSearch}
+                returnKeyType="search"
+                blurOnSubmit={!scannerMode}
+                showSoftInputOnFocus={!scannerMode}
+                onSubmitEditing={(e) => handleBarcodeSubmit(e.nativeEvent?.text)}
               />
+              {search.length > 0 && (
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  onPress={() => setSearch("")}
+                  style={{ padding: 4 }}
+                >
+                  <X size={16} color={C.text.secondary} />
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={toggleScannerMode}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 10,
+                  backgroundColor: scannerMode ? hexAlpha(C.amber.primary, 0.18) : "transparent",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <ScanLine size={18} color={scannerMode ? C.amber.primary : C.text.secondary} strokeWidth={2.2} />
+              </TouchableOpacity>
             </View>
+
+            {/* Tablet Quick-Access Bar: Currency + Fiscal ON/OFF pills */}
+            {isWide && availableCurrencies.length > 1 && (
+              <View style={{
+                height: 44,
+                flexDirection: "row",
+                alignItems: "center",
+                backgroundColor: POS_SURFACE_RAISED,
+                borderRadius: 14,
+                padding: 4,
+                gap: 4,
+                shadowColor: "#000",
+                shadowOpacity: 0.1,
+                shadowRadius: 6,
+                shadowOffset: { width: 0, height: 3 },
+                elevation: 3,
+              }}>
+                {availableCurrencies.map((cur: any) => {
+                  const active = selectedCurrency === cur.code;
+                  return (
+                    <TouchableOpacity
+                      key={cur.code}
+                      activeOpacity={0.82}
+                      onPress={() => {
+                        setPriceInputs({});
+                        setSelectedCurrency(cur.code);
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                      }}
+                      style={{
+                        height: 36,
+                        paddingHorizontal: 12,
+                        borderRadius: 10,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: active ? C.amber.primary : "transparent",
+                      }}
+                    >
+                      <Text style={{
+                        fontSize: 12,
+                        fontWeight: "900",
+                        color: active ? "#1A1100" : C.text.secondary,
+                      }}>
+                        {cur.code}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+
+            {isWide && (
+              <TouchableOpacity
+                activeOpacity={0.82}
+                onPress={() => toggleFiscalization()}
+                style={{
+                  height: 44,
+                  paddingHorizontal: 14,
+                  borderRadius: 14,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 7,
+                  backgroundColor: fiscalizationEnabled
+                    ? hexAlpha(C.status.success, 0.14)
+                    : hexAlpha(C.amber.primary, 0.14),
+                  borderWidth: 1,
+                  borderColor: fiscalizationEnabled
+                    ? hexAlpha(C.status.success, 0.35)
+                    : hexAlpha(C.amber.primary, 0.35),
+                }}
+              >
+                <View style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: fiscalizationEnabled ? C.status.success : C.amber.primary,
+                }} />
+                <Text style={{
+                  fontSize: 12,
+                  fontWeight: "900",
+                  color: fiscalizationEnabled ? C.status.success : C.amber.primary,
+                }}>
+                  {fiscalizationEnabled ? "Fiscal ON" : "Fiscal OFF"}
+                </Text>
+              </TouchableOpacity>
+            )}
 
             <TouchableOpacity
               activeOpacity={0.82}
@@ -1556,6 +1903,65 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
             </TouchableOpacity>
           </View>
 
+          {scanFeedback && (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                backgroundColor: scanFeedback.isError
+                  ? hexAlpha(C.status.error, 0.14)
+                  : hexAlpha(C.status.success, 0.14),
+                borderWidth: 1,
+                borderColor: scanFeedback.isError
+                  ? hexAlpha(C.status.error, 0.35)
+                  : hexAlpha(C.status.success, 0.35),
+                borderRadius: 12,
+                paddingHorizontal: 12,
+                paddingVertical: 7,
+                marginBottom: 8,
+              }}
+            >
+              <ScanLine size={15} color={scanFeedback.isError ? C.status.error : C.status.success} />
+              <Text style={{
+                color: scanFeedback.isError ? C.status.error : C.status.success,
+                fontSize: 12,
+                fontWeight: "800",
+              }}>
+                {scanFeedback.text}
+              </Text>
+            </View>
+          )}
+
+          {!isWide && !fiscalizationEnabled && (
+            <TouchableOpacity
+              activeOpacity={0.82}
+              onPress={() => toggleFiscalization(true)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                backgroundColor: hexAlpha(C.amber.primary, 0.14),
+                borderWidth: 1,
+                borderColor: hexAlpha(C.amber.primary, 0.35),
+                borderRadius: 12,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                marginBottom: 8,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <ToggleLeft size={16} color={C.amber.primary} />
+                <Text style={{ color: C.amber.primary, fontSize: 12, fontWeight: "800" }}>
+                  Fiscalisation OFF · Non-fiscal receipts
+                </Text>
+              </View>
+              <Text style={{ color: C.text.secondary, fontSize: 11, fontWeight: "700" }}>
+                Tap to enable
+              </Text>
+            </TouchableOpacity>
+          )}
+
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -1597,7 +2003,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
 
         {/* Product list */}
         <View style={{ flex: 1, flexDirection: isWide ? "row" : "column" }}>
-          <View style={{ flex: 1, paddingHorizontal: 14 }}>
+          <View style={{ flex: 1, paddingHorizontal: productPanePadding }}>
           {loadingProducts ? (
             <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
               <ActivityIndicator color={C.amber.primary} />
@@ -1621,19 +2027,20 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
             </View>
           ) : (
             <FlatList
-              key={`pos-product-list-premium-${viewMode}-${isWide ? "wide" : "narrow"}`}
+              key={`pos-product-list-premium-${viewMode}-${gridColumns}-${isWide ? "wide" : "narrow"}`}
               data={filteredProducts}
-              numColumns={viewMode === "grid" ? (isWide ? 3 : 2) : 1}
+              numColumns={viewMode === "grid" ? gridColumns : 1}
               showsVerticalScrollIndicator={false}
               keyExtractor={(item: any) => item.id.toString()}
-              contentContainerStyle={{ paddingBottom: isWide ? 18 : 118, paddingTop: 14 }}
-              columnWrapperStyle={viewMode === "grid" ? { justifyContent: "space-between", marginBottom: 11 } : undefined}
+              contentContainerStyle={{ paddingBottom: isWide ? 24 : 118, paddingTop: isWide ? 18 : 14 }}
+              columnWrapperStyle={viewMode === "grid" ? { gap: gridGap, marginBottom: gridGap } : undefined}
               renderItem={({ item, index }: { item: any; index: number }) => {
                 const inCartItem = cart.find((c: CartItem) => c.productId === item.id);
                 const inCart = !!inCartItem;
                 const visibleStock = Number(item.branchStock ?? item.stockLevel ?? 0);
-                const stockLow = item.isTracked && visibleStock <= 3;
-                const outOfStock = false; // item.isTracked && visibleStock === 0;
+                const stockOut = item.isTracked && visibleStock <= 0;
+                const stockLow = item.isTracked && visibleStock > 0 && visibleStock <= Number(item.lowStockThreshold ?? 3);
+                const outOfStock = blockOutOfStock && stockOut;
                 const imageRaw = item.imageUrl ?? item.image_url ?? item.image ?? item.photoUrl ?? null;
                 const imageUrl = resolveMediaUrl(imageRaw);
                 const toTitleCase = (str: string) =>
@@ -1647,45 +2054,48 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                       activeOpacity={0.9}
                       onPress={(e) => !outOfStock && addToCart(item, e)}
                       style={{
-                        minHeight: 96,
-                        marginBottom: 0,
-                        paddingVertical: 12,
-                        paddingHorizontal: 14,
-                        borderRadius: 24,
+                        width: gridCardWidth,
+                        minHeight: isWide ? 186 : 168,
+                        paddingTop: isWide ? 20 : 16,
+                        paddingBottom: isWide ? 16 : 12,
+                        paddingHorizontal: isWide ? 14 : 12,
+                        borderRadius: 20,
+                        borderWidth: 1,
+                        borderColor: inCart ? hexAlpha(C.amber.primary, 0.55) : C.border.default,
                         flexDirection: "column",
                         alignItems: "center",
-                        justifyContent: "center",
+                        justifyContent: "space-between",
                         backgroundColor: C.bg.panel,
                         opacity: outOfStock ? 0.42 : 1,
-                        flex: isWide ? 0.31 : 0.48,
-                        aspectRatio: 1,
                       }}>
                       <View style={{
-                        width: 72,
-                        height: 72,
-                        borderRadius: 18,
+                        width: isWide ? 64 : 58,
+                        height: isWide ? 64 : 58,
+                        borderRadius: 16,
                         overflow: "hidden",
                         alignItems: "center",
                         justifyContent: "center",
                         backgroundColor: C.bg.base,
-                        marginBottom: 10,
+                        marginTop: 6,
+                        marginBottom: 12,
                       }}>
                         {imageUrl ? (
                           <ProductImage url={imageUrl} fallbackColor={C.amber.primary} color={C.amber.primary} />
                         ) : (
-                          <Package size={32} color={C.amber.primary} strokeWidth={1.7} opacity={0.92} />
+                          <Package size={isWide ? 28 : 26} color={C.amber.primary} strokeWidth={1.7} opacity={0.92} />
                         )}
                       </View>
 
-                      <View style={{ alignItems: "center" }}>
+                      <View style={{ alignItems: "center", width: "100%" }}>
                         <Text
                           style={{
                             color: C.text.primary,
-                            fontSize: 14,
-                            lineHeight: 20,
-                            fontWeight: "900",
-                            letterSpacing: -0.35,
-                            marginBottom: 5,
+                            fontSize: isWide ? 14 : 13,
+                            lineHeight: 19,
+                            fontWeight: "800",
+                            letterSpacing: -0.25,
+                            minHeight: 38,
+                            marginBottom: isWide ? 4 : 6,
                             textAlign: "center",
                           }}
                           numberOfLines={2}
@@ -1693,9 +2103,24 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                           {toTitleCase(item.name)}
                         </Text>
 
+                        {isWide && (item.category || item.sku) ? (
+                          <Text
+                            style={{
+                              color: C.text.secondary,
+                              fontSize: 11,
+                              fontWeight: "600",
+                              marginBottom: 8,
+                              textAlign: "center",
+                            }}
+                            numberOfLines={1}
+                          >
+                            {item.category || item.sku}
+                          </Text>
+                        ) : null}
+
                         <Text style={{
                           color: C.amber.primary,
-                          fontSize: 16,
+                          fontSize: isWide ? 16 : 15,
                           fontWeight: "900",
                           letterSpacing: -0.2,
                         }}>
@@ -1703,19 +2128,45 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                         </Text>
                       </View>
 
+                      {showStockOnPos && item.isTracked && (
+                        <View style={{
+                          position: "absolute",
+                          top: 10,
+                          left: 10,
+                          paddingHorizontal: 8,
+                          paddingVertical: 3,
+                          borderRadius: 8,
+                          backgroundColor: stockOut
+                            ? hexAlpha(C.status.error, 0.18)
+                            : stockLow
+                              ? hexAlpha(C.amber.primary, 0.18)
+                              : hexAlpha(C.text.primary, 0.08),
+                        }}>
+                          <Text style={{
+                            color: stockOut ? C.status.error : stockLow ? C.amber.primary : C.text.secondary,
+                            fontSize: 10,
+                            fontWeight: "900",
+                            letterSpacing: 0.2,
+                          }}>
+                            {stockOut ? "OUT" : `${visibleStock}`}
+                          </Text>
+                        </View>
+                      )}
+
                       {inCart && (
                         <View style={{
                           position: "absolute",
-                          top: 8,
-                          right: 8,
+                          top: 10,
+                          right: 10,
                           backgroundColor: C.amber.primary,
-                          padding: 6,
-                          borderRadius: 16,
-                          minWidth: 32,
+                          paddingHorizontal: 8,
+                          paddingVertical: 4,
+                          borderRadius: 12,
+                          minWidth: 28,
                           alignItems: "center",
                           justifyContent: "center",
                         }}>
-                          <Text style={{ color: "#1A1100", fontSize: 15, fontWeight: "900", minWidth: 16, textAlign: "center" }}>
+                          <Text style={{ color: "#1A1100", fontSize: 13, fontWeight: "900", textAlign: "center" }}>
                             {fmtQty(inCartItem!)}
                           </Text>
                         </View>
@@ -1729,10 +2180,10 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                     activeOpacity={0.9}
                     onPress={(e) => !outOfStock && addToCart(item, e)}
                     style={{
-                      minHeight: 68,
-                      marginBottom: 12,
-                      paddingVertical: 12,
-                      paddingHorizontal: 12,
+                      minHeight: isWide ? 74 : 68,
+                      marginBottom: isWide ? 10 : 12,
+                      paddingVertical: isWide ? 14 : 12,
+                      paddingHorizontal: isWide ? 16 : 12,
                       borderRadius: 18,
                       flexDirection: "row",
                       alignItems: "center",
@@ -1740,7 +2191,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                       backgroundColor: C.bg.card,
                       opacity: outOfStock ? 0.42 : 1,
                       flex: 1,
-                      gap: 12,
+                      gap: isWide ? 14 : 12,
                       shadowColor: "#000",
                       shadowOpacity: 0.12,
                       shadowRadius: 10,
@@ -1802,20 +2253,20 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                         }}>
                           {fmt(Number(item.price))}
                         </Text>
-                        {item.isTracked && (
+                        {showStockOnPos && item.isTracked && (
                           <View style={{
                             paddingHorizontal: 8,
                             paddingVertical: 3,
                             borderRadius: 6,
-                            backgroundColor: outOfStock ? hexAlpha(C.status.error, 0.15) : stockLow ? hexAlpha(C.amber.primary, 0.15) : hexAlpha(C.text.primary, 0.08),
+                            backgroundColor: stockOut ? hexAlpha(C.status.error, 0.15) : stockLow ? hexAlpha(C.amber.primary, 0.15) : hexAlpha(C.text.primary, 0.08),
                           }}>
                             <Text style={{
-                              color: outOfStock ? C.status.error : stockLow ? C.amber.primary : C.text.secondary,
-                              fontSize: 9,
+                              color: stockOut ? C.status.error : stockLow ? C.amber.primary : C.text.secondary,
+                              fontSize: 10,
                               fontWeight: "900",
-                              letterSpacing: 0.5,
+                              letterSpacing: 0.3,
                             }}>
-                              {outOfStock ? "OUT" : visibleStock}
+                              {stockOut ? "OUT (0)" : `${visibleStock} left`}
                             </Text>
                           </View>
                         )}
@@ -1886,7 +2337,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
 
           {isWide && (
             <View style={{
-              width: 380,
+              width: cartPanelWidth,
               borderLeftWidth: 1,
               borderLeftColor: POS_BORDER,
               backgroundColor: POS_OVERLAY,
@@ -2721,11 +3172,9 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                 Currency
               </Text>
               <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
-                {[
-                  { code: "USD", exchangeRate: 1, symbol: "$" },
-                  ...(currencies || []).filter((c: any) => c.code !== "USD")
-                ].map((cur: any) => {
+                {availableCurrencies.map((cur: any) => {
                   const isActive = selectedCurrency === cur.code;
+                  const isBase = cur.code === baseCurrencyCode || Boolean(cur.isBase);
                   return (
                     <TouchableOpacity key={cur.code} onPress={() => { setPriceInputs({}); setSelectedCurrency(cur.code); }}
                       style={{
@@ -2745,15 +3194,15 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                       <Text style={{ color: isActive ? C.amber.primary : C.text.primary, fontWeight: "800", fontSize: 13 }}>
                         {cur.code}
                       </Text>
-                      {cur.code !== "USD" && (
+                      {!isBase && (
                         <Text style={{ color: C.text.secondary, fontSize: 9, marginTop: 1 }}>{`@${Number(cur.exchangeRate).toFixed(2)}`}</Text>
                       )}
                     </TouchableOpacity>
                   );
                 })}
               </View>
-              {selectedCurrency !== "USD" && (() => {
-                const activeCur = (currencies || []).find((c: any) => c.code === selectedCurrency);
+              {selectedCurrency !== baseCurrencyCode && (() => {
+                const activeCur = availableCurrencies.find((c: any) => c.code === selectedCurrency);
                 const localTotal = activeCur ? total * Number(activeCur.exchangeRate) : total;
                 return (
                   <View style={{
@@ -3665,11 +4114,120 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                   )}
                 </TouchableOpacity>
 
+                {/* Fiscalisation toggle */}
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  onPress={() => toggleFiscalization()}
+                  style={{
+                    flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14,
+                    backgroundColor: C.bg.hover, marginBottom: 8
+                  }}>
+                  <View style={{
+                    width: 36, height: 36, borderRadius: 10,
+                    backgroundColor: fiscalizationEnabled
+                      ? hexAlpha(C.status.success, 0.14)
+                      : "rgba(255,255,255,0.05)",
+                    alignItems: "center", justifyContent: "center", marginRight: 14
+                  }}>
+                    {fiscalizationEnabled ? (
+                      <ToggleRight size={20} color={C.status.success} />
+                    ) : (
+                      <ToggleLeft size={20} color={C.text.secondary} />
+                    )}
+                  </View>
+                  <View style={{ flex: 1, marginRight: 10 }}>
+                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>
+                      Fiscalisation
+                    </Text>
+                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>
+                      {fiscalizationEnabled
+                        ? "Enabled — sales are fiscalised"
+                        : "Disabled — non-fiscal receipts"}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={fiscalizationEnabled}
+                    onValueChange={(val) => toggleFiscalization(val)}
+                    trackColor={{ false: "rgba(255,255,255,0.15)", true: hexAlpha(C.status.success, 0.45) }}
+                    thumbColor={fiscalizationEnabled ? C.status.success : C.text.secondary}
+                  />
+                </TouchableOpacity>
+
+                {/* Stock Quantity display toggle */}
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  onPress={() => toggleShowStockOnPos()}
+                  style={{
+                    flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14,
+                    backgroundColor: C.bg.hover, marginBottom: 8
+                  }}>
+                  <View style={{
+                    width: 36, height: 36, borderRadius: 10,
+                    backgroundColor: showStockOnPos
+                      ? hexAlpha(C.amber.primary, 0.14)
+                      : "rgba(255,255,255,0.05)",
+                    alignItems: "center", justifyContent: "center", marginRight: 14
+                  }}>
+                    <Package size={18} color={showStockOnPos ? C.amber.primary : C.text.secondary} />
+                  </View>
+                  <View style={{ flex: 1, marginRight: 10 }}>
+                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>
+                      Show Stock Quantity
+                    </Text>
+                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>
+                      {showStockOnPos
+                        ? "Stock count visible on POS items"
+                        : "Stock count hidden on POS items"}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={showStockOnPos}
+                    onValueChange={(val) => toggleShowStockOnPos(val)}
+                    trackColor={{ false: "rgba(255,255,255,0.15)", true: hexAlpha(C.amber.primary, 0.45) }}
+                    thumbColor={showStockOnPos ? C.amber.primary : C.text.secondary}
+                  />
+                </TouchableOpacity>
+
+                {/* Block Out-of-Stock toggle */}
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  onPress={() => toggleBlockOutOfStock()}
+                  style={{
+                    flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14,
+                    backgroundColor: C.bg.hover, marginBottom: 8
+                  }}>
+                  <View style={{
+                    width: 36, height: 36, borderRadius: 10,
+                    backgroundColor: blockOutOfStock
+                      ? hexAlpha(C.status.error, 0.14)
+                      : "rgba(255,255,255,0.05)",
+                    alignItems: "center", justifyContent: "center", marginRight: 14
+                  }}>
+                    <Package size={18} color={blockOutOfStock ? C.status.error : C.text.secondary} />
+                  </View>
+                  <View style={{ flex: 1, marginRight: 10 }}>
+                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>
+                      Block Out-of-Stock
+                    </Text>
+                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>
+                      {blockOutOfStock
+                        ? "Prevent selling tracked items at 0 stock"
+                        : "Allow selling even at 0 stock"}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={blockOutOfStock}
+                    onValueChange={(val) => toggleBlockOutOfStock(val)}
+                    trackColor={{ false: "rgba(255,255,255,0.15)", true: hexAlpha(C.status.error, 0.45) }}
+                    thumbColor={blockOutOfStock ? C.status.error : C.text.secondary}
+                  />
+                </TouchableOpacity>
+
                 {/* Currency toggle */}
-                {(currencies && currencies.filter((c: any) => c.code !== "USD").length > 0) && (
+                {availableCurrencies.length > 1 && (
                   <TouchableOpacity
                     onPress={() => {
-                      const allCurrencies = ["USD", ...(currencies || []).filter((c: any) => c.code !== "USD").map((c: any) => c.code)];
+                      const allCurrencies = availableCurrencies.map((c: any) => c.code);
                       const currentIdx = allCurrencies.indexOf(selectedCurrency);
                       const nextIdx = (currentIdx + 1) % allCurrencies.length;
                       setSelectedCurrency(allCurrencies[nextIdx]);
@@ -3680,10 +4238,10 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                     }}>
                     <View style={{
                       width: 36, height: 36, borderRadius: 10,
-                      backgroundColor: selectedCurrency !== "USD" ? hexAlpha(C.amber.primary, 0.1) : "rgba(255,255,255,0.05)",
+                      backgroundColor: selectedCurrency !== baseCurrencyCode ? hexAlpha(C.amber.primary, 0.1) : "rgba(255,255,255,0.05)",
                       alignItems: "center", justifyContent: "center", marginRight: 14
                     }}>
-                      <CreditCard size={18} color={selectedCurrency !== "USD" ? C.amber.primary : C.text.secondary} />
+                      <CreditCard size={18} color={selectedCurrency !== baseCurrencyCode ? C.amber.primary : C.text.secondary} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>Currency: {selectedCurrency}</Text>

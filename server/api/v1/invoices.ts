@@ -2,13 +2,12 @@ import { Router } from "express";
 import { z } from "zod";
 import { storage } from "../../storage.js";
 import { db } from "../../db.js";
-import { products } from "../../../shared/schema.js";
+import { products, customers } from "../../../shared/schema.js";
 import { baseCurrencyOf } from "../../../shared/currency.js";
 import { eq, and, ne, isNotNull } from "drizzle-orm";
 import { logAction } from "../../audit.js";
 import {
   assertEditableDraft,
-  assertEditableInvoice,
   assertUserCompanyAccess,
   createAuthoritativeInvoice,
   enforceIssueApproval,
@@ -28,7 +27,7 @@ const invoiceItemSchema = z.object({
   discountAmount: z.number().min(0).optional(),
 });
 
-/** Client-supplied totals are accepted only to be checked against our own arithmetic. */
+/** Legacy total fields are accepted for compatibility. */
 const declaredAmounts = {
   subtotal: z.number().nonnegative().optional(),
   taxAmount: z.number().nonnegative().optional(),
@@ -204,6 +203,38 @@ router.post("/", async (req, res) => {
     }
 
     const issueDate = body.issueDate ? new Date(body.issueDate) : new Date();
+    if (Number.isNaN(issueDate.getTime())) {
+      return res.status(400).json({
+        error: "VALIDATION_ERROR",
+        message: "Invalid issueDate value",
+        statusCode: 400,
+      });
+    }
+
+    if (body.customerId != null) {
+      const [cust] = await db
+        .select({ id: customers.id })
+        .from(customers)
+        .where(and(eq(customers.id, body.customerId), eq(customers.companyId, company.id)));
+      if (!cust) {
+        return res.status(400).json({
+          error: "INVALID_CUSTOMER",
+          message: "Customer does not belong to this company",
+          statusCode: 400,
+        });
+      }
+    }
+
+    if (body.relatedInvoiceId != null) {
+      const related = await storage.getInvoice(body.relatedInvoiceId);
+      if (!related || related.companyId !== company.id) {
+        return res.status(400).json({
+          error: "INVALID_RELATED_INVOICE",
+          message: "Related invoice does not belong to this company",
+          statusCode: 400,
+        });
+      }
+    }
 
     // 5. Approve, dimension-resolve, de-duplicate, create and fiscalize in one gate.
     // No invoice row is written when an approval submission is returned.
@@ -240,7 +271,6 @@ router.post("/", async (req, res) => {
           hsCode: item.hsCode,
         })),
       },
-      { subtotal: body.subtotal, taxAmount: body.taxAmount, total: body.total },
     );
 
     if (result.kind === "approval") {
@@ -426,9 +456,6 @@ router.put("/:id", async (req, res) => {
       });
     }
 
-    // Issued invoices stay correctable until fiscal/ledger evidence exists.
-    await assertEditableInvoice(context.companyId, invoice);
-
     const parsed = updateInvoiceSchema.safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({
@@ -444,10 +471,47 @@ router.put("/:id", async (req, res) => {
 
     const body = parsed.data;
 
+    let parsedIssueDate: Date | undefined;
+    if (body.issueDate) {
+      parsedIssueDate = new Date(body.issueDate);
+      if (Number.isNaN(parsedIssueDate.getTime())) {
+        return res.status(400).json({
+          error: "VALIDATION_ERROR",
+          message: "Invalid issueDate value",
+          statusCode: 400,
+        });
+      }
+    }
+
+    if (body.customerId != null) {
+      const [cust] = await db
+        .select({ id: customers.id })
+        .from(customers)
+        .where(and(eq(customers.id, body.customerId), eq(customers.companyId, context.companyId)));
+      if (!cust) {
+        return res.status(400).json({
+          error: "INVALID_CUSTOMER",
+          message: "Customer does not belong to this company",
+          statusCode: 400,
+        });
+      }
+    }
+
+    if (body.relatedInvoiceId != null) {
+      const related = await storage.getInvoice(body.relatedInvoiceId);
+      if (!related || related.companyId !== context.companyId) {
+        return res.status(400).json({
+          error: "INVALID_RELATED_INVOICE",
+          message: "Related invoice does not belong to this company",
+          statusCode: 400,
+        });
+      }
+    }
+
     const updated = await storage.updateInvoice(id, {
       customerId: body.customerId,
-      issueDate: body.issueDate ? new Date(body.issueDate) : undefined,
-      dueDate: body.issueDate ? new Date(body.issueDate) : undefined,
+      issueDate: parsedIssueDate,
+      dueDate: parsedIssueDate,
       paymentMethod: body.paymentMethod,
       transactionType: body.transactionType,
       relatedInvoiceId: body.relatedInvoiceId,

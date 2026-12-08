@@ -22,8 +22,13 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatCurrency } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { useLocation } from "wouter";
+import { useActiveCompany } from "@/hooks/use-active-company";
+import { accountingKey, fetchAccounting } from "@/lib/accounting-query";
 
 export default function AgingReportsPage() {
+  const { activeCompany } = useActiveCompany();
+  const companyId = activeCompany?.id;
+  const companyCurrency = activeCompany?.currency || "USD";
   const [location, setLocation] = useLocation();
   const [asOfDate, setAsOfDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const getSelectedTab = () => {
@@ -39,11 +44,15 @@ export default function AgingReportsPage() {
   }, [location]);
 
   const { data: arData, isLoading: isLoadingAR, isError: isErrorAR, refetch: refetchAR } = useQuery<any[]>({
-    queryKey: ["/api/accounting/reports/ar-aging", { date: asOfDate }],
+    queryKey: accountingKey("reports/ar-aging", companyId, asOfDate),
+    enabled: !!companyId,
+    queryFn: () => fetchAccounting<any[]>("/api/accounting/reports/ar-aging", { date: asOfDate }),
   });
 
   const { data: apData, isLoading: isLoadingAP, isError: isErrorAP, refetch: refetchAP } = useQuery<any[]>({
-    queryKey: ["/api/accounting/reports/ap-aging", { date: asOfDate }],
+    queryKey: accountingKey("reports/ap-aging", companyId, asOfDate),
+    enabled: !!companyId,
+    queryFn: () => fetchAccounting<any[]>("/api/accounting/reports/ap-aging", { date: asOfDate }),
   });
 
   const arTotals = arData?.reduce(
@@ -201,32 +210,32 @@ export default function AgingReportsPage() {
                                 </div>
                               </TableCell>
                               <TableCell className="text-right text-slate-600">
-                                {Number(row.current) > 0
-                                  ? formatCurrency(row.current)
+                                {Math.abs(Number(row.current)) >= 0.005
+                                  ? formatCurrency(row.current, companyCurrency)
                                   : "-"}
                               </TableCell>
                               <TableCell className="text-right text-amber-600">
-                                {Number(row.days30) > 0
-                                  ? formatCurrency(row.days30)
+                                {Math.abs(Number(row.days30)) >= 0.005
+                                  ? formatCurrency(row.days30, companyCurrency)
                                   : "-"}
                               </TableCell>
                               <TableCell className="text-right text-orange-500">
-                                {Number(row.days60) > 0
-                                  ? formatCurrency(row.days60)
+                                {Math.abs(Number(row.days60)) >= 0.005
+                                  ? formatCurrency(row.days60, companyCurrency)
                                   : "-"}
                               </TableCell>
                               <TableCell className="text-right text-orange-600">
-                                {Number(row.days90) > 0
-                                  ? formatCurrency(row.days90)
+                                {Math.abs(Number(row.days90)) >= 0.005
+                                  ? formatCurrency(row.days90, companyCurrency)
                                   : "-"}
                               </TableCell>
                               <TableCell className="text-right font-bold text-rose-600">
-                                {Number(row.over90) > 0
-                                  ? formatCurrency(row.over90)
+                                {Math.abs(Number(row.over90)) >= 0.005
+                                  ? formatCurrency(row.over90, companyCurrency)
                                   : "-"}
                               </TableCell>
                               <TableCell className="text-right pr-6 font-black text-slate-900">
-                                {formatCurrency(row.total)}
+                                {formatCurrency(row.total, companyCurrency)}
                               </TableCell>
                             </TableRow>
                           ))}
@@ -339,32 +348,32 @@ export default function AgingReportsPage() {
                                 </div>
                               </TableCell>
                               <TableCell className="text-right text-slate-600">
-                                {Number(row.current) > 0
-                                  ? formatCurrency(row.current)
+                                {Math.abs(Number(row.current)) >= 0.005
+                                  ? formatCurrency(row.current, companyCurrency)
                                   : "-"}
                               </TableCell>
                               <TableCell className="text-right text-amber-600">
-                                {Number(row.days30) > 0
-                                  ? formatCurrency(row.days30)
+                                {Math.abs(Number(row.days30)) >= 0.005
+                                  ? formatCurrency(row.days30, companyCurrency)
                                   : "-"}
                               </TableCell>
                               <TableCell className="text-right text-orange-500">
-                                {Number(row.days60) > 0
-                                  ? formatCurrency(row.days60)
+                                {Math.abs(Number(row.days60)) >= 0.005
+                                  ? formatCurrency(row.days60, companyCurrency)
                                   : "-"}
                               </TableCell>
                               <TableCell className="text-right text-orange-600">
-                                {Number(row.days90) > 0
-                                  ? formatCurrency(row.days90)
+                                {Math.abs(Number(row.days90)) >= 0.005
+                                  ? formatCurrency(row.days90, companyCurrency)
                                   : "-"}
                               </TableCell>
                               <TableCell className="text-right font-bold text-rose-600">
-                                {Number(row.over90) > 0
-                                  ? formatCurrency(row.over90)
+                                {Math.abs(Number(row.over90)) >= 0.005
+                                  ? formatCurrency(row.over90, companyCurrency)
                                   : "-"}
                               </TableCell>
                               <TableCell className="text-right pr-6 font-black text-slate-900">
-                                {formatCurrency(row.total)}
+                                {formatCurrency(row.total, companyCurrency)}
                               </TableCell>
                             </TableRow>
                           ))}

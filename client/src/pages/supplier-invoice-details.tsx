@@ -25,6 +25,7 @@ const STATUS_META = {
   partial: { label: "Partially Paid", icon: Clock, badge: "border-blue-200 bg-blue-50 text-blue-700" },
   paid: { label: "Paid", icon: CheckCircle2, badge: "border-emerald-200 bg-emerald-50 text-emerald-700" },
   void: { label: "Void", icon: Ban, badge: "border-slate-200 bg-slate-50 text-slate-600" },
+  cancelled: { label: "Cancelled", icon: Ban, badge: "border-slate-200 bg-slate-50 text-slate-600" },
 } as const;
 
 export default function SupplierInvoiceDetailsPage() {
@@ -84,7 +85,10 @@ export default function SupplierInvoiceDetailsPage() {
   });
 
   const linkedNotes = isBill
-    ? (allBills as any[]).filter((b: any) => String(b.referenceInvoiceId || "") === String(invoice.id))
+    ? (allBills as any[]).filter((b: any) =>
+        String(b.referenceInvoiceId || "") === String(invoice.id) &&
+        !["cancelled", "void"].includes(String(b.status || "").toLowerCase())
+      )
     : [];
   const totalCredited = linkedNotes
     .filter((b: any) => b.transactionType === "CreditNote")
@@ -132,10 +136,11 @@ export default function SupplierInvoiceDetailsPage() {
   }
 
   const isPaid = invoice.status === "paid";
-  const balanceDue = Number(invoice.totalAmount || 0) - Number(invoice.paidAmount || 0);
+  const isClosed = ["void", "cancelled"].includes(String(invoice.status || "").toLowerCase());
+  const balanceDue = isClosed ? 0 : Number(invoice.totalAmount || 0) - Number(invoice.paidAmount || 0);
   const typeLabel = invoice.transactionType === "DebitNote" ? "Debit Note" : invoice.transactionType === "CreditNote" ? "Credit Note" : "Supplier Bill";
 
-  const meta = STATUS_META[invoice.status as keyof typeof STATUS_META] || STATUS_META.unpaid;
+  const meta = STATUS_META[String(invoice.status || "").toLowerCase() as keyof typeof STATUS_META] || STATUS_META.unpaid;
   const StatusIcon = meta.icon;
 
   return (
@@ -156,7 +161,7 @@ export default function SupplierInvoiceDetailsPage() {
           </h1>
         </div>
         <div className="flex items-center gap-2">
-          {invoice.transactionType === "Invoice" && (
+          {invoice.transactionType === "Invoice" && !isClosed && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" className="rounded-xl gap-2 text-slate-600">
@@ -174,7 +179,7 @@ export default function SupplierInvoiceDetailsPage() {
               </DropdownMenuContent>
             </DropdownMenu>
           )}
-          {!isPaid && invoice.transactionType === "Invoice" && invoice.status !== "void" && (
+          {!isPaid && !isClosed && invoice.transactionType === "Invoice" && (
             <Button
               onClick={() => setShowPaymentModal(true)}
               className="bg-primary hover:bg-primary/90 text-white rounded-xl font-bold gap-2"

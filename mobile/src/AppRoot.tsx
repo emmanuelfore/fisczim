@@ -775,6 +775,7 @@ export function AppRoot() {
           <ProfileScreen 
             onOpenDrawer={() => setShowDrawer(true)} 
             userName={userName}
+            companyId={companyId}
             onLogout={handleLogout}
           />
         )}

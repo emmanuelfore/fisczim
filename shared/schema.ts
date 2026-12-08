@@ -174,6 +174,11 @@ export const branches = pgTable("branches", {
   fiscalDayStalenessHours: integer("fiscal_day_staleness_hours"), // Override company staleness threshold
 
   isActive: boolean("is_active").default(true),
+  // When enabled, only products linked in branch_products are shown in this
+  // branch's POS/inventory product lists. Disabled keeps the legacy behaviour
+  // of showing the full company catalogue.
+  productCatalogEnabled: boolean("product_catalog_enabled").default(false).notNull(),
+  posDefaultCurrency: text("pos_default_currency"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -215,6 +220,7 @@ export const branchesRelations = relations(branches, ({ one, many }) => ({
   company: one(companies, { fields: [branches.companyId], references: [companies.id] }),
   users: many(branchUsers),
   stocks: many(branchStocks),
+  productCatalog: many(branchProducts),
   invoices: many(invoices),
   posShifts: many(posShifts),
   employees: many(employees),
@@ -253,6 +259,25 @@ export const branchStocks = pgTable("branch_stocks", {
 export const branchStocksRelations = relations(branchStocks, ({ one }) => ({
   branch: one(branches, { fields: [branchStocks.branchId], references: [branches.id] }),
   product: one(products, { fields: [branchStocks.productId], references: [products.id] }),
+}));
+
+// Explicit product availability per branch. A branch only uses this list when
+// branches.product_catalog_enabled is true.
+export const branchProducts = pgTable("branch_products", {
+  id: serial("id").primaryKey(),
+  branchId: integer("branch_id").references(() => branches.id, { onDelete: "cascade" }).notNull(),
+  productId: integer("product_id").references(() => products.id, { onDelete: "cascade" }).notNull(),
+  isAvailable: boolean("is_available").default(true).notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+}, (table) => ({
+  branchProductUnique: unique("branch_products_branch_product_unique").on(table.branchId, table.productId),
+  branchIdIdx: index("branch_products_branch_id_idx").on(table.branchId),
+  productIdIdx: index("branch_products_product_id_idx").on(table.productId),
+}));
+
+export const branchProductsRelations = relations(branchProducts, ({ one }) => ({
+  branch: one(branches, { fields: [branchProducts.branchId], references: [branches.id] }),
+  product: one(products, { fields: [branchProducts.productId], references: [products.id] }),
 }));
 
 export const inventoryLocations = pgTable("inventory_locations", {
@@ -1439,6 +1464,7 @@ export const products = pgTable("products", {
 export const productsRelations = relations(products, ({ one, many }) => ({
   company: one(companies, { fields: [products.companyId], references: [companies.id] }),
   branchStocks: many(branchStocks),
+  branchCatalog: many(branchProducts),
   inventoryTransactions: many(inventoryTransactions),
   compoundItems: many(compoundProductItems, { relationName: "parentProduct" }),
 }));
@@ -3232,6 +3258,10 @@ export type InsertBranchUser = z.infer<typeof insertBranchUserSchema>;
 export const insertBranchStockSchema = createInsertSchema(branchStocks).omit({ id: true });
 export type BranchStock = typeof branchStocks.$inferSelect;
 export type InsertBranchStock = z.infer<typeof insertBranchStockSchema>;
+
+export const insertBranchProductSchema = createInsertSchema(branchProducts).omit({ id: true, createdAt: true });
+export type BranchProduct = typeof branchProducts.$inferSelect;
+export type InsertBranchProduct = z.infer<typeof insertBranchProductSchema>;
 
 
 

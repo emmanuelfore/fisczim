@@ -19,10 +19,17 @@ import {
 } from "@/components/ui/table";
 import { formatCurrency } from "@/lib/utils";
 import { Link } from "wouter";
+import { useActiveCompany } from "@/hooks/use-active-company";
+import { accountingKey, fetchAccounting } from "@/lib/accounting-query";
 
 export default function DepreciationRecordsPage() {
+  const { activeCompany } = useActiveCompany();
+  const companyId = activeCompany?.id;
+  const companyCurrency = activeCompany?.currency || "USD";
   const { data: runs, isLoading } = useQuery<any[]>({
-    queryKey: ["/api/accounting/fixed-assets/depreciation-runs"],
+    queryKey: accountingKey("fixed-assets/depreciation-runs", companyId),
+    enabled: !!companyId,
+    queryFn: () => fetchAccounting<any[]>("/api/accounting/fixed-assets/depreciation-runs"),
   });
 
   return (
@@ -106,7 +113,7 @@ export default function DepreciationRecordsPage() {
                         </TableCell>
                         <TableCell>
                           {run.journalEntryId ? (
-                            <Link href={`/accounting/ledger/${run.journalEntryId}`}>
+                            <Link href="/accounting/journal">
                               <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer">
                                 <FileText className="h-3 h-3" />
                                 Journal #{run.journalEntryId}
@@ -121,7 +128,7 @@ export default function DepreciationRecordsPage() {
                           {run.notes || "System depreciation run."}
                         </TableCell>
                         <TableCell className="text-right pr-6 font-black text-rose-600 text-base">
-                          {formatCurrency(Number(run.amount))}
+                          {formatCurrency(Number(run.amount), companyCurrency)}
                         </TableCell>
                       </TableRow>
                     ))

@@ -28,13 +28,15 @@ import { useState } from "react";
 import { downloadExcel } from "@/lib/export-utils";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
+import { useActiveCompany } from "@/hooks/use-active-company";
 
 import { LoadingRows } from "@/components/ui/page-skeleton";
 
 const ITEMS_PER_PAGE = 20;
 
 export default function ExpensesPage() {
-  const companyId = parseInt(localStorage.getItem("selectedCompanyId") || "0");
+  const { activeCompany } = useActiveCompany();
+  const companyId = activeCompany?.id || 0;
   const { data: expenses, isLoading } = useExpenses(companyId);
   const { data: suppliers } = useSuppliers(companyId);
   const [searchTerm, setSearchTerm] = useState("");

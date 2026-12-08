@@ -24,6 +24,7 @@ import {
   Store,
   ExternalLink,
   RefreshCw,
+  Package,
 } from "lucide-react";
 import {
   useBranches,
@@ -47,6 +48,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
+import { BranchCatalogDialog } from "@/components/settings/branch-catalog-dialog";
 import { type Branch, type InsertBranch } from "@shared/schema";
 
 interface BranchManagementProps {
@@ -63,6 +65,7 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
+  const [catalogBranch, setCatalogBranch] = useState<Branch | null>(null);
 
   const [formData, setFormData] = useState<Partial<InsertBranch>>({
     name: "",
@@ -307,6 +310,12 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
                               >
                                 <Pencil className="w-3.5 h-3.5" /> Edit Details
                               </DropdownMenuItem>
+                              <DropdownMenuItem
+                                className="rounded-lg gap-2 font-bold text-slate-600 focus:text-slate-900 focus:bg-slate-50"
+                                onClick={() => setCatalogBranch(branch)}
+                              >
+                                <Package className="w-3.5 h-3.5" /> Manage Catalogue
+                              </DropdownMenuItem>
                               <DropdownMenuItem className="rounded-lg gap-2 font-bold text-slate-600 focus:text-slate-900 focus:bg-slate-50">
                                 <ExternalLink className="w-3.5 h-3.5" /> View
                                 Analytics
@@ -456,6 +465,15 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <BranchCatalogDialog
+        companyId={companyId}
+        branch={catalogBranch}
+        open={!!catalogBranch}
+        onOpenChange={(open) => {
+          if (!open) setCatalogBranch(null);
+        }}
+      />
     </div>
   );
 }

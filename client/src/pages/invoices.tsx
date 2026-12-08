@@ -723,6 +723,28 @@ function getSyncTime(invoice: any) {
   }
 }
 
+function getInvoiceDateTime(invoice: any): { date: string; time: string | null } {
+  const dateSource = invoice.issueDate || invoice.createdAt;
+  const timeSource = invoice.createdAt || invoice.issueDate;
+  let date = "-";
+  let time: string | null = null;
+  if (dateSource) {
+    try {
+      date = format(new Date(dateSource), "dd MMM yyyy");
+    } catch {
+      date = "-";
+    }
+  }
+  if (timeSource) {
+    try {
+      time = format(new Date(timeSource), "HH:mm");
+    } catch {
+      time = null;
+    }
+  }
+  return { date, time };
+}
+
 function QuickChip({
   label,
   active,
@@ -867,24 +889,28 @@ export default function InvoicesPage() {
     { id: "walk-in", name: "Walk-in" },
     ...(customers || []).map((c: any) => ({ id: String(c.id), name: c.name })),
   ];
-  const fiscalisedCount = displayedInvoices.filter(
+  const totalPages = result?.pages || 0;
+  const totalInvoices = result?.total || 0;
+  const stats = result?.stats;
+  const fiscalisedCount = stats?.fiscalizedCount ?? displayedInvoices.filter(
     (invoice: any) =>
       getFiscalStatus(invoice, useFiscalWorkflow) === "fiscalized",
   ).length;
-  const pendingSyncCount = displayedInvoices.filter(
+  const pendingSyncCount = stats?.pendingCount ?? displayedInvoices.filter(
     (invoice: any) => getFiscalStatus(invoice, useFiscalWorkflow) === "pending",
   ).length;
-  const failedFiscalisation = displayedInvoices.filter(
+  const failedFiscalisation = stats?.failedCount ?? displayedInvoices.filter(
     (invoice: any) => getFiscalStatus(invoice, useFiscalWorkflow) === "failed",
   ).length;
-  const issuedCount = displayedInvoices.filter((invoice: any) =>
+  const issuedCount = stats?.issuedCount ?? displayedInvoices.filter((invoice: any) =>
     ["issued", "paid"].includes(String(invoice.status || "").toLowerCase()),
   ).length;
-  const draftCount = displayedInvoices.filter(
+  const draftCount = stats?.draftCount ?? displayedInvoices.filter(
     (invoice: any) => invoice.status === "draft",
   ).length;
-  const totalPages = result?.pages || 0;
-  const totalInvoices = result?.total || 0;
+  const openCount = stats?.openCount ?? displayedInvoices.filter(
+    (invoice: any) => getPaymentStatus(invoice) === "unpaid",
+  ).length;
 
   const deleteInvoice = useDeleteInvoice();
   const fiscalize = useFiscalizeInvoice();
@@ -1097,17 +1123,17 @@ export default function InvoicesPage() {
                 <StatCard
                   label="Fiscalised"
                   value={fiscalisedCount.toLocaleString()}
-                  trend={`${percentOf(fiscalisedCount, displayedInvoices.length)} of current view`}
+                  trend={`${percentOf(fiscalisedCount, totalInvoices)} of total`}
                 />
                 <StatCard
                   label="Pending"
                   value={pendingSyncCount.toLocaleString()}
-                  trend={`${percentOf(pendingSyncCount, displayedInvoices.length)} awaiting FDMS`}
+                  trend={`${percentOf(pendingSyncCount, totalInvoices)} awaiting FDMS`}
                 />
                 <StatCard
                   label="Failed"
                   value={failedFiscalisation.toLocaleString()}
-                  trend={`${percentOf(failedFiscalisation, displayedInvoices.length)} require review`}
+                  trend={`${percentOf(failedFiscalisation, totalInvoices)} require review`}
                   trendTone="red"
                 />
               </>
@@ -1125,11 +1151,7 @@ export default function InvoicesPage() {
                 />
                 <StatCard
                   label="Open"
-                  value={displayedInvoices
-                    .filter(
-                      (invoice: any) => getPaymentStatus(invoice) === "unpaid",
-                    )
-                    .length.toLocaleString()}
+                  value={openCount.toLocaleString()}
                   trend="Not fully paid"
                 />
               </>
@@ -1380,7 +1402,10 @@ export default function InvoicesPage() {
                                   {invoice.invoiceNumber}
                                 </span>
                                 <span className="text-xs text-[#64748B] font-medium">
-                                  {invoice.issueDate ? format(new Date(invoice.issueDate), "dd MMM yyyy") : "-"}
+                                  {(() => {
+                                    const { date, time } = getInvoiceDateTime(invoice);
+                                    return time ? `${date} · ${time}` : date;
+                                  })()}
                                 </span>
                                 <LinkedDocumentChips
                                   invoice={invoice}
@@ -1546,28 +1571,30 @@ export default function InvoicesPage() {
                               </div>
                             </td>
                             <td className="px-5 py-4">
-                              {invoice.customerId ? (
-                                <Link
-                                  href={`/customers/${invoice.customerId}`}
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  <span className="font-semibold text-[#0F172A] hover:text-[#475569]">
-                                    {formatCustomerName(invoice.customer?.name)}
-                                  </span>
-                                </Link>
-                              ) : (
-                                <span className="font-medium text-[#64748B]">
-                                  {formatCustomerName(invoice.customer?.name)}
-                                </span>
-                              )}
+                              <span
+                                className={cn(
+                                  invoice.customerId
+                                    ? "font-semibold text-[#0F172A]"
+                                    : "font-medium text-[#64748B]",
+                                )}
+                              >
+                                {formatCustomerName(invoice.customer?.name)}
+                              </span>
                             </td>
                             <td className="hidden md:table-cell whitespace-nowrap px-5 py-4 font-medium text-[#64748B]">
-                              {invoice.issueDate
-                                ? format(
-                                    new Date(invoice.issueDate),
-                                    "dd MMM yyyy",
-                                  )
-                                : "-"}
+                              {(() => {
+                                const { date, time } = getInvoiceDateTime(invoice);
+                                return (
+                                  <div className="flex flex-col leading-tight">
+                                    <span>{date}</span>
+                                    {time && (
+                                      <span className="text-xs text-[#94A3B8]">
+                                        {time}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </td>
                             <td className="hidden lg:table-cell whitespace-nowrap px-5 py-4 font-semibold text-slate-700">
                               {invoice.createdByName || "System"}

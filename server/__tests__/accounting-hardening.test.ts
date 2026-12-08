@@ -44,7 +44,7 @@ describe("manual journal sanitization", () => {
       postingKey: "client-chosen",
       entryDate: "2026-01-01",
       description: "Adjustment",
-      lines: [{ accountCode: "1000", debit: 10, credit: 0, referenceType: "INVOICE", status: "POSTED" }],
+      lines: [{ accountCode: "1000", debit: 10, credit: 0, departmentId: 7, baseAmount: 9999, referenceType: "INVOICE", status: "POSTED" }],
     });
 
     expect(clean.referenceType).toBe("MANUAL");
@@ -53,8 +53,10 @@ describe("manual journal sanitization", () => {
     expect(clean.approvalStatus).toBeUndefined();
     expect(clean.deduplicate).toBeUndefined();
     expect(clean.reference).toBeUndefined();
-    expect(clean.postingKey).toBe("client-chosen");
-    expect(clean.lines[0]).toEqual({ accountCode: "1000", debit: 10, credit: 0 });
+    // Manual postingKey must be namespaced so it can never hijack system posting keys
+    expect(clean.postingKey).toBe("manual-journal:client-chosen");
+    // departmentId is preserved while client-supplied baseAmount is stripped
+    expect(clean.lines[0]).toEqual({ accountCode: "1000", debit: 10, credit: 0, departmentId: 7 });
   });
 
   test("turns a client idempotency key into a server posting key", () => {
@@ -121,7 +123,10 @@ describe("accounting defaults", () => {
     const merged = mergeAccountingSystemAccounts({ cashAccountCode: "1010" });
     expect(merged.cashAccountCode).toBe("1010");
     expect(merged.vatInputAccountCode).toBe(DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS.vatInputAccountCode);
-    expect(DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS.fxLossAccountCode).toBe("5300");
+    expect(DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS.grniAccountCode).toBe("2015");
+    expect(DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS.fxGainAccountCode).toBe("4505");
+    expect(DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS.fxLossAccountCode).toBe("5507");
+    expect(DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS.commissionExpenseAccountCode).toBe("5021");
   });
 });
 

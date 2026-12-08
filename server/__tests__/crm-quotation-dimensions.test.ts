@@ -226,23 +226,35 @@ describe("vehicle imports and CRM handoff", () => {
   test("issues an agency vehicle invoice with unassigned ledger lines in a company that uses dimensions", async () => {
     const { DatabaseStorage } = await vi.importActual<typeof import("../storage.js")>("../storage.js");
     const ledger = new DatabaseStorage();
-    const invoice = { id: 13, invoiceNumber: "INV-13", total: "500.00", syncedWithFdms: true };
+    const invoice = { id: 13, invoiceNumber: "INV-13", total: "5000.00", syncedWithFdms: true };
     script("vehicles", [{ ...vehicle, customerId: 3, salePrice: "5000.00" }], [], [{ ...vehicle, invoiceId: 13 }]);
     script("vehicle_sales_agreements", [{ id: 9, processingFeeAmount: "500.00" }]);
+    script("vehicle_costs", [{ category: "purchase", customerChargeBaseAmount: "4000.00" },
+      { category: "shipping", customerChargeBaseAmount: "500.00" }]);
     script("invoices", [invoice]);
-    script("accounts", [{ id: 1, code: "1200", name: "Trade Receivables" }], [{ id: 2, code: "2200" }]);
+    script("accounts", [{ id: 1, code: "1200", name: "Trade Receivables" }], [{ id: 2, code: "2200" }], [{ id: 3, code: "2200" }]);
     script("departments", [{ id: 7 }]);
     script("cost_centers", [{ id: 8 }]);
 
     vi.mocked(storage.createInvoice).mockImplementationOnce(async (data, tx) => {
-      expect(data).toMatchObject({ customerId: 3, total: "500.00", revenueAccountCode: "2200" });
+      expect(data).toMatchObject({
+        customerId: 3, total: "5000.00", revenueAccountCode: "2200",
+        agencyDisbursements: { amount: 4500 },
+        items: [
+          { description: "purchase", lineTotal: "4000.00" },
+          { description: "shipping", lineTotal: "500.00" },
+          { description: "Vehicle import processing fee", lineTotal: "500.00" },
+        ],
+      });
       const lines = await ledger["normalizeLedgerLines"](21, [
         { accountCode: "1200", debit: Number(data.total) },
-        { accountCode: "2200", credit: Number(data.total) },
+        { accountCode: "2200", credit: 500 },
+        { accountCode: "2200", credit: 4500 },
       ], tx);
       expect(lines).toMatchObject([
-        { accountCode: "1200", type: "DEBIT", amount: 500, departmentId: null, costCenterId: null },
+        { accountCode: "1200", type: "DEBIT", amount: 5000, departmentId: null, costCenterId: null },
         { type: "CREDIT", amount: 500, departmentId: null, costCenterId: null },
+        { type: "CREDIT", amount: 4500, departmentId: null, costCenterId: null },
       ]);
       return invoice as Awaited<ReturnType<typeof storage.createInvoice>>;
     });

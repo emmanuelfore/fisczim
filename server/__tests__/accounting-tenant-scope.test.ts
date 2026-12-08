@@ -68,7 +68,7 @@ const updateMock = () => ({
         state.updates.push(renderWhere(cond));
         return chain;
       },
-      returning: () => thenableOf([]),
+      returning: () => thenableOf([{ id: 1 }]),
     };
     return chain;
   },
@@ -155,7 +155,10 @@ describe("manual bank reconciliation writes nothing it cannot justify", () => {
   });
 
   test("a legitimate match still writes both sides", async () => {
-    state.queue = [[{ accountId: 5 }], [{ accountId: 5 }]];
+    state.queue = [
+      [{ id: 4, accountId: 5, amount: "100.00", isReconciled: false }],
+      [{ id: 5, accountId: 5, amount: "100.00", type: "DEBIT", isReconciled: false, journalStatus: "POSTED" }],
+    ];
 
     await storage.reconcileBankLine(12, 4, 5);
 
@@ -164,7 +167,10 @@ describe("manual bank reconciliation writes nothing it cannot justify", () => {
   });
 
   test("clearing the ledger line names the company, because 692 ledger ids are shared", async () => {
-    state.queue = [[{ accountId: 5 }], [{ accountId: 5 }]];
+    state.queue = [
+      [{ id: 4, accountId: 5, amount: "100.00", isReconciled: false }],
+      [{ id: 5, accountId: 5, amount: "100.00", type: "DEBIT", isReconciled: false, journalStatus: "POSTED" }],
+    ];
 
     await storage.reconcileBankLine(12, 4, 5);
 
@@ -172,6 +178,22 @@ describe("manual bank reconciliation writes nothing it cannot justify", () => {
     // tenants, so the write reaches the entry through the journal entry that says whose it is.
     expect(state.updates[1]).toContain('"ledger_entries"."id"');
     expect(state.updates[1]).toContain('"journal_entries"."company_id"');
+  });
+
+  test("reconciling a void journal or already-reconciled ledger entry is refused", async () => {
+    state.queue = [
+      [{ id: 4, accountId: 5, amount: "100.00", isReconciled: false }],
+      [{ id: 5, accountId: 5, amount: "100.00", type: "DEBIT", isReconciled: false, journalStatus: "VOID" }],
+    ];
+    await expect(storage.reconcileBankLine(12, 4, 5)).rejects.toThrow(/journal status/i);
+    expect(state.updates).toHaveLength(0);
+
+    state.queue = [
+      [{ id: 4, accountId: 5, amount: "100.00", isReconciled: false }],
+      [{ id: 5, accountId: 5, amount: "100.00", type: "DEBIT", isReconciled: true, journalStatus: "POSTED" }],
+    ];
+    await expect(storage.reconcileBankLine(12, 4, 5)).rejects.toThrow(/already reconciled/i);
+    expect(state.updates).toHaveLength(0);
   });
 });
 

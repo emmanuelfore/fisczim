@@ -265,21 +265,50 @@ export interface PayrollPostedReversalLine {
 export async function resolvePostedPayrollJournalId(
   companyId: number,
   journalOrDraftId: number | null | undefined,
-  tx: any
+  tx: any,
+  payrollRunId?: number | string
 ): Promise<number | undefined> {
   if (!journalOrDraftId) return undefined;
 
+  const journalFilters: any[] = [
+    eq(journalEntries.id, journalOrDraftId),
+    eq(journalEntries.companyId, companyId),
+    eq(journalEntries.referenceType, "PAYROLL"),
+  ];
+  if (payrollRunId != null) {
+    journalFilters.push(eq(journalEntries.referenceId, String(payrollRunId)));
+  }
+
   const [journal] = await tx.select({ id: journalEntries.id, status: journalEntries.status })
     .from(journalEntries)
-    .where(and(eq(journalEntries.id, journalOrDraftId), eq(journalEntries.companyId, companyId)))
+    .where(and(...journalFilters))
     .limit(1);
-  if (journal && journal.status !== "DRAFT") return journal.id;
+  if (journal && journal.status === "POSTED") return journal.id;
+
+  const draftFilters: any[] = [
+    eq(journalEntryDrafts.id, journalOrDraftId),
+    eq(journalEntryDrafts.companyId, companyId),
+    eq(journalEntryDrafts.referenceType, "PAYROLL"),
+  ];
+  if (payrollRunId != null) {
+    draftFilters.push(eq(journalEntryDrafts.referenceId, String(payrollRunId)));
+  }
 
   const [draft] = await tx.select({ postedJournalEntryId: journalEntryDrafts.postedJournalEntryId })
     .from(journalEntryDrafts)
-    .where(and(eq(journalEntryDrafts.id, journalOrDraftId), eq(journalEntryDrafts.companyId, companyId)))
+    .where(and(...draftFilters))
     .limit(1);
-  return draft?.postedJournalEntryId || undefined;
+  if (!draft?.postedJournalEntryId) return undefined;
+
+  const [postedFromDraft] = await tx.select({ id: journalEntries.id, status: journalEntries.status })
+    .from(journalEntries)
+    .where(and(
+      eq(journalEntries.id, draft.postedJournalEntryId),
+      eq(journalEntries.companyId, companyId),
+      eq(journalEntries.referenceType, "PAYROLL"),
+    ))
+    .limit(1);
+  return postedFromDraft && postedFromDraft.status === "POSTED" ? postedFromDraft.id : undefined;
 }
 
 /**

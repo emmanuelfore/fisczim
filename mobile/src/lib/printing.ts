@@ -88,7 +88,7 @@ export const generateReceiptHtml = (data: TicketData) => {
   const isA4 = width >= 210;
   const receiptWidth = isA4 ? '210mm' : `${width}mm`;
   
-  const fiscal = !suppressTaxDetails && isFiscal(company);
+  const fiscal = !suppressTaxDetails && invoice.isFiscalized !== false && isFiscal(company);
   const noteLabels = getNoteLabels(noteType, fiscal);
   const title = suppressTaxDetails ? (invoice.receiptTitle || "BUS TICKET") : noteLabels.title;
   const footerMarker = suppressTaxDetails ? null : noteLabels.footerMarker;
@@ -580,11 +580,14 @@ export const printToZ100 = async (data: TicketData) => {
       return acc;
     }, {});
 
+    const isFiscalReceipt = invoice.isFiscalized !== false;
     let documentTitle = "INVOICE";
     if (invoice.transactionType === "CreditNote" || invoice.type === "credit_note" || data.noteType === "credit") documentTitle = "CREDIT NOTE";
     else if (invoice.transactionType === "DebitNote" || invoice.type === "debit_note" || data.noteType === "debit") documentTitle = "DEBIT NOTE";
-    if (invoice._offline || invoice._simulation || invoice.fiscalCode) {
+    if (isFiscalReceipt && (invoice._offline || invoice._simulation || invoice.fiscalCode)) {
       documentTitle = isVatPayer ? `FISCAL ${documentTitle === "INVOICE" ? "TAX INVOICE" : documentTitle}` : `FISCAL ${documentTitle}`;
+    } else if (!isFiscalReceipt && isVatPayer && !suppressTaxDetails && documentTitle === "INVOICE") {
+      documentTitle = "TAX INVOICE";
     }
     if (suppressTaxDetails) {
       documentTitle = invoice.receiptTitle || "BUS TICKET";
@@ -616,7 +619,7 @@ export const printToZ100 = async (data: TicketData) => {
       await row("TICKET NO:", invoice.invoiceNumber || invoice.id || "---");
     } else {
       await row("INVOICE NO:", `${counterStr}/${globalStr}`);
-      if (invoice.receiptGlobalNo || invoice._offline || invoice._simulation || invoice.fiscalCode) {
+      if (isFiscalReceipt && (invoice.receiptGlobalNo || invoice._offline || invoice._simulation || invoice.fiscalCode)) {
         await row("FISCAL DAY NO:", (invoice.fiscalDayNo || "---").toString());
         await row("DEVICE SERIAL NO:", activeCompany?.fdmsDeviceSerialNo || activeCompany?.deviceSerialNo || "stack1");
         await row("DEVICE ID:", activeCompany?.fdmsDeviceId || activeCompany?.deviceId || "33697");

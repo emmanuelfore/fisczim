@@ -36,9 +36,14 @@ export async function refreshProductQueriesAsync(queryClient: ReturnType<typeof 
   await queryClient.refetchQueries({ predicate: matchesProductList, type: "active" });
 }
 
-export function useProducts(companyId: number, branchId?: number) {
+export function useProducts(
+  companyId: number,
+  branchId?: number,
+  options?: { allBranches?: boolean },
+) {
+  const allBranches = options?.allBranches === true;
   return useQuery({
-    queryKey: [api.products.list.path, companyId, branchId],
+    queryKey: [api.products.list.path, companyId, branchId, allBranches],
     queryFn: async () => {
       // Always try cache first when offline
       if (!getIsOnline()) {
@@ -49,14 +54,18 @@ export function useProducts(companyId: number, branchId?: number) {
       // Online path — try API, but do not hide expired sessions behind stale cached prices.
       try {
         const url = buildUrl(api.products.list.path, { companyId });
-        const finalUrl = branchId ? `${url}?branchId=${branchId}` : url;
+        const finalUrl = allBranches
+          ? `${url}?allBranches=true`
+          : branchId
+            ? `${url}?branchId=${branchId}`
+            : url;
         const res = await apiFetch(finalUrl);
         if (res.status === 401) {
           throw new Error("Unauthorized. Please sign in again to refresh products.");
         }
         if (!res.ok) throw new Error(`Failed to fetch products: ${res.status}`);
         const products = api.products.list.responses[200].parse(await res.json());
-        if (companyId && !branchId) { // Only cache global list for now to simplify
+        if (companyId && (!branchId || allBranches)) { // Only cache global list for now to simplify
           await cacheProducts(companyId, products);
           await setLastCacheTime(companyId, Date.now());
         }

@@ -339,6 +339,7 @@ async function tick() {
         createdBy: invoices.createdBy,
         fiscalCode: invoices.fiscalCode,
         isFiscalized: invoices.isFiscalized,
+        isPos: invoices.isPos,
       })
       .from(invoices)
       .where(eq(invoices.id, job.invoiceId));
@@ -351,7 +352,7 @@ async function tick() {
       await markJobCompleted(job.id);
       continue;
     }
-    if (invoice.isFiscalized === false) {
+    if (invoice.isPos && invoice.isFiscalized === false) {
       await markJobCompleted(
         job.id,
         "Skipped: fiscalization was disabled at checkout",

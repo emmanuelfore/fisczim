@@ -17,20 +17,21 @@ interface ReportProps {
 }
 
 export function InventoryHealthReport({ companyId, search }: ReportProps) {
-  const { data, isLoading } = useQuery<any[]>({
+  const { data, isLoading, error } = useQuery<any[]>({
     queryKey: [api.reports.stockAlerts.path, companyId],
     queryFn: async () => {
       const url = buildUrl(api.reports.stockAlerts.path, { companyId });
       const res = await apiFetch(url);
+      if (!res.ok) throw new Error(`Failed to load stock alerts (${res.status})`);
       return res.json();
     },
     enabled: !!companyId,
   });
 
-  const filteredData = data?.filter(
+  const filteredData = (Array.isArray(data) ? data : []).filter(
     (item) =>
-      item.name.toLowerCase().includes(search.toLowerCase()) ||
-      (item.sku && item.sku.toLowerCase().includes(search.toLowerCase())),
+      String(item.name || "").toLowerCase().includes(search.toLowerCase()) ||
+      String(item.sku || "").toLowerCase().includes(search.toLowerCase()),
   );
 
   useReportExport(() => ({
@@ -41,13 +42,20 @@ export function InventoryHealthReport({ companyId, search }: ReportProps) {
       { key: "stockLevel", header: "Current Stock" },
       { key: "lowStockThreshold", header: "Threshold" },
     ],
-    rows: filteredData ?? [],
+    rows: filteredData,
   }));
 
   if (isLoading)
     return (
       <div className="flex justify-center p-12">
         <Loader2 className="animate-spin" />
+      </div>
+    );
+
+  if (error)
+    return (
+      <div className="m-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">
+        {(error as Error).message}
       </div>
     );
 
@@ -132,36 +140,47 @@ export function InventoryHealthReport({ companyId, search }: ReportProps) {
 export function StockOnHandReport({ companyId, search }: ReportProps) {
   const [selectedRow, setSelectedRow] = useState<any>(null);
 
-  const { data, isLoading } = useQuery<any[]>({
+  const { data, isLoading, error } = useQuery<any[]>({
     queryKey: [api.reports.stockOnHand.path, companyId],
     queryFn: async () => {
       const url = buildUrl(api.reports.stockOnHand.path, { companyId });
       const res = await apiFetch(url);
+      if (!res.ok) throw new Error(`Failed to load stock on hand (${res.status})`);
       return res.json();
     },
     enabled: !!companyId,
   });
 
-  const filteredData = data?.filter(
+  const filteredData = (Array.isArray(data) ? data : []).filter(
     (item) =>
-      item.name.toLowerCase().includes(search.toLowerCase()) ||
-      (item.sku && item.sku.toLowerCase().includes(search.toLowerCase())),
+      String(item.name || "").toLowerCase().includes(search.toLowerCase()) ||
+      String(item.sku || "").toLowerCase().includes(search.toLowerCase()),
   );
 
   useReportExport(() => ({
     label: "stock-on-hand",
     columns: [
       { key: "name", header: "Product" },
+      { key: "sku", header: "SKU" },
       { key: "stockLevel", header: "Stock" },
+      { key: "unitCost", header: "Unit Cost" },
+      { key: "sellingPrice", header: "Selling Price" },
       { key: "totalValue", header: "Value" },
     ],
-    rows: filteredData ?? [],
+    rows: filteredData,
   }));
 
   if (isLoading)
     return (
       <div className="flex justify-center p-12">
         <Loader2 className="animate-spin" />
+      </div>
+    );
+
+  if (error)
+    return (
+      <div className="m-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">
+        {(error as Error).message}
       </div>
     );
 
@@ -302,7 +321,7 @@ export function InventoryMovementsReport({
 }: ReportProps) {
   const [selectedRow, setSelectedRow] = useState<any>(null);
 
-  const { data, isLoading } = useQuery<any[]>({
+  const { data, isLoading, error } = useQuery<any[]>({
     queryKey: [
       api.reports.inventoryMovements.path,
       companyId,
@@ -314,16 +333,17 @@ export function InventoryMovementsReport({
       const res = await apiFetch(
         `${url}?startDate=${dateRange.from.toISOString()}&endDate=${dateRange.to.toISOString()}`,
       );
+      if (!res.ok) throw new Error(`Failed to load inventory movements (${res.status})`);
       return res.json();
     },
     enabled: !!companyId,
   });
 
-  const filteredData = data?.filter(
+  const filteredData = (Array.isArray(data) ? data : []).filter(
     (item) =>
-      item.productName.toLowerCase().includes(search.toLowerCase()) ||
-      (item.reference &&
-        item.reference.toLowerCase().includes(search.toLowerCase())),
+      String(item.productName || "").toLowerCase().includes(search.toLowerCase()) ||
+      String(item.reference || "").toLowerCase().includes(search.toLowerCase()) ||
+      String(item.type || "").toLowerCase().includes(search.toLowerCase()),
   );
 
   useReportExport(() => ({
@@ -331,15 +351,26 @@ export function InventoryMovementsReport({
     columns: [
       { key: "date", header: "Date" },
       { key: "productName", header: "Product" },
+      { key: "type", header: "Type" },
       { key: "quantity", header: "Qty" },
+      { key: "unitCost", header: "Unit Cost" },
+      { key: "reference", header: "Reference" },
+      { key: "notes", header: "Notes" },
     ],
-    rows: filteredData ?? [],
+    rows: filteredData,
   }));
 
   if (isLoading)
     return (
       <div className="flex justify-center p-12">
         <Loader2 className="animate-spin" />
+      </div>
+    );
+
+  if (error)
+    return (
+      <div className="m-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">
+        {(error as Error).message}
       </div>
     );
 
@@ -512,7 +543,7 @@ export function PurchaseHistoryReport({
 }: ReportProps) {
   const [selectedRow, setSelectedRow] = useState<any>(null);
 
-  const { data, isLoading } = useQuery<any[]>({
+  const { data, isLoading, error } = useQuery<any[]>({
     queryKey: [
       api.reports.purchaseHistory.path,
       companyId,
@@ -524,34 +555,44 @@ export function PurchaseHistoryReport({
       const res = await apiFetch(
         `${url}?startDate=${dateRange.from.toISOString()}&endDate=${dateRange.to.toISOString()}`,
       );
+      if (!res.ok) throw new Error(`Failed to load purchase history (${res.status})`);
       return res.json();
     },
     enabled: !!companyId,
   });
 
-  const filteredData = data?.filter(
+  const filteredData = (Array.isArray(data) ? data : []).filter(
     (item) =>
-      item.productName.toLowerCase().includes(search.toLowerCase()) ||
-      (item.supplierName &&
-        item.supplierName.toLowerCase().includes(search.toLowerCase())) ||
-      (item.reference &&
-        item.reference.toLowerCase().includes(search.toLowerCase())),
+      String(item.productName || "").toLowerCase().includes(search.toLowerCase()) ||
+      String(item.supplierName || "").toLowerCase().includes(search.toLowerCase()) ||
+      String(item.reference || "").toLowerCase().includes(search.toLowerCase()),
   );
 
   useReportExport(() => ({
     label: "purchase-report",
     columns: [
       { key: "date", header: "Date" },
-      { key: "supplierName", header: "Supplier / Product" },
+      { key: "supplierName", header: "Supplier" },
+      { key: "productName", header: "Product" },
+      { key: "quantity", header: "Qty" },
+      { key: "unitCost", header: "Unit Cost" },
       { key: "totalCost", header: "Total Cost" },
+      { key: "reference", header: "Reference" },
     ],
-    rows: filteredData ?? [],
+    rows: filteredData,
   }));
 
   if (isLoading)
     return (
       <div className="flex justify-center p-12">
         <Loader2 className="animate-spin" />
+      </div>
+    );
+
+  if (error)
+    return (
+      <div className="m-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">
+        {(error as Error).message}
       </div>
     );
 

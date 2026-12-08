@@ -181,6 +181,26 @@ describe("company auth hardening", () => {
     expect(res.statusCode).toBe(200);
   });
 
+  test("rejects non-canonical company id path segments such as +8 or %38 instead of failing open", async () => {
+    vi.mocked(storage.getCompanies).mockResolvedValue([{ id: 9, role: "owner" }]);
+    for (const rawId of ["+8", "%38", "8abc"]) {
+      const req = createReq({
+        isAuthenticated: () => true,
+        user: { id: "user-1", isSuperAdmin: false },
+        params: { id: "8" },
+        originalUrl: `/api/companies/${rawId}/audit-logs`,
+        path: `/api/companies/${rawId}/audit-logs`,
+      });
+      const res = createRes();
+      const next = vi.fn();
+
+      await createRequireAuthOrApiKey(storage)(req, res, next);
+
+      expect(res.statusCode).toBe(400);
+      expect(next).not.toHaveBeenCalled();
+    }
+  });
+
   test("attachApiKeyContext preserves an existing authenticated user", () => {
     const req = createReq({
       user: { id: "user-1", isSuperAdmin: true },

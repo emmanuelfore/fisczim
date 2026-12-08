@@ -208,7 +208,7 @@ export default function SupplierInvoiceFormPage() {
       setGrvReference(grvDetail.grvNumber || "");
       const detailGdnId = Number(grvDetail.id);
       setReferenceGdnId(Number.isInteger(detailGdnId) && detailGdnId > 0 ? detailGdnId : null);
-      setReferenceInvoiceId(grvDetail.id ? String(grvDetail.id) : "");
+      // Do NOT set referenceInvoiceId to grvDetail.id — referenceInvoiceId is strictly for parent supplier_invoices.id on Credit/Debit notes
       setNotes(`Supplier bill created from GRV ${grvDetail.grvNumber}`);
       setTaxInclusive(grvDetail.taxInclusive !== false);
       if (grvDetail.lines && grvDetail.lines.length > 0) {
@@ -317,6 +317,12 @@ export default function SupplierInvoiceFormPage() {
 
       if (items.length === 0) throw new Error("Please add at least one valid line item");
 
+      // Recompute header totals strictly from the submitted valid items so filtered-out empty rows never skew totals
+      const validTotal = items.reduce((sum, item) => sum + Number(item.totalPrice), 0);
+      const validTax = items.reduce((sum, item) => sum + Number(item.taxAmount), 0);
+      const validGrandTotal = taxInclusive ? validTotal : validTotal + validTax;
+      const validSubtotal = taxInclusive ? validTotal - validTax : validTotal;
+
       const res = await apiFetch(`/api/companies/${companyId}/supplier-invoices`, {
         method: "POST",
         body: JSON.stringify({
@@ -324,15 +330,15 @@ export default function SupplierInvoiceFormPage() {
           invoiceNumber: invoiceNumber.trim(),
           date: new Date(date).toISOString(),
           dueDate: dueDate ? new Date(dueDate).toISOString() : null,
-          totalAmount: total.toFixed(2),
-          subtotalAmount: (taxInclusive ? total - totalTax : subtotal).toFixed(2),
-          taxAmount: totalTax.toFixed(2),
+          totalAmount: validGrandTotal.toFixed(2),
+          subtotalAmount: validSubtotal.toFixed(2),
+          taxAmount: validTax.toFixed(2),
           taxInclusive,
           currency,
           purchaseOrderId: purchaseOrderId ? Number(purchaseOrderId) : undefined,
           referenceGdnId: referenceGdnId || undefined,
           transactionType,
-          referenceInvoiceId: referenceInvoiceId ? Number(referenceInvoiceId) : null,
+          referenceInvoiceId: isLinkedNote && referenceInvoiceId ? Number(referenceInvoiceId) : null,
           grvReference: grvReference.trim() || undefined,
           varianceApprovalReason: varianceApprovalReason.trim() || undefined,
           notes: notes || undefined,

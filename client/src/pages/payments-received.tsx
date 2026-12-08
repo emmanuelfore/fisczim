@@ -519,11 +519,10 @@ export default function PaymentsReceivedPage() {
                     mode="range"
                     defaultMonth={dateRange.from}
                     selected={dateRange}
-                    onSelect={(range: any) =>
-                      range?.from &&
-                      range?.to &&
-                      setDateRange({ from: range.from, to: range.to })
-                    }
+                    onSelect={(range: any) => {
+                      if (!range?.from) return;
+                      setDateRange({ from: range.from, to: range.to ?? range.from });
+                    }}
                     numberOfMonths={2}
                     className="p-3"
                   />
@@ -827,8 +826,10 @@ function PaymentDetailView({
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [pdfGenerating, setPdfGenerating] = useState(false);
 
+  const resolvedInvoicePayments = payment?.invoiceId ? allInvoicePayments : (payment ? [payment] : undefined);
+
   const pdfDocument = useMemo(() => {
-    if (!payment || !company || !taxTypesData || !allInvoicePayments)
+    if (!payment || !company || !taxTypesData || !resolvedInvoicePayments)
       return null;
     return (
       <PaymentReceiptPDF
@@ -843,13 +844,13 @@ function PaymentDetailView({
           customerName: payment?.customerName || payment?.customer?.name || invoice?.customer?.name,
           customerEmail: payment?.customerEmail || payment?.customer?.email || invoice?.customer?.email,
         }}
-        allPayments={allInvoicePayments}
+        allPayments={resolvedInvoicePayments}
         company={company}
         invoice={invoice}
         taxTypes={taxTypesData}
       />
     );
-  }, [payment, company, invoice, taxTypesData, allInvoicePayments, statement]);
+  }, [payment, company, invoice, taxTypesData, resolvedInvoicePayments, statement]);
 
   useEffect(() => {
     const hasCustomer = !!invoice?.customerId;
@@ -860,9 +861,9 @@ function PaymentDetailView({
       !payment ||
       !company ||
       !taxTypesData ||
-      !allInvoicePayments ||
+      !resolvedInvoicePayments ||
       !isStatementReady ||
-      isLoadingInvoice
+      (payment?.invoiceId && isLoadingInvoice)
     )
       return;
     if (!pdfDocument) return;

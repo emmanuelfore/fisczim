@@ -3,7 +3,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 const KEYS = {
   selectedCompanyId: "selectedCompanyId",
   selectedBranchId: "selectedBranchId",
-  pausedState: "pausedState"
+  pausedState: "pausedState",
+  fiscalizationEnabled: "fiscalizationEnabled",
+  showStockOnPos: "showStockOnPos",
+  blockOutOfStock: "blockOutOfStock"
 } as const;
 
 export async function getSelectedCompanyId(): Promise<number | null> {
@@ -61,5 +64,35 @@ export async function getPausedState(): Promise<PausedState> {
 
 export async function setPausedState(next: PausedState) {
   await AsyncStorage.setItem(KEYS.pausedState, JSON.stringify(next));
+}
+
+export async function getFiscalizationEnabled(companyId: number): Promise<boolean> {
+  const raw = await AsyncStorage.getItem(`${KEYS.fiscalizationEnabled}:${companyId}`);
+  if (raw === null) return true;
+  return raw !== "false";
+}
+
+export async function setFiscalizationEnabled(companyId: number, enabled: boolean): Promise<void> {
+  await AsyncStorage.setItem(`${KEYS.fiscalizationEnabled}:${companyId}`, enabled ? "true" : "false");
+}
+
+export async function getShowStockOnPos(companyId: number): Promise<boolean> {
+  const raw = await AsyncStorage.getItem(`${KEYS.showStockOnPos}:${companyId}`);
+  if (raw === null) return true;
+  return raw !== "false";
+}
+
+export async function setShowStockOnPos(companyId: number, enabled: boolean): Promise<void> {
+  await AsyncStorage.setItem(`${KEYS.showStockOnPos}:${companyId}`, enabled ? "true" : "false");
+}
+
+export async function getBlockOutOfStock(companyId: number): Promise<boolean> {
+  const raw = await AsyncStorage.getItem(`${KEYS.blockOutOfStock}:${companyId}`);
+  if (raw === null) return false;
+  return raw === "true";
+}
+
+export async function setBlockOutOfStock(companyId: number, enabled: boolean): Promise<void> {
+  await AsyncStorage.setItem(`${KEYS.blockOutOfStock}:${companyId}`, enabled ? "true" : "false");
 }
 

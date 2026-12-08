@@ -940,6 +940,8 @@
               <div class="form-group"><label for="cfg-apikey">API Key</label><input type="password" id="cfg-apikey"></div>
               <div class="btn-group">
                 <button class="btn-secondary" id="cfg-test-conn">Test Connection</button>
+                <button class="btn-secondary" id="cfg-check-setup">Check saved setup with a sample PDF</button>
+                <div id="cfg-setup-result" role="status" style="white-space:pre-line"></div>
                 <button class="btn-primary" id="cfg-save-connection">Save</button>
               </div>
               <div class="connection-test-result" id="cfg-conn-result"></div>
@@ -1066,6 +1068,17 @@
                   <option value="print">Print unchanged (no fiscalisation)</option>
                   <option value="review">Mark for review</option>
                 </select>
+              </div>
+
+              <div class="form-group">
+                <label>Fiscal stamp position on the final page</label>
+                <label for="stamp-x">Distance from left (pt)</label>
+                <input type="number" id="stamp-x" min="4" step="1" value="26">
+                <label for="stamp-y">Distance from bottom (pt)</label>
+                <input type="number" id="stamp-y" min="4" step="1" value="100">
+                <button type="button" class="btn-secondary" id="stamp-preview">Preview on sample PDF</button>
+                <button type="button" class="btn-secondary" id="stamp-save">Save stamp position</button>
+                <div id="stamp-result" role="status"></div>
               </div>
 
               <!-- 3 template cards -->

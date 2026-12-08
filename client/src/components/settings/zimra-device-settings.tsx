@@ -277,17 +277,8 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
 
   const downloadSampleScriptMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiFetch(
-        `/api/companies/${company.id}/zimra/sample-script`,
-      );
-      if (!res.ok) throw await res.json();
-      const blob = await res.blob();
-      const disposition = res.headers.get("Content-Disposition") || "";
-      const match = disposition.match(/filename="?([^"]+)"?/i);
-      return {
-        blob,
-        filename: match?.[1] || "zimra_test_scripts.xlsx",
-      };
+      const { downloadZimraApplication } = await import("@/lib/zimra-application-download");
+      return downloadZimraApplication(company.id);
     },
     onSuccess: ({ blob, filename }) => {
       const url = URL.createObjectURL(blob);
@@ -300,7 +291,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
       URL.revokeObjectURL(url);
       toast({
         title: "Script Download Ready",
-        description: `The ${fa.authorityShortName} workbook lists your fiscalized invoices, credit notes and debit notes.`,
+        description: "The production application includes your company details and embedded fiscal document PDFs.",
         className: "bg-green-100 text-green-900",
       });
     },

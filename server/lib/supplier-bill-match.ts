@@ -160,7 +160,7 @@ export async function assertNoOpenReceivingDocument(
     .where(and(
       eq(goodsDeliveryNotes.companyId, companyId),
       eq(goodsDeliveryNotes.purchaseOrderId, purchaseOrderId),
-      sql`${goodsDeliveryNotes.status} <> 'CANCELLED'`,
+      sql`${goodsDeliveryNotes.status} NOT IN ('CANCELLED', 'CONFIRMED')`,
     ))
     .limit(1);
   if (existing) {
@@ -318,6 +318,19 @@ export async function resolveSupplierBillMatch(
         poTaxInclusive: false,
         grvTaxInclusive: false,
       };
+    }
+
+    if (gdn.currency && String(gdn.currency).toUpperCase() !== String(context.currency || "USD").toUpperCase()) {
+      fail(`Bill currency (${context.currency}) does not match receiving document currency (${gdn.currency}).`);
+    }
+
+    // If the GRV is backed by a Purchase Order, enforce full 3-way match against that PO
+    if (gdn.purchaseOrderId) {
+      return resolveSupplierBillMatch(executor, companyId, {
+        ...context,
+        purchaseOrderId: gdn.purchaseOrderId,
+        referenceGdnId: gdn.id,
+      });
     }
 
     const grvLines = await getGrvLines(executor, gdn.id);

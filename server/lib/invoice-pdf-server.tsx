@@ -183,7 +183,9 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes }: 
 
     const isExclusive = !invoice.taxInclusive;
 
-    const documentTitle = invoice.fiscalCode
+    const noteTitle = invoice.transactionType === "CreditNote" ? "CREDIT NOTE"
+        : invoice.transactionType === "DebitNote" ? "DEBIT NOTE" : null;
+    const documentTitle = noteTitle ? (invoice.fiscalCode ? `FISCAL ${noteTitle}` : noteTitle) : invoice.fiscalCode
         ? (company?.vatRegistered ? "FISCAL TAX INVOICE" : "FISCAL INVOICE")
         : (invoice.status === 'draft' ? "DRAFT INVOICE" : (company?.vatRegistered ? "PROFORMA INVOICE" : "TAX INVOICE"));
 
@@ -277,6 +279,13 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes }: 
                         </View>
                     </View>
                 </View>
+
+                {noteTitle && (invoice.relatedInvoiceNumber || invoice.notes) && (
+                    <View style={{ marginBottom: 8 }}>
+                        {invoice.relatedInvoiceNumber && <Text>Original invoice: {invoice.relatedInvoiceNumber}</Text>}
+                        {invoice.notes && <Text>Reason: {invoice.notes}</Text>}
+                    </View>
+                )}
 
                 {/* Fiscal Code Display */}
                 {invoice.fiscalCode && (

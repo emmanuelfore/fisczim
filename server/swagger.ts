@@ -1,632 +1,532 @@
-import swaggerJsdoc from 'swagger-jsdoc';
 import swaggerUi from 'swagger-ui-express';
-import { Express } from 'express';
+import type { Express } from 'express';
 
-const options: swaggerJsdoc.Options = {
-    definition: {
-        openapi: '3.0.0',
-        info: {
-            title: 'FiscalStack Integration API (v1)',
-            version: '1.0.0',
-            description: `Integration surface for FiscalStack fiscalization. Every endpoint here authenticates with the \`X-API-Key\` header; the key resolves your company, so never send a company id.
-
-**Start with \`POST /api/v1/fiscalize\`** (Pass-through): one call turns a sale into a fiscal receipt — no pre-registered customers, products or invoices, and totals are computed server-side. Full walkthrough in \`docs/pass-through-fiscalize.md\`.
-
-**Fiscal Device** is day control and health: \`/device\`, \`/status\`, \`/config\`, \`/server-certificate\`, \`/ping\`, \`/open-day\`, \`/close-day\`. A fiscal day must be open for a receipt to issue; the pass-through engine opens or recovers one when it can. \`/config\` returns \`certificateValidTill\` — renew the device certificate before that date, since an expired certificate blocks every receipt, with \`/certificate/issue\` (plus \`/certificate/confirm\` where the gateway works in two steps).
-
-**Fiscalisation API** is the low-level, provider-agnostic gateway surface under the same \`/api/v1/fiscal\` prefix: \`/device-details\`, \`/device-status\`, \`/register\`, \`/verify-taxpayer\` and \`/transact\`. Your company always comes from the API key. (The older \`/api/fiscal/*\` paths still answer for existing clients.) Prefer Pass-through unless you need raw card/status/verify-taxpayer data or your own \`transact\` payload.`,
-        },
-        servers: [
-            {
-                url: '/',
-                description: 'Current Environment',
-            },
-        ],
-        components: {
-            securitySchemes: {
-                ApiKeyAuth: {
-                    type: 'apiKey',
-                    in: 'header',
-                    name: 'x-api-key',
-                    description: 'Integration API key acquired from the FiscalStack Dashboard',
-                },
-            },
-            schemas: {
-                PassThroughFiscalizePayload: {
-                    type: 'object',
-                    description: 'Minimum viable request: only `items` is required. Everything else is optional and defaults from your company profile.',
-                    required: ['items'],
-                    properties: {
+const fiscalizePayload = {
+    type: 'object',
+    description: 'Minimum viable request: only `items` is required. Everything else is optional and defaults from your company profile.',
+    required: ['items'],
+    properties: {
+        items: {
+            type: 'array',
+            minItems: 1,
+            items: {
+                type: 'object',
+                required: ['name', 'quantity', 'unitPrice'],
+                properties: {
+                    name: { type: 'string', minLength: 1, description: 'Item name as shown on the receipt' },
+                    quantity: { type: 'number', minimum: 0, exclusiveMinimum: true, description: 'Must be greater than 0' },
+                    unitPrice: { type: 'number', minimum: 0 },
+                    taxType: { type: 'string', enum: ['STANDARD', 'ZERO_RATED', 'EXEMPT'], default: 'STANDARD', description: '(Optional) STANDARD applies company VAT rate. ZERO_RATED = taxable at 0%. EXEMPT = not subject to VAT.' },
+                    taxInclusive: { type: 'boolean', default: false, description: '(Optional) Set true if unitPrice already includes VAT. Server strips tax automatically.' },
+                    hsCode: { type: 'string', nullable: true, maxLength: 8, description: '(Optional) Must be 4 or 8 digits (RCPT048). Defaults based on taxType: STANDARD→99001000, ZERO_RATED→99002000, EXEMPT→99003000' },
+                    sku: { type: 'string', nullable: true, description: '(Optional) Client reference — stored locally, not sent to the fiscal authority' },
+                    discount: { type: 'number', minimum: 0, nullable: true, description: '(Optional) Line-level discount amount (absolute, subtracted from the line total)' },
+                    additionalTaxes: {
+                        type: 'array',
+                        description: '(Optional) Per-line additional taxes (levies) — passed through unchanged. Only applied by providers that support levies.',
                         items: {
-                            type: 'array',
-                            minItems: 1,
-                            items: {
-                                type: 'object',
-                                required: ['name', 'quantity', 'unitPrice'],
-                                properties: {
-                                    name: { type: 'string', description: 'Item name as shown on the receipt' },
-                                    quantity: { type: 'number', exclusiveMinimum: 0, description: 'Must be greater than 0' },
-                                    unitPrice: { type: 'number', minimum: 0 },
-                                    taxType: { type: 'string', enum: ['STANDARD', 'ZERO_RATED', 'EXEMPT'], default: 'STANDARD', description: '(Optional) STANDARD applies company VAT rate. ZERO_RATED = taxable at 0%. EXEMPT = not subject to VAT.' },
-                                    taxInclusive: { type: 'boolean', default: false, description: '(Optional) Set true if unitPrice already includes VAT. Server strips tax automatically.' },
-                                    hsCode: { type: 'string', nullable: true, maxLength: 8, description: '(Optional) Must be 4 or 8 digits (RCPT048). Defaults based on taxType: STANDARD→99001000, ZERO_RATED→99002000, EXEMPT→99003000' },
-                                    sku: { type: 'string', nullable: true, description: '(Optional) Client reference — stored locally, not sent to the fiscal authority' },
-                                    discount: { type: 'number', minimum: 0, nullable: true, description: '(Optional) Line-level discount amount (absolute, subtracted from the line total)' },
-                                    additionalTaxes: {
-                                        type: 'array',
-                                        nullable: true,
-                                        description: '(Optional) Per-line additional taxes (levies) — passed through unchanged. Only applied by providers that support levies.',
-                                        items: {
-                                            type: 'object',
-                                            required: ['taxID', 'taxType', 'taxRate'],
-                                            properties: {
-                                                taxID: { type: 'number' },
-                                                taxType: { type: 'string', enum: ['PercentageLevy', 'FixedValueLevy', 'WithholdingTax'] },
-                                                taxRate: { type: 'number' },
-                                                appliedForQuantity: { type: 'number' },
-                                            }
-                                        }
-                                    },
-                                }
-                            }
-                        },
-                        buyer: {
                             type: 'object',
-                            description: '(Optional) Buyer info. Defaults to "Walk-in Customer" if omitted.',
-                            nullable: true,
+                            required: ['taxID', 'taxType', 'taxRate'],
                             properties: {
-                                name: { type: 'string', nullable: true, description: '(Optional) Display name fallback — stored as the invoice customer name' },
-                                registeredName: { type: 'string', nullable: true, description: '(Optional) Legal/registered company name' },
-                                tradeName: { type: 'string', nullable: true, description: '(Optional) Trading name (if different)' },
-                                vatNumber: { type: 'string', nullable: true, maxLength: 20, description: '(Optional) Buyer VAT number exactly as issued by the authority — never re-formatted or digit-gated locally. 4–20 chars.' },
-                                tin: { type: 'string', nullable: true, maxLength: 20, description: '(Optional) Buyer TIN exactly as issued by the authority (digits, letters and the separators the issuer uses). 4–20 chars.' },
-                                email: { type: 'string', format: 'email', maxLength: 100, nullable: true, description: '(Optional)' },
-                                phone: { type: 'string', maxLength: 20, nullable: true, description: '(Optional)' },
-                                province: { type: 'string', nullable: true, description: '(Optional)' },
-                                street: { type: 'string', nullable: true, description: '(Optional)' },
-                                houseNo: { type: 'string', nullable: true, description: '(Optional)' },
-                                city: { type: 'string', nullable: true, description: '(Optional)' },
+                                taxID: { type: 'number' },
+                                taxType: { type: 'string', enum: ['PercentageLevy', 'FixedValueLevy', 'WithholdingTax'] },
+                                taxRate: { type: 'number' },
+                                appliedForQuantity: { type: 'number' },
                             }
-                        },
-                        splitPayments: {
-                            type: 'array',
-                            nullable: true,
-                            description: '(Optional) For split tenders. Overrides paymentMethod. Amounts must sum to the gross total (RCPT039).',
-                            items: {
-                                type: 'object',
-                                properties: {
-                                    method: { type: 'string', description: 'Any payment name — mapped to the provider money type for you: CASH, CARD/SWIPE/POS, MOBILE/ECOCASH/ONE_MONEY, EFT/RTGS/ZIPIT/TRANSFER' },
-                                    amount: { type: 'number' },
-                                }
-                            }
-                        },
-                        invoiceNumber: { type: 'string', nullable: true, description: '(Optional) Stored exactly as you send it — the number on your printed receipt, and the one a later correction is filed under. Auto-generated (INV-XXXX) when omitted. Must be unique per company; a retry of an already-saved number returns 409.' },
-                        date: { type: 'string', format: 'date', nullable: true, description: '(Optional) YYYY-MM-DD. Defaults to today. Supports ISO 8601 with or without timezone.' },
-                        currency: { type: 'string', pattern: '^[A-Za-z]{3}$', example: 'USD', description: '(Optional) ISO 4217 code. Defaults to **your company currency** when omitted — omit it unless you are billing in a second currency. The fiscal authority rejects codes the device does not accept (readable 422).' },
-                        paymentMethod: { type: 'string', enum: ['CASH', 'CARD', 'MOBILE', 'TRANSFER', 'BANK_TRANSFER', 'ECOCASH', 'ONE_MONEY', 'EFT', 'RTGS', 'ZIPIT'], default: 'CASH', description: '(Optional) Defaults to CASH' },
-                        transactionType: { type: 'string', enum: ['FiscalInvoice', 'CreditNote', 'DebitNote'], default: 'FiscalInvoice', description: '(Optional) Determines the kind of fiscal document being generated. Defaults to Standard Sale (FiscalInvoice) if omitted.' },
-                        relatedInvoiceNumber: { type: 'string', nullable: true, description: '(Optional) Required for CreditNote or DebitNote. Provide the invoice number of the original invoice being corrected.' },
-                        creditNoteReason: { type: 'string', nullable: true, description: '(Optional) Required for CreditNote/DebitNote. Why the correction is being issued.' },
-
-                        // ── Offline Synchronization fields ──
-                        offlineSignature: { type: 'string', nullable: true, description: '(Optional) Offline fiscal signature' },
-                        offlineReceiptCounter: { type: 'integer', nullable: true, description: '(Optional) Offline daily receipt counter' },
-                        offlineGlobalReceiptCounter: { type: 'integer', nullable: true, description: '(Optional) Offline global receipt number' },
-                        offlinePreviousHash: { type: 'string', nullable: true, description: '(Optional) Previous receipt hash for offline chain' },
-                        offlineFiscalDay: { type: 'integer', nullable: true, description: '(Optional) Offline fiscal day number' },
-                        offlineDate: { type: 'string', nullable: true, description: '(Optional) Offline receipt date' },
+                        }
                     },
-                    example: {
-                        items: [
-                            { name: 'Widget A', quantity: 2, unitPrice: 10, taxType: 'STANDARD' },
-                            { name: 'Service Fee', quantity: 1, unitPrice: 50, taxType: 'EXEMPT' },
-                        ],
-                        paymentMethod: 'CARD'
-                    }
-                },
-                DeviceStatus: {
-                    type: 'object',
-                    properties: {
-                        deviceId: { type: 'string' },
-                        serialNumber: { type: 'string' },
-                        activationKey: { type: 'string' },
-                        environment: { type: 'string' },
-                        lastPingTime: { type: 'string', format: 'date-time', nullable: true },
-                        status: { type: 'string' },
-                        currentDayNo: { type: 'integer', nullable: true },
-                        certificateValidTill: { type: 'string', format: 'date-time', nullable: true, description: 'Expiry of the current device certificate; renew before this date' },
-                    }
-                },
-                ProviderRead: {
-                    type: 'object',
-                    description: 'Envelope for the read-only device endpoints: the provider payload is passed through unmodified.',
-                    required: ['provider', 'data'],
-                    properties: {
-                        provider: { type: 'string', enum: ['ZIMRA', 'LEKUKA'], description: 'Which fiscal gateway served the request' },
-                        data: { type: 'object', description: 'Raw payload from that gateway (status, configuration or certificate)' },
-                    }
-                },
-                CertificateIssue: {
-                    type: 'object',
-                    description: 'Result of a device certificate renewal.',
-                    required: ['provider', 'confirmationRequired', 'privateKeyStored'],
-                    properties: {
-                        provider: { type: 'string', enum: ['ZIMRA', 'LEKUKA'], description: 'Which fiscal gateway issued the certificate' },
-                        certificate: { type: 'string', description: 'The new PEM device certificate now stored for this company' },
-                        privateKeyStored: { type: 'boolean', description: 'True when the server generated and stored the matching private key; the key is never returned' },
-                        confirmationRequired: { type: 'boolean', description: 'True when the issuing gateway needs a second confirmation call before the certificate becomes active' },
-                        message: { type: 'string' },
-                    }
-                },
-                ApiError: {
-                    type: 'object',
-                    properties: {
-                        error: { type: 'string' },
-                        message: { type: 'string' },
-                        statusCode: { type: 'integer' },
-                        details: { type: 'array', items: { type: 'object' } },
-                        missing: { type: 'array', items: { type: 'string' }, description: 'Device configuration still absent, e.g. ["private key","device certificate"]' },
-                    }
                 }
+            }
+        },
+        buyer: {
+            type: 'object',
+            description: '(Optional) Buyer info. Defaults to "Walk-in Customer" if omitted.',
+            properties: {
+                name: { type: 'string', nullable: true, description: '(Optional) Display name fallback — stored as the invoice customer name' },
+                registeredName: { type: 'string', nullable: true, description: '(Optional) Legal/registered company name' },
+                tradeName: { type: 'string', nullable: true, description: '(Optional) Trading name (if different)' },
+                vatNumber: { type: 'string', nullable: true, maxLength: 20, description: '(Optional) Buyer VAT number exactly as issued by the authority. 4–20 characters after trimming.' },
+                tin: { type: 'string', nullable: true, maxLength: 20, description: '(Optional) Buyer TIN exactly as issued by the authority (digits, letters and the separators the issuer uses). 4–20 chars.' },
+                email: { type: 'string', format: 'email', maxLength: 100, nullable: true, description: '(Optional)' },
+                phone: { type: 'string', maxLength: 20, nullable: true, description: '(Optional)' },
+                province: { type: 'string', nullable: true, description: '(Optional)' },
+                street: { type: 'string', nullable: true, description: '(Optional)' },
+                houseNo: { type: 'string', nullable: true, description: '(Optional)' },
+                city: { type: 'string', nullable: true, description: '(Optional)' },
+            }
+        },
+        splitPayments: {
+            type: 'array',
+            description: '(Optional) For split tenders. Overrides paymentMethod. Amounts must sum to the gross total (RCPT039).',
+            items: {
+                type: 'object',
+                required: ['method', 'amount'],
+                properties: {
+                    method: { type: 'string', description: 'Any payment name — mapped to the provider money type for you: CASH, CARD/SWIPE/POS, MOBILE/ECOCASH/ONE_MONEY, EFT/RTGS/ZIPIT/TRANSFER' },
+                    amount: { type: 'number' },
+                }
+            }
+        },
+        invoiceNumber: { type: 'string', description: '(Optional) Stored exactly as you send it — the number on your printed receipt, and the one a later correction is filed under. Auto-generated (INV-XXXX) when omitted. Must be unique per company; a retry of an already-saved number returns 409.' },
+        date: { type: 'string', description: '(Optional) YYYY-MM-DD. Defaults to today. Supports ISO 8601 with or without timezone.' },
+        currency: { type: 'string', pattern: '^[A-Za-z]{3}$', example: 'USD', description: '(Optional) ISO 4217 code. Defaults to **your company currency** when omitted — omit it unless you are billing in a second currency. The fiscal authority rejects codes the device does not accept (readable 422).' },
+        paymentMethod: { type: 'string', enum: ['CASH', 'CARD', 'MOBILE', 'TRANSFER', 'BANK_TRANSFER', 'ECOCASH', 'ONE_MONEY', 'EFT', 'RTGS', 'ZIPIT'], default: 'CASH', description: '(Optional) Defaults to CASH' },
+        transactionType: { type: 'string', enum: ['FiscalInvoice', 'CreditNote', 'DebitNote'], default: 'FiscalInvoice', description: '(Optional) Determines the kind of fiscal document being generated. Defaults to Standard Sale (FiscalInvoice) if omitted.' },
+        relatedInvoiceNumber: { type: 'string', description: '(Optional) Required for CreditNote or DebitNote. Provide the invoice number of the original invoice being corrected.' },
+        creditNoteReason: { type: 'string', description: '(Optional) Required for CreditNote/DebitNote. Why the correction is being issued.' },
+        subtotal: { type: 'number', minimum: 0, description: 'Accepted for compatibility. FiscalStack calculates the subtotal from items.' },
+        taxAmount: { type: 'number', minimum: 0, description: 'Accepted for compatibility. FiscalStack calculates the tax from items.' },
+        total: { type: 'number', minimum: 0, description: 'Accepted for compatibility. FiscalStack calculates the gross total from items.' },
+        salesOrderId: { type: 'integer', minimum: 1, description: 'Optional linked sales order.' },
+        departmentId: { type: 'integer', minimum: 1, description: 'Optional department dimension.' },
+        costCenterId: { type: 'integer', minimum: 1, description: 'Optional cost centre dimension.' },
+        locationId: { type: 'integer', minimum: 1, description: 'Optional location dimension.' },
+
+        // Offline receipt metadata
+        offlineSignature: { type: 'string', description: '(Optional) Offline fiscal signature' },
+        offlineReceiptCounter: { type: 'number', description: '(Optional) Offline daily receipt counter' },
+        offlineGlobalReceiptCounter: { type: 'number', description: '(Optional) Offline global receipt number' },
+        offlinePreviousHash: { type: 'string', description: '(Optional) Previous receipt hash in the offline chain. Omit for the first receipt when no previous hash exists' },
+        offlineFiscalDay: { type: 'number', description: '(Optional) Offline fiscal day number' },
+        offlineDate: { type: 'string', description: '(Optional) Original receipt timestamp used for offline signing' },
+    },
+};
+
+const fiscalizeResult = {
+    type: 'object',
+    properties: {
+        success: { type: 'boolean' },
+        fiscalCode: { type: 'string', description: 'Fiscal (verification) code issued by the provider' },
+        qrCode: { type: 'string', description: 'QR code URL — render this visually on the receipt' },
+        receiptNumber: { type: 'integer', description: 'Global receipt sequence number from the provider' },
+        verificationCode: { type: 'string', nullable: true },
+        deviceId: { type: 'string', nullable: true },
+        synced: { type: 'boolean', nullable: true },
+        validationStatus: { type: 'string', nullable: true },
+        receipt: {
+            type: 'object',
+            description: 'ZIMRA-aligned receipt generated from the invoice and fiscalisation result',
+            properties: {
+                invoiceNo: { type: 'string' },
+                receiptDate: { type: 'string', format: 'date' },
+                receiptType: { type: 'string', enum: ['FiscalInvoice', 'CreditNote', 'DebitNote'] },
+                receiptCurrency: { type: 'string' },
+                receiptTotal: { type: 'number' },
+                receiptCounter: { type: 'integer' },
+                receiptGlobalNo: { type: 'integer' },
+                fiscalDayNo: { type: 'integer' },
+                receiptLinesTaxInclusive: { type: 'boolean' },
+                buyerData: {
+                    type: 'object',
+                    nullable: true,
+                    properties: {
+                        buyerRegisterName: { type: 'string' },
+                        buyerTradeName: { type: 'string' },
+                        vatNumber: { type: 'string' },
+                        buyerTIN: { type: 'string' },
+                        buyerContacts: {
+                            type: 'object',
+                            properties: {
+                                phoneNo: { type: 'string' },
+                                email: { type: 'string' },
+                            }
+                        },
+                        buyerAddress: {
+                            type: 'object',
+                            properties: {
+                                street: { type: 'string' },
+                                houseNo: { type: 'string' },
+                                city: { type: 'string' },
+                                province: { type: 'string' },
+                            }
+                        },
+                    }
+                },
+                receiptLines: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            receiptLineNo: { type: 'integer' },
+                            receiptLineName: { type: 'string' },
+                            receiptLineType: { type: 'string' },
+                            receiptLineQuantity: { type: 'number' },
+                            receiptLinePrice: { type: 'number' },
+                            receiptLineTotal: { type: 'number' },
+                            receiptLineHSCode: { type: 'string' },
+                            taxPercent: { type: 'number' },
+                        }
+                    }
+                },
+                receiptTaxes: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            taxPercent: { type: 'number' },
+                            taxAmount: { type: 'number' },
+                            salesAmountWithTax: { type: 'number' },
+                        }
+                    }
+                },
+                receiptPayments: {
+                    type: 'array',
+                    items: {
+                        type: 'object',
+                        properties: {
+                            moneyTypeCode: { type: 'string' },
+                            paymentAmount: { type: 'number' },
+                        }
+                    }
+                },
+                receiptNotes: { type: 'string' },
+            }
+        }
+    },
+};
+
+const string = { type: 'string' };
+const integer = { type: 'integer' };
+const number = { type: 'number' };
+const boolean = { type: 'boolean' };
+const timestamp = { type: 'string', format: 'date-time', nullable: true };
+const object = (properties: Record<string, unknown>, required?: string[]) =>
+    ({ type: 'object', properties, ...(required ? { required } : {}) });
+const array = (items: object) => ({ type: 'array', items });
+const ref = (name: string) => ({ $ref: '#/components/schemas/' + name });
+const json = (schema: object, examples?: Record<string, { summary: string; value: object }>) =>
+    ({ 'application/json': { schema, ...(examples ? { examples } : {}) } });
+const response = (description: string, schema: object, examples?: Parameters<typeof json>[1]) =>
+    ({ description, content: json(schema, examples) });
+
+const message = object({ message: string, details: {}, suggestion: string }, ['message']);
+const apiError = object({
+    error: string, message: string, statusCode: integer,
+    details: array(object({ field: string, message: string })),
+    hint: string, issues: array({ type: 'object' }), retryable: boolean,
+    fiscalizationStatus: string, invoiceId: integer, jobId: integer,
+});
+const legacy = (data: object) => object({
+    Code: { ...string, enum: ['0', '1'], description: 'String result code. 1 indicates success and 0 indicates failure.' },
+    Message: string,
+    DeviceID: { ...string, description: 'Registered device ID, or an empty string if unavailable.' },
+    DeviceSerialNumber: string,
+    FiscalDay: { ...string, description: 'Locally recorded fiscal-day number as a string, or an empty string.' },
+    QRcode: string,
+    VerificationCode: string,
+    Data: data,
+}, ['Code', 'Message', 'DeviceID', 'DeviceSerialNumber', 'FiscalDay', 'QRcode', 'VerificationCode', 'Data']);
+
+const unauthorized = response('Missing or invalid X-API-Key.', message);
+const forbidden = response('The credential is not permitted to access this route.', message);
+const providerError = response('Gateway request failed. The HTTP status may come from the provider. Inspect the response message and any provider details.', message);
+const legacyError = ref('RevMaxError');
+const subscription = response('The production device requires an active subscription.', object({
+    message: string, suggestion: string, deviceSerialNo: string, macAddress: string,
+}));
+
+const transactRequest = object({
+    CURRENCY: { ...string, example: 'USD', description: 'Currency code supported by the device.' },
+    INVOICENUMBER: { ...string, example: 'POS-1001', description: 'Stable printed document number. The server trims it and checks for an existing invoice or external reference in this company.' },
+    INVOICEAMOUNT: { ...string, example: '10.00', description: 'Gross invoice amount including tax, as a decimal string.' },
+    INVOICETAXAMOUNT: { ...string, example: '0.00', description: 'Tax included in the gross amount. Use the string "0.00" for a zero-tax sale.' },
+    INVOICEFLAG: { ...string, enum: ['01', '02', '03'], description: '01 fiscal invoice, 02 credit note, 03 debit note.' },
+    ITEMSXML: {
+        ...string,
+        description: 'XML encoded as a JSON string. Use an ITEMS root and one ITEM per line. The parser reads ITEMNAME1 (or ITEMNAME2), QTY, PRICE, AMT (line total), TAXR (percentage), and optional TAXCODE and TAXID. Use device-configured taxes. For 0% rates, supply tax identifiers to distinguish zero-rated and exempt items.',
+    },
+    CURRENCIES: { ...string, description: 'XML encoded as a JSON string, with a CurrenciesReceived root and at least one Currency element. This handler parses the XML and uses CURRENCY for the invoice currency.' },
+    CUSTOMERNAME: { ...string, default: 'Walk-in Customer' },
+    CUSTOMEREMAIL: string,
+    CUSTOMERVATNUMBER: string,
+    CUSTOMERADDRESS: string,
+    CUSTOMERTELEPHONENUMBER: string,
+    CUSTOMERTIN: { ...string, description: 'Legacy input accepted by the handler. This route currently does not use it when creating the invoice.' },
+    ORIGINALINVOICENUMBER: { ...string, description: 'Original document number for credit and debit notes.' },
+    INVOICECOMMENT: { ...string, description: 'Document notes or reason for a correction.' },
+    DATE: { ...string, description: 'Printed invoice date. Send an ISO date or timestamp. Missing or unparseable values use server time.' },
+    TAXINCLUSIVE: {
+        oneOf: [boolean, integer, string],
+        description: 'Whether the line prices already include VAT. Boolean true, numeric 1 and the strings "1", "true" and "yes" are treated as true. When omitted, the server infers it from the gross amount, tax and sum of line amounts.',
+    },
+}, ['CURRENCY', 'INVOICENUMBER', 'INVOICEAMOUNT', 'INVOICETAXAMOUNT', 'INVOICEFLAG', 'ITEMSXML', 'CURRENCIES']);
+
+const taxBucket = object({ taxID: integer, taxCode: string, taxPercent: number });
+const offlineState = object({
+    deviceId: string,
+    deviceSerialNo: string,
+    zimraEnvironment: { ...string, description: 'Device environment. Defaults to test when unset.' },
+    qrUrl: { ...string, description: 'Base URL used for receipt verification QR codes.' },
+    zimraPrivateKey: { ...string, description: 'Private signing key for this device. Secret. Store in protected storage on the authorised till and exclude from logs and support captures.' },
+    zimraCertificate: { ...string, description: 'Device certificate, or an empty string if unset.' },
+    lastFiscalHash: { ...string, description: 'Last recorded receipt hash. An empty string means no hash is recorded.' },
+    currentFiscalDayNo: integer,
+    fiscalDayOpen: boolean,
+    fiscalDayOpenedAt: timestamp,
+    dailyReceiptCount: { ...integer, description: 'Last recorded daily receipt count.' },
+    lastReceiptGlobalNo: { ...integer, description: 'Last recorded global receipt number.' },
+    lastReceiptAt: timestamp,
+    taxes: object({
+        STANDARD: taxBucket, ZERO_RATED: taxBucket, EXEMPT: taxBucket,
+    }, ['STANDARD', 'ZERO_RATED', 'EXEMPT']),
+});
+
+const spec = {
+    openapi: '3.0.0',
+    info: {
+        title: 'FiscalStack Fiscalisation API',
+        version: '1.0.0',
+        description: [
+            'Authenticate with the X-API-Key header over HTTPS. The key selects the company and its configured fiscal device. These URLs take no company ID.',
+            '**Online workflow:** load registered device details and applicable taxes, check live status, open a fiscal day if needed, and submit invoices with POST /api/zimra/transact. Check the receipt and any validation warnings before printing. Close the fiscal day once its receipts are reconciled.',
+            '**Offline workflow:** while connected, get offline state for an authorised till. Preserve the locally signed receipt data and its original sequence. When connected again, submit queued invoices individually with POST /api/v1/fiscalize.',
+        ].join('\n\n'),
+    },
+    servers: [{ url: '/', description: 'Current environment' }],
+    tags: [
+        { name: 'Online fiscalisation' }, { name: 'Device' },
+        { name: 'Fiscal day' }, { name: 'Offline fiscalisation' },
+    ],
+    security: [{ ApiKeyAuth: [] }],
+    components: {
+        securitySchemes: {
+            ApiKeyAuth: {
+                type: 'apiKey', in: 'header', name: 'X-API-Key',
+                description: 'FiscalStack integration key for the company that owns the fiscal device.',
             },
         },
-        security: [
-            {
-                ApiKeyAuth: [],
-            },
-        ],
-        paths: {
-            '/api/v1/fiscalize': {
-                post: {
-                    summary: 'Pass-through Fiscalization (Recommended for integrations)',
-                    description: `**The Pass-Through Fiscalization API** allows you to fiscalize receipts directly with your fiscal provider in a single API call without needing to pre-register customers, products, or invoices in FiscalStack. This is the recommended integration method for POS systems, ERPs, and legacy applications, and it works with any provider connected to your company.
-
-### What you need before the first call
-1. An **API key** in the \`X-API-Key\` header — the key identifies your company, so never send a company id.
-2. A **registered fiscal device** on that company (or on the branch the invoice belongs to): device id, activation key, private key and certificate.
-3. An **open fiscal day** — receipts need one; the engine opens or recovers a stale day automatically when it can.
-4. **Company tax types** (STANDARD / ZERO_RATED / EXEMPT rates and default HS codes). Missing values fall back to the standard \`9900xxx\` HS codes.
-
-### How it works:
-1. **Send the minimum data:** Only the \`items\` array is strictly required for a standard sale. 
-2. **Auto-Defaults:** FiscalStack automatically handles the complex requirements of your provider. It computes all subtotals and taxes server-side, maps your items to the correct HS codes and Tax IDs based on your company profile, and defaults missing buyer information to a standard "Walk-in Customer".
-3. **Never send totals:** \`subtotal\`, \`taxAmount\` and \`total\` are computed here and rounded once per tax bucket (RCPT027/RCPT037). Client-computed totals get rejected.
-4. **Credit/Debit Notes:** For refunds or corrections, simply specify the \`transactionType\` as \`CreditNote\` or \`DebitNote\` and provide the \`relatedInvoiceNumber\` and \`creditNoteReason\` of the original invoice.
-
-**Minimum viable request:**
-\`\`\`json
-{ 
-  "items": [
-    { "name": "Widget", "quantity": 1, "unitPrice": 100 }
-  ] 
-}
-\`\`\`
-
-*Note: If the provider rejects the transaction (e.g., device offline or day closed), the temporary invoice record is automatically cleaned up so you can retry the exact same request safely once the issue is resolved.*
-
-**Retry safety:** a \`200\` has already minted a real fiscal receipt — never resend it. On a timeout or \`5xx\`, retry with the **same** \`invoiceNumber\` you supplied; \`409 DUPLICATE_INVOICE\` then proves the first attempt landed. Full walkthrough: \`docs/pass-through-fiscalize.md\`.`,
-                    tags: ['Pass-through'],
-                    requestBody: {
-                        required: true,
-                        content: {
-                            'application/json': {
-                                schema: { $ref: '#/components/schemas/PassThroughFiscalizePayload' },
-                            }
+        schemas: {
+            RevMaxError: legacy({ type: 'object' }),
+            OnlineInvoice: transactRequest,
+            OfflineState: offlineState,
+            FiscalizeInvoice: fiscalizePayload,
+            FiscalizeReceipt: fiscalizeResult,
+            ApiError: apiError,
+        },
+    },
+    paths: {
+        '/api/zimra/transact': {
+            post: {
+                operationId: 'submitOnlineInvoice',
+                tags: ['Online fiscalisation'],
+                summary: 'Submit an invoice for online fiscalisation',
+                description: [
+                    'Submits a RevMax-style JSON document for the company’s registered ZIMRA device. Check live status and make sure the day is open. Supply invoice totals as decimal strings and embed both XML fragments as JSON strings. The XML tag names and uppercase JSON fields are case-sensitive.',
+                    'A new successful submission returns fiscal proof in Data.receipt, plus QRcode and VerificationCode for printing. Review Data.validationErrors even on HTTP 200. A repeat with the same document number returns the existing proof with Data.duplicate set to true when proof is available.',
+                    'After a timeout, keep the original invoice number when checking the result. A 409 means there is a stored invoice without fiscal proof. Reconcile that record before sending a replacement number. The invoice can already be saved when a later subscription or gateway step fails.',
+                ].join('\n\n'),
+                requestBody: {
+                    required: true,
+                    content: json(ref('OnlineInvoice'), {
+                        zeroRatedSale: {
+                            summary: 'Zero-rated sale with a single XML line',
+                            value: {
+                                CURRENCY: 'USD', INVOICENUMBER: 'POS-1001',
+                                INVOICEAMOUNT: '10.00', INVOICETAXAMOUNT: '0.00', INVOICEFLAG: '01',
+                                TAXINCLUSIVE: false,
+                                ITEMSXML: '<ITEMS><ITEM><ITEMNAME1>Example item</ITEMNAME1><QTY>1</QTY><PRICE>10.00</PRICE><AMT>10.00</AMT><TAXR>0</TAXR><TAXID>2</TAXID></ITEM></ITEMS>',
+                                CURRENCIES: '<CurrenciesReceived><Currency><Name>USD</Name><Amount>10.00</Amount><Rate>1</Rate></Currency></CurrenciesReceived>',
+                            },
                         },
-                    },
-                    responses: {
-                        200: {
-                            description: 'Successfully fiscalized. Receipt proof returned.',
-                            content: {
-                                'application/json': {
-                                    schema: {
-                                        type: 'object',
-                                        properties: {
-                                            success: { type: 'boolean' },
-                                            fiscalCode: { type: 'string', description: 'Fiscal (verification) code issued by the provider' },
-                                            qrCode: { type: 'string', description: 'QR code URL — render this visually on the receipt' },
-                                            receiptNumber: { type: 'integer', description: 'Global receipt sequence number from the provider' },
-                                            receipt: {
-                                                type: 'object',
-                                                description: 'Provider receipt data — mirror of what was submitted',
-                                                properties: {
-                                                    invoiceNo: { type: 'string' },
-                                                    receiptDate: { type: 'string', format: 'date' },
-                                                    receiptType: { type: 'string', enum: ['FiscalInvoice', 'CreditNote', 'DebitNote'] },
-                                                    receiptCurrency: { type: 'string' },
-                                                    receiptTotal: { type: 'number' },
-                                                    receiptCounter: { type: 'integer' },
-                                                    receiptGlobalNo: { type: 'integer' },
-                                                    fiscalDayNo: { type: 'integer' },
-                                                    receiptLinesTaxInclusive: { type: 'boolean' },
-                                                    buyerData: {
-                                                        type: 'object',
-                                                        nullable: true,
-                                                        properties: {
-                                                            buyerRegisterName: { type: 'string' },
-                                                            buyerTradeName: { type: 'string' },
-                                                            vatNumber: { type: 'string' },
-                                                            buyerTIN: { type: 'string' },
-                                                            buyerContacts: {
-                                                                type: 'object',
-                                                                properties: {
-                                                                    phoneNo: { type: 'string' },
-                                                                    email: { type: 'string' },
-                                                                }
-                                                            },
-                                                            buyerAddress: {
-                                                                type: 'object',
-                                                                properties: {
-                                                                    street: { type: 'string' },
-                                                                    houseNo: { type: 'string' },
-                                                                    city: { type: 'string' },
-                                                                    province: { type: 'string' },
-                                                                }
-                                                            },
-                                                        }
-                                                    },
-                                                    receiptLines: {
-                                                        type: 'array',
-                                                        items: {
-                                                            type: 'object',
-                                                            properties: {
-                                                                receiptLineNo: { type: 'integer' },
-                                                                receiptLineName: { type: 'string' },
-                                                                receiptLineType: { type: 'string' },
-                                                                receiptLineQuantity: { type: 'number' },
-                                                                receiptLinePrice: { type: 'number' },
-                                                                receiptLineTotal: { type: 'number' },
-                                                                receiptLineHSCode: { type: 'string' },
-                                                                taxPercent: { type: 'number' },
-                                                            }
-                                                        }
-                                                    },
-                                                    receiptTaxes: {
-                                                        type: 'array',
-                                                        items: {
-                                                            type: 'object',
-                                                            properties: {
-                                                                taxPercent: { type: 'number' },
-                                                                taxAmount: { type: 'number' },
-                                                                salesAmountWithTax: { type: 'number' },
-                                                            }
-                                                        }
-                                                    },
-                                                    receiptPayments: {
-                                                        type: 'array',
-                                                        items: {
-                                                            type: 'object',
-                                                            properties: {
-                                                                moneyTypeCode: { type: 'string' },
-                                                                paymentAmount: { type: 'number' },
-                                                            }
-                                                        }
-                                                    },
-                                                    receiptNotes: { type: 'string' },
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                    }),
+                },
+                responses: {
+                    200: response('Receipt issued or existing fiscal proof returned. Check Code, Data.duplicate and any validation errors.', legacy(object({
+                        receipt: object({
+                            hash: string, qrCode: string, verificationCode: string,
+                            receiptGlobalNo: integer, receiptCounter: integer,
+                        }),
+                        qrCode: string, verificationCode: string, duplicate: boolean,
+                        validationErrors: array(object({ errorCode: string, errorMessage: string, errorColor: string, requiresPreviousReceipt: boolean })),
+                    }))),
+                    400: response('Required fields are missing or the company has no registered device.', legacyError),
+                    401: unauthorized, 402: subscription, 403: forbidden,
+                    409: response('The document number is already stored without fiscal proof.', legacyError),
+                    500: response('Invalid embedded XML or an invoice processing or gateway failure. The invoice may already exist.', legacyError),
+                },
+            },
+        },
+        '/api/zimra/device-status': {
+            get: {
+                operationId: 'getDeviceStatus',
+                tags: ['Device'],
+                summary: 'Check the connection and fiscal-day status',
+                description: 'Queries the configured fiscal gateway and updates FiscalStack’s stored day and counter state when appropriate. Use Data.fiscalDayStatus for the gateway result. FiscalDayCloseInitiated means closure is still processing. FiscalDayCloseFailed means the day remains open. After requesting closure, look for FiscalDayClosed before treating the day as closed.',
+                responses: {
+                    200: response('Gateway responded. Sequence numbers may be absent if the gateway did not return them.', legacy(object({
+                        fiscalDayStatus: { ...string, example: 'FiscalDayOpened' },
+                        lastReceiptGlobalNo: integer, lastFiscalDayNo: integer, operationID: string,
+                        fiscalDayClosingErrorCode: { ...string, nullable: true },
+                        fiscalDayOpenedAt: timestamp,
+                    }))),
+                    400: response('The company lacks a registered fiscal device or required ZIMRA signing configuration.', legacyError),
+                    401: unauthorized, 403: forbidden,
+                    default: response('The gateway or status refresh failed. Inspect Message for details.', legacyError),
+                },
+            },
+        },
+        '/api/zimra/device-details': {
+            get: {
+                operationId: 'getDeviceDetails',
+                tags: ['Device'],
+                summary: 'Read registered device details',
+                description: 'Reads the registered device and taxpayer details stored in FiscalStack. Use them to populate receipt headers. Unconfigured text fields are returned as empty strings. LOGOURL is made absolute when the stored path is relative to the request host.',
+                responses: {
+                    200: response('Registered device and taxpayer metadata.', legacy(object({
+                        TIN: { ...string, description: 'Taxpayer identification number.' },
+                        BPN: { ...string, description: 'Business partner number.' },
+                        VAT: { ...string, description: 'VAT registration number.' },
+                        COMPANYNAME: string, ADDRESS: string,
+                        REGISTRATIONNUMBER: { ...string, description: 'Registered fiscal device ID.' },
+                        SERIALNUMBER: string, LOGOURL: string,
+                    }))),
+                    401: unauthorized, 403: forbidden,
+                    404: response('No registered device was found for this company.', legacyError),
+                    500: response('Could not load device details.', legacyError),
+                },
+            },
+        },
+        '/api/zimra/applicable-taxes': {
+            get: {
+                operationId: 'getApplicableTaxes',
+                tags: ['Device'],
+                summary: 'Load the device’s tax rates',
+                description: 'Reads the device’s live ZIMRA configuration. Use the returned tax identifiers, validity dates and percentages when building invoice lines. Match by tax ID and classification where multiple taxes share a rate. ZIMRA can omit taxPercent for exempt taxes.',
+                responses: {
+                    200: response('Configured taxes. The array is empty when the configuration has no applicableTaxes or taxLevels.', object({
+                        applicableTaxes: array(object({
+                            taxID: integer, taxCode: string, taxName: string, taxPercent: number,
+                            taxValidFrom: string, taxValidTill: string,
+                        })),
+                    }, ['applicableTaxes'])),
+                    400: response('The company has no registered ZIMRA device or the gateway rejected the request.', message),
+                    401: unauthorized, 403: forbidden, default: providerError,
+                },
+            },
+        },
+        '/api/zimra/day/open': {
+            post: {
+                operationId: 'openFiscalDay',
+                tags: ['Fiscal day'],
+                summary: 'Open the fiscal day',
+                description: 'Send an empty request. The server checks the gateway and returns the existing day number when the day is already open. Otherwise, ZIMRA uses the last day number plus one and the server resets the daily receipt count and previous hash on success. Check device status if the result is uncertain.',
+                responses: {
+                    200: response('The day opened or was already open. For a new day, the reply includes the gateway’s result.', object({
+                        fiscalDayNo: integer, operationID: string, message: string,
+                    })),
+                    400: response('No registered device, or the gateway rejected the open request.', message),
+                    401: unauthorized, 402: subscription, 403: forbidden, default: providerError,
+                },
+            },
+        },
+        '/api/zimra/day/close': {
+            post: {
+                operationId: 'closeFiscalDay',
+                tags: ['Fiscal day'],
+                summary: 'Close the fiscal day',
+                description: [
+                    'For ZIMRA, send an empty request. FiscalStack calculates counters from stored invoices for the current fiscal day, signs the close request and polls ZIMRA for confirmation. Reconcile queued receipts and resolve validation errors before closing.',
+                    'HTTP 200 confirms closure. HTTP 202 means the request was submitted but confirmation is pending or unavailable. Poll GET /api/zimra/device-status. If the gateway reports FiscalDayCloseFailed, inspect the closing error code and correct the issue before retrying.',
+                ].join('\n\n'),
+                requestBody: {
+                    description: 'Optional overrides for devices configured with LEKUKA. Omit the body to calculate counters from stored invoices and use the recorded day and receipt count.',
+                    content: json(object({
+                        fiscalDayNo: integer,
+                        receiptCounter: integer,
+                        counters: array({ type: 'object', description: 'Counter in the configured gateway’s format.' }),
+                    })),
+                },
+                responses: {
+                    200: response('Day closed. The ZIMRA response includes the submitted counter count and Z-report data.', object({
+                        success: boolean, message: string, fiscalDayNo: integer, receiptCounter: integer,
+                        countersSubmitted: integer, result: { type: 'object' }, reportData: { type: 'object' },
+                    })),
+                    202: response('Closure submitted but unconfirmed. Poll device-status for the outcome.', object({
+                        success: { ...boolean, example: false }, message: string, fiscalDayStatus: string, fiscalDayNo: integer,
+                    })),
+                    400: response('No registered device or recorded fiscal day, or closure failed validation. Check the closing error code for missing receipts, receipt validation errors, counter mismatches or a bad signature.', object({
+                        message: string, suggestion: string, fiscalDayStatus: string, fiscalDayClosingErrorCode: string,
+                        details: {}, recovery: {},
+                    })),
+                    401: unauthorized, 403: forbidden,
+                    default: response('Closure failed. After gateway retries, the response can include the attempt count, upstream details and recovery options.', object({
+                        message: string, fiscalDayNo: integer, attempts: integer, lastError: string,
+                        statusCode: integer, endpoint: string, details: {}, zimraErrorCode: string,
+                        recovery: object({ options: array(string), manualClosureUrl: string }),
+                    })),
+                },
+            },
+        },
+        '/api/zimra/offline-state': {
+            get: {
+                operationId: 'getOfflineState',
+                tags: ['Offline fiscalisation'],
+                summary: 'Load provisioning for offline fiscalisation',
+                description: [
+                    'Use while online to provision an authorised till. The response includes the device identity, certificate, private signing key, receipt sequence, previous hash and resolved tax buckets. Counters and timestamps are a snapshot of the state stored in FiscalStack. Tax buckets prefer device configuration, then company tax settings, then built-in defaults.',
+                    '**This response contains the actual device private key.** Request it over HTTPS on a trusted device. Store it in protected local storage and keep the response out of logs and browser history exports. Use the snapshot to continue the receipt sequence and preserve the original counters, timestamp and signature with each queued invoice.',
+                ].join('\n\n'),
+                responses: {
+                    200: response('Offline signing material and stored fiscal state.', ref('OfflineState')),
+                    401: unauthorized, 403: forbidden,
+                    404: response('The device is missing, unregistered or has no private key.', message),
+                    500: response('Could not load offline provisioning.', message),
+                },
+            },
+        },
+        '/api/v1/fiscalize': {
+            post: {
+                operationId: 'syncOfflineInvoice',
+                tags: ['Offline fiscalisation'],
+                summary: 'Sync a queued offline invoice',
+                description: [
+                    'Submit one invoice per request, in receipt order. Send the original printed invoice number, issue date, currency, line data and tender. Pass the stored offline signature, daily counter, global counter, fiscal day and original signed timestamp with the invoice. Include the previous hash when present. Omit absent optional fields such as offlinePreviousHash.',
+                    'FiscalStack calculates totals and resolves tax types from the items and company configuration. For credit and debit notes, provide the original fiscalised invoice number and a reason. Offline counters and signatures may be rebuilt by the server when the submitted sequence needs to be reconciled with the live gateway.',
+                    'Store the returned fiscal proof and compare the returned receipt numbers and sync status with the local queue entry. HTTP 202 is an approval request. HTTP 409 confirms that the invoice number already exists in FiscalStack. A 422 with fiscalizationStatus set to retry_pending means the invoice is stored and has entered the server retry flow. Reconcile the existing invoice and its receipt state before resubmitting or changing the number.',
+                    'The same JSON endpoint also accepts a one-step online invoice when offline metadata is omitted. For an ordinary sale, only the items array is required.',
+                ].join('\n\n'),
+                requestBody: {
+                    required: true,
+                    content: json(ref('FiscalizeInvoice'), {
+                        queuedInvoice: {
+                            summary: 'Queued sale with offline receipt metadata (illustrative signature)',
+                            value: {
+                                invoiceNumber: 'TILL-1001', date: '2026-12-08', currency: 'USD', paymentMethod: 'CASH',
+                                items: [{ name: 'Example item', quantity: 1, unitPrice: 10, taxType: 'ZERO_RATED' }],
+                                offlineSignature: '<signature from the queued receipt>', offlineReceiptCounter: 1,
+                                offlineGlobalReceiptCounter: 101, offlineFiscalDay: 9, offlineDate: '2026-12-08T10:15:00',
+                            },
                         },
-                        400: { description: 'Validation error — invalid request body', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                        401: { description: 'Missing or invalid X-API-Key', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                        404: { description: 'Credit/Debit note: the original invoice number was not found for this company', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                        409: { description: 'Duplicate invoiceNumber for this company — safe proof that an earlier attempt already fiscalized', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                        422: {
-                            description: 'Fiscalization rejected by your fiscal provider (device not registered, day not open, preflight issues, etc.)',
-                            content: {
-                                'application/json': {
-                                    schema: {
-                                        type: 'object',
-                                        properties: {
-                                            error: { type: 'string', example: 'FISCALIZATION_FAILED' },
-                                            message: { type: 'string' },
-                                            statusCode: { type: 'integer' },
-                                            issues: {
-                                                type: 'array',
-                                                description: 'Specific preflight validation failures (present when preflight rejects the receipt)',
-                                                items: {
-                                                    type: 'object',
-                                                    properties: {
-                                                        code: { type: 'string', example: 'RCPT024' },
-                                                        message: { type: 'string' },
-                                                    }
-                                                }
-                                            },
-                                            hint: { type: 'string', description: 'Actionable guidance on what to fix' },
-                                        }
-                                    }
-                                }
-                            }
+                        minimumSale: {
+                            summary: 'Minimal online pass-through sale',
+                            value: { items: [{ name: 'Example item', quantity: 1, unitPrice: 10 }] },
                         },
-                    },
-                }
-            },
-            '/api/v1/fiscal/device': {
-                get: {
-                    summary: 'Device Status',
-                    tags: ['Fiscal Device'],
-                    responses: {
-                        200: { description: 'Status retrieved', content: { 'application/json': { schema: { $ref: '#/components/schemas/DeviceStatus' } } } },
-                    },
-                }
-            },
-            '/api/v1/fiscal/ping': {
-                post: {
-                    summary: 'Ping Fiscal Server',
-                    description: 'Connectivity check against the gateway of the provider your company is registered with. Replies `{ isOnline, provider, latencyMs, timestamp }`.',
-                    tags: ['Fiscal Device'],
-                    responses: {
-                        200: { description: 'Server online' },
-                        400: { description: 'No fiscal device registered for this company', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                        500: { description: 'Connection failed' },
-                    },
-                }
-            },
-            '/api/v1/fiscal/open-day': {
-                post: {
-                    summary: 'Open Fiscal Day',
-                    description: `Opens today's fiscal day on your device and resets the local receipt counter. Returns \`{ provider, fiscalDayNo }\`; if a day is already open the call succeeds and says so instead of opening a second one.
-
-Open a day before the first receipt of the morning — a receipt submitted with no open day is rejected by the gateway.`,
-                    tags: ['Fiscal Device'],
-                    responses: {
-                        200: { description: 'Fiscal day opened (or already open)' },
-                        400: { description: 'No fiscal device registered for this company (or it is missing its signing credentials), or the provider refused the call', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                        401: { description: 'Missing or invalid X-API-Key', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                    },
-                }
-            },
-            '/api/v1/fiscal/close-day': {
-                post: {
-                    summary: 'Close Fiscal Day (Z-Report)',
-                    description: `Closes the open fiscal day and generates the Z-Report from the receipts recorded against it. Counters are computed server-side from stored receipts; the gateway's answer is the authority on whether the day closed.
-
-Some gateways confirm closure asynchronously — a \`202\` means the request was accepted but not yet confirmed, so re-check \`GET /api/v1/fiscal/status\` before assuming the day is closed. A rejected closure leaves the day open so you can fix the reported problem and retry.`,
-                    tags: ['Fiscal Device'],
-                    responses: {
-                        200: { description: 'Z-Report generated and the day closed' },
-                        202: { description: 'Closure submitted but not yet confirmed by the gateway' },
-                        400: { description: 'No fiscal device registered, no day open, the provider rejected the closure, or local receipts failed preflight', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                        401: { description: 'Missing or invalid X-API-Key', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                    },
-                }
-            },
-            '/api/v1/fiscal/status': {
-                get: {
-                    summary: 'Get Live Device Status',
-                    description: `Live fiscal-day status read straight from the gateway of the provider your company is registered with.
-
-Read-only: unlike the dashboard view, this call never writes back to your local counters, so it is safe to poll. Use it to check \`fiscalDayStatus\` before a batch of sales, and \`lastFiscalDayNo\` / \`lastReceiptCounter\` when reconciling.
-
-The \`data\` object is the provider's own payload — \`provider\` tells you which gateway answered (\`ZIMRA\` or \`LEKUKA\`).`,
-                    tags: ['Fiscal Device'],
-                    responses: {
-                        200: {
-                            description: 'Status retrieved from the device gateway',
-                            content: {
-                                'application/json': {
-                                    schema: { $ref: '#/components/schemas/ProviderRead' },
-                                }
-                            }
-                        },
-                        400: { description: 'No fiscal device registered for this company (or it is missing its signing credentials), or the provider refused the call', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                        401: { description: 'Missing or invalid X-API-Key', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                    },
-                }
-            },
-            '/api/v1/fiscal/config': {
-                get: {
-                    summary: 'Get Device Configuration',
-                    description: `The device configuration your company is registered under. The shape is the gateway's own — a ZIMRA-registered company returns taxpayer identity (\`taxPayerName\`, \`taxPayerTIN\`, \`vatNumber\`), \`deviceSerialNo\`, branch name and address, \`deviceOperatingMode\`, the live \`applicableTaxes\` table (the tax IDs every receipt line must reference) and **\`certificateValidTill\` — the date the device certificate expires**; other providers return their equivalent fields.
-
-Renewal is a deliberate, manual operation: watch \`certificateValidTill\` here and re-issue the certificate about a month before it expires, ideally before opening a new fiscal day. Renewing rotates the device key pair, so any till that caches signing keys must re-provision afterwards.
-
-Read-only — this does not re-sync the tax table into FiscalStack.`,
-                    tags: ['Fiscal Device'],
-                    responses: {
-                        200: {
-                            description: 'Configuration retrieved from the device gateway',
-                            content: {
-                                'application/json': {
-                                    schema: {
-                                        allOf: [
-                                            { $ref: '#/components/schemas/ProviderRead' },
-                                            {
-                                                type: 'object',
-                                                properties: {
-                                                    data: {
-                                                        type: 'object',
-                                                        properties: {
-                                                            taxPayerName: { type: 'string' },
-                                                            taxPayerTIN: { type: 'string' },
-                                                            vatNumber: { type: 'string', nullable: true },
-                                                            deviceSerialNo: { type: 'string' },
-                                                            deviceOperatingMode: { type: 'string', description: 'Operating mode reported by the gateway (e.g. Test / Production)' },
-                                                            certificateValidTill: { type: 'string', format: 'date', description: 'Expiry date of the current device certificate' },
-                                                            applicableTaxes: { type: 'array', items: { type: 'object' }, description: 'Live tax table — the IDs receipts must reference' },
-                                                            qrUrl: { type: 'string', nullable: true, description: 'Base URL the receipt QR code points to' },
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        ]
-                                    }
-                                }
-                            }
-                        },
-                        400: { description: 'No fiscal device registered for this company (or it is missing its signing credentials), or the provider refused the call', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                        401: { description: 'Missing or invalid X-API-Key', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                    },
-                }
-            },
-            '/api/v1/fiscal/server-certificate': {
-                get: {
-                    summary: 'Get Server Certificate',
-                    description: `The gateway's own public certificate chain. This is the certificate a client trusts when talking to your fiscal provider directly — useful for diagnostics, pinning, and verifying that a receipt QR or verification URL is signed by the right environment.
-
-Public endpoint: it does not use your device key pair, so it answers even while no fiscal day is open.
-
-\`thumbprint\` selects a single certificate on one gateway and is ignored on the other — check \`provider\` in the response.`,
-                    tags: ['Fiscal Device'],
-                    parameters: [
-                        { in: 'query', name: 'thumbprint', required: false, schema: { type: 'string' }, description: 'Select one certificate by thumbprint — honoured by one gateway, ignored by the other' },
-                    ],
-                    responses: {
-                        200: {
-                            description: 'Server certificate(s) retrieved',
-                            content: {
-                                'application/json': {
-                                    schema: { $ref: '#/components/schemas/ProviderRead' },
-                                }
-                            }
-                        },
-                        400: { description: 'No fiscal device registered for this company (or it is missing its signing credentials), or the provider refused the call', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                        401: { description: 'Missing or invalid X-API-Key', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                    },
-                }
-            },
-            '/api/v1/fiscal/certificate/issue': {
-                post: {
-                    summary: 'Issue / Renew Device Certificate',
-                    description: `Replaces the device security certificate that signs every receipt. Call it when \`GET /api/v1/fiscal/config\` shows \`certificateValidTill\` close, or when the gateway starts rejecting submissions with a certificate error.
-
-By default the key pair is generated here and only the new certificate is returned — the private key is stored and never sent back. Send your own \`certificateRequest\` (PEM CSR) if the private key must stay on your side; then only the issued certificate is stored.
-
-**Renewal is destructive to cached credentials.** After a successful renewal every till or desktop client that holds the old key pair must re-provision before it can sign again, so schedule it between closing one fiscal day and opening the next. One gateway activates the new certificate immediately; the other needs \`POST /api/v1/fiscal/certificate/confirm\` afterwards — the response says which with \`confirmationRequired\`.`,
-                    tags: ['Fiscal Device'],
-                    requestBody: {
-                        required: false,
-                        content: {
-                            'application/json': {
-                                schema: {
-                                    type: 'object',
-                                    properties: {
-                                        certificateRequest: { type: 'string', description: 'Optional PEM certificate signing request, when the private key stays client-side' },
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    responses: {
-                        200: {
-                            description: 'Renewal processed; read confirmationRequired before issuing receipts',
-                            content: {
-                                'application/json': {
-                                    schema: { $ref: '#/components/schemas/CertificateIssue' },
-                                }
-                            }
-                        },
-                        400: { description: 'No fiscal device registered for this company (or it is missing its signing credentials), the provider refused the request, or it does not accept a caller-supplied CSR', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                        401: { description: 'Missing or invalid X-API-Key', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                    },
-                }
-            },
-            '/api/v1/fiscal/certificate/confirm': {
-                post: {
-                    summary: 'Confirm Device Certificate',
-                    description: `Second half of a two-step renewal: activates the certificate that \`POST /api/v1/fiscal/certificate/issue\` just stored. The thumbprint is taken from the stored certificate, so call this immediately after issuing one and nothing else.
-
-Gateways that issue certificates in a single step answer \`400 NOT_SUPPORTED\` — that is not an error, it means no confirmation exists to send.`,
-                    tags: ['Fiscal Device'],
-                    responses: {
-                        200: {
-                            description: 'Confirmation submitted to the gateway',
-                            content: {
-                                'application/json': {
-                                    schema: { $ref: '#/components/schemas/ProviderRead' },
-                                }
-                            }
-                        },
-                        400: { description: 'No fiscal device registered, the provider refused the confirmation, or its gateway needs no confirmation', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                        401: { description: 'Missing or invalid X-API-Key', content: { 'application/json': { schema: { $ref: '#/components/schemas/ApiError' } } } },
-                    },
-                }
-            },
-            '/api/v1/fiscal/device-details': {
-                get: {
-                    summary: 'Get Card Details (GetCardDetails)',
-                    tags: ['Fiscalisation API'],
-                    responses: {
-                        200: { description: 'Device Details retrieved successfully' },
-                        404: { description: 'Device not found or not registered' },
-                    },
-                }
-            },
-            '/api/v1/fiscal/device-status': {
-                get: {
-                    summary: 'Get Device Status (GetDeviceStatus)',
-                    tags: ['Fiscalisation API'],
-                    
-                    responses: {
-                        200: { description: 'Device Status retrieved successfully' },
-                        400: { description: 'Company has no registered fiscal device' },
-                    },
-                }
-            },
-            '/api/v1/fiscal/register': {
-                post: {
-                    summary: 'Register Fiscal Device',
-                    tags: ['Fiscalisation API'],
-                    responses: { 200: { description: 'Device registered successfully' } }
-                }
-            },
-            '/api/v1/fiscal/verify-taxpayer': {
-                post: {
-                    summary: 'Verify Taxpayer Information',
-                    tags: ['Fiscalisation API'],
-                    responses: { 200: { description: 'Taxpayer verified' } }
-                }
-            },
-            '/api/v1/fiscal/transact': {
-                post: {
-                    summary: 'Transact (TransactM)',
-                    tags: ['Fiscalisation API'],
-                    
-                    requestBody: {
-                        content: {
-                            'application/json': {
-                                schema: {
-                                    type: 'object',
-                                    required: ['CURRENCY', 'INVOICENUMBER', 'INVOICEAMOUNT', 'INVOICETAXAMOUNT', 'INVOICEFLAG', 'ITEMSXML', 'CURRENCIES'],
-                                    properties: {
-                                        CURRENCY: { type: 'string' },
-                                        INVOICENUMBER: { type: 'string' },
-                                        CUSTOMERNAME: { type: 'string' },
-                                        CUSTOMERVATNUMBER: { type: 'string' },
-                                        CUSTOMERADDRESS: { type: 'string' },
-                                        CUSTOMERTELEPHONENUMBER: { type: 'string' },
-                                        CUSTOMERTIN: { type: 'string' },
-                                        INVOICEAMOUNT: { type: 'string' },
-                                        INVOICETAXAMOUNT: { type: 'string' },
-                                        INVOICEFLAG: { type: 'string' },
-                                        ORIGINALINVOICENUMBER: { type: 'string' },
-                                        INVOICECOMMENT: { type: 'string' },
-                                        ITEMSXML: { type: 'string' },
-                                        CURRENCIES: { type: 'string' },
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    responses: {
-                        200: { description: 'Transaction Successful' },
-                        400: { description: 'Validation Error' },
-                    },
-                }
+                    }),
+                },
+                responses: {
+                    200: response('Fiscal proof and receipt details returned. Inspect synced and validationStatus when present.', ref('FiscalizeReceipt')),
+                    202: response('Invoice issuance or discount approval is pending. No invoice was created by this request.', object({
+                        status: { ...string, example: 'pending_approval' }, requiresApproval: boolean,
+                        approvalType: string, approvalId: { ...integer, nullable: true },
+                        approval: { type: 'object', nullable: true }, message: string,
+                    })),
+                    400: response('Invalid request, date, totals or missing correction fields. Validation details may identify individual fields.', ref('ApiError')),
+                    401: response('Missing or invalid X-API-Key.', ref('ApiError')),
+                    403: response('The credential or invoice operation is forbidden.', ref('ApiError')),
+                    404: response('A referenced record, such as the original invoice being corrected, was not found.', ref('ApiError')),
+                    409: response('An invoice with this number already exists. Verify its fiscalisation status before resubmitting.', ref('ApiError')),
+                    422: response('Invoice or correction could not be fiscalised. If retry_pending is present, keep invoiceId and any jobId for reconciliation.', ref('ApiError')),
+                    500: response('Internal invoice processing failed. The issued invoice can be retained, including when its number could not be set.', ref('ApiError')),
+                },
             },
         },
     },
-    apis: [], // No longer scanning files, using pure definition
 };
 
 export function setupSwagger(app: Express) {
-    const specs = swaggerJsdoc(options);
-    app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(specs, {
+    app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(spec, {
         customCss: '.swagger-ui .topbar { display: none }',
-        customSiteTitle: "FiscalStack Integration API Docs"
+        customSiteTitle: 'FiscalStack Fiscalisation API Docs',
     }));
-    console.log('Swagger UI configured for Integration API (v1)');
+    console.log('Swagger UI configured for FiscalStack Fiscalisation API');
 }

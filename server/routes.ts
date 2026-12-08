@@ -1151,6 +1151,16 @@ export async function registerRoutes(
     return isNaN(bid) ? undefined : bid;
   };
 
+  const getCatalogCashierBranchIds = async (user: any, companyId: number, companyBranches: Branch[]) => {
+    if (!user?.id || user.isSuperAdmin || !companyBranches.some(branch => branch.productCatalogEnabled)) {
+      return undefined;
+    }
+    if (await storage.getCompanyUserRole(user.id, companyId) !== "cashier") return undefined;
+    const assigned = await storage.getUserBranches(user.id);
+    const activeBranchIds = new Set(companyBranches.filter(branch => branch.isActive !== false).map(branch => branch.id));
+    return new Set(assigned.filter(branch => activeBranchIds.has(branch.id)).map(branch => branch.id));
+  };
+
   /**
    * Cost-center report filter. Accepts `costCenterId` (and the `costCenter`
    * alias used by the daily sales screens). The ID is validated against the
@@ -3023,12 +3033,25 @@ export async function registerRoutes(
   // Duplicate restaurant and recipe routes removed (moved to later in the file)
   
   // --- Branches ---
+  // Older mobile builds use the query-string form of the branch list.
+  app.get("/api/branches", requireCompanyAuth, async (req, res) => {
+    try {
+      const companyId = Number(req.query.companyId);
+      const companyBranches = await storage.getBranches(companyId);
+      const allowed = await getCatalogCashierBranchIds(req.user, companyId, companyBranches);
+      res.json(allowed ? companyBranches.filter(branch => allowed.has(branch.id)) : companyBranches);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message || "Failed to list branches" });
+    }
+  });
+
   app.get("/api/companies/:companyId/branches", requireAuthOrApiKey, async (req, res) => {
     const companyId = parseInt(req.params.companyId);
     if (isNaN(companyId)) return res.status(400).json({ message: "Invalid company ID" });
     try {
       const branches = await storage.getBranches(companyId);
-      res.json(branches);
+      const allowed = await getCatalogCashierBranchIds(req.user, companyId, branches);
+      res.json(allowed ? branches.filter(branch => allowed.has(branch.id)) : branches);
     } catch (error: any) {
       res.status(500).json({ message: error.message });
     }
@@ -12016,11 +12039,30 @@ export async function registerRoutes(
   // Product Routes
   app.get(api.products.list.path, requireCompanyAuth, async (req, res) => {
     try {
-      // Catalogue administration needs the full company list even when the
-      // operator is currently working inside a branch-scoped catalogue.
-      const branchId = req.query.allBranches === "true" ? undefined : getBranchId(req);
+      const companyId = Number(req.params.companyId);
+      const companyBranches = await storage.getBranches(companyId);
+      const allowed = await getCatalogCashierBranchIds(req.user, companyId, companyBranches);
+      const allBranches = req.query.allBranches === "true";
+      const headerBranchId = getBranchId(req);
+      const queryBranchId = typeof req.query.branchId === "string" && /^\d+$/.test(req.query.branchId)
+        ? Number(req.query.branchId)
+        : undefined;
+      let branchId = allBranches ? undefined : headerBranchId;
+      if (companyBranches.some(branch => branch.productCatalogEnabled)) {
+        const requestedBranchId = headerBranchId ?? queryBranchId;
+        if (requestedBranchId !== undefined && (!allBranches || allowed)) {
+          if (!companyBranches.some(branch => branch.id === requestedBranchId) ||
+              (allowed && !allowed.has(requestedBranchId))) {
+            return res.status(403).json({ message: "You do not have access to this branch catalog" });
+          }
+          branchId = requestedBranchId;
+        } else if (allowed) {
+          if (allowed.size !== 1) return res.json([]);
+          branchId = allowed.values().next().value;
+        }
+      }
       const ownerGroupScope = await getUserOwnerGroupScope((req.user as any)?.id);
-      const products = await storage.getProducts(Number(req.params.companyId), branchId, ownerGroupScope);
+      const products = await storage.getProducts(companyId, branchId, ownerGroupScope);
       res.json(products);
     } catch (err: any) {
       console.error("List Products Error:", err);

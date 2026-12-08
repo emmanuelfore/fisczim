@@ -308,10 +308,19 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   const [selectedBranchId, setInternalBranchId] = useState<number | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     getSelectedBranchId().then(id => {
-      if (id) setInternalBranchId(id);
+      if (!cancelled) setInternalBranchId(current => current ?? id);
     });
+    return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    const branch = branchesData?.length === 1 ? branchesData[0] : undefined;
+    if (!branch?.productCatalogEnabled || selectedBranchId === branch.id) return;
+    setInternalBranchId(branch.id);
+    void setSelectedBranchId(branch.id);
+  }, [branchesData, selectedBranchId]);
 
   const {
     data: productsData,

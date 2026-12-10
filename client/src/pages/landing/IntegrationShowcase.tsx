@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { ArrowRight, Code2, FileInput, Plug, QrCode, ShieldCheck } from "lucide-react";
 import { PRODUCT_ROUTES } from "./ProductNavigation";
 
@@ -51,19 +50,13 @@ const flow = [
 export function IntegrationShowcase({ supportEmail }: { supportEmail: string }) {
   const enquiry = `mailto:${supportEmail}?subject=${encodeURIComponent("FiscalStack integration enquiry")}`;
 
-  useEffect(() => {
-    if (window.location.hash === "#integrations") {
-      document.getElementById("integrations")?.scrollIntoView();
-    }
-  }, []);
-
   return (
     <section id="integrations" aria-labelledby="integrations-title" className="scroll-mt-24 border-y border-fs-outline bg-fs-canvas py-16 sm:py-24">
       <div className="mx-auto max-w-[1600px] px-5 sm:px-8 lg:px-[4.85%]">
         <div className="mx-auto max-w-4xl text-center">
-          <h2 id="integrations-title" className="text-balance text-3xl font-extrabold leading-[1.05] tracking-tight text-fs-navy sm:text-5xl lg:text-6xl">
+          <h1 id="integrations-title" className="text-balance text-3xl font-extrabold leading-[1.05] tracking-tight text-fs-navy sm:text-5xl lg:text-6xl">
             Fiscalise invoices from <span className="text-fs-cobalt">the software you already use.</span>
-          </h2>
+          </h1>
           <p className="mx-auto mt-5 max-w-2xl text-pretty text-lg leading-relaxed text-slate-700">
             Keep your existing invoicing workflow and connect it to ZIMRA through FiscalStack.
           </p>

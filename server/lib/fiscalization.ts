@@ -390,7 +390,7 @@ function buildLekukaReceiptLines(
 
 const roundMoney = (v: number) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
 
-export const processInvoiceFiscalization = async (invoiceId: number, companyId: number, userId?: number | string, isSuperAdmin: boolean = false, zimraSync?: any, isPos: boolean = false) => {
+export const processInvoiceFiscalization = async (invoiceId: number, companyId: number, userId?: number | string, isSuperAdmin: boolean = false, zimraSync?: any, isPos: boolean = false, options?: { zimraTestOnly: boolean }) => {
     // Retrieve full invoice with line items
     let invoice = await storage.getInvoice(invoiceId);
     if (!invoice) throw new Error("Invoice not found");
@@ -426,6 +426,7 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
     // Route to LEKUKA if company is configured for Lesotho
     const isLekuka = company.fiscalProvider === "LEKUKA" || company.country === "Lesotho";
     if (isLekuka) {
+        if (options?.zimraTestOnly) throw new Error("Sample documents require the ZIMRA test environment.");
         return processInvoiceFiscalizationLEKUKA(invoiceId, companyId, userId, isSuperAdmin, isPos);
     }
 
@@ -506,6 +507,12 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
         }
         refreshFiscalState();
 
+        if (options?.zimraTestOnly && (
+            company.fiscalProvider === "LEKUKA" || company.country === "Lesotho" ||
+            (fiscalConfig.zimraEnvironment || "test") !== "test"
+        )) {
+            throw new Error("Sample documents require the ZIMRA test environment.");
+        }
         if (!fiscalConfig.zimraPrivateKey || !fiscalConfig.zimraCertificate || !fiscalConfig.fdmsDeviceId) {
             throw new Error(activeBranch ? `Branch ${activeBranch.name} has no registered fiscal device` : "Company has no registered fiscal device");
         }

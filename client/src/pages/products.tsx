@@ -342,7 +342,7 @@ export default function ProductsPage() {
       />
 
       {/* Type filter tabs */}
-      <div className="flex items-center gap-1 mb-4 bg-slate-100 p-1 rounded-xl w-fit">
+      <div className="mb-4 flex w-fit max-w-full flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
         {(["all", "product", "service"] as TypeFilter[]).map((t) => {
           const count = t === "all" ? (allItems?.length ?? 0) : t === "product" ? productCount : serviceCount;
           const label = t === "all" ? "All" : t === "product" ? "Products" : "Services";
@@ -350,7 +350,8 @@ export default function ProductsPage() {
             <button
               key={t}
               onClick={() => { setTypeFilter(t); setCurrentPage(1); setStockFilter("all"); }}
-              className={`flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-semibold transition-all ${
+              aria-pressed={typeFilter === t}
+              className={`flex min-h-11 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-semibold transition-all sm:min-h-0 sm:gap-2 sm:px-4 ${
                 typeFilter === t
                   ? "bg-white text-slate-900 shadow-sm"
                   : "text-slate-500 hover:text-slate-700"
@@ -598,7 +599,7 @@ export default function ProductsPage() {
                     </div>
                     <div className="flex justify-end gap-2 border-t border-slate-100 pt-2">
                       <EditProductDialog product={p}>
-                        <Button variant="outline" size="sm" className="h-8 rounded-lg text-slate-600 hover:text-blue-600">
+                        <Button variant="outline" size="sm" className="h-11 rounded-lg text-slate-600 hover:text-blue-600">
                           <Edit2 className="w-3.5 h-3.5 mr-1.5" /> Edit
                         </Button>
                       </EditProductDialog>

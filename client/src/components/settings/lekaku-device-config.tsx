@@ -190,7 +190,7 @@ export function LekakuDeviceConfig({ company }: { company: any }) {
             <div className="space-y-2 md:col-span-2"><Label>Device Serial Number</Label><Input value={deviceSerialNo} onChange={(e) => setDeviceSerialNo(e.target.value)} placeholder={savedSerial || "Device serial number"} /></div>
           </div>
           {verificationResult && (<div className="bg-slate-50 p-4 rounded-md border space-y-1"><p><strong>TaxPayer:</strong> {verificationResult.taxPayerName}</p><p><strong>TIN:</strong> {verificationResult.taxPayerTIN}</p></div>)}
-          <div className="flex items-center gap-4 pt-2">
+          <div className="flex flex-col items-stretch gap-2 pt-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-4">
             {!isRegistered || isEditing ? (
               <>
                 <Button variant="outline" onClick={() => verifyTaxpayerMutation.mutate()} disabled={verifyTaxpayerMutation.isPending || !deviceId || !activationKey || !deviceSerialNo}>{verifyTaxpayerMutation.isPending ? "Verifying..." : "1. Verify Taxpayer"}</Button>
@@ -198,7 +198,7 @@ export function LekakuDeviceConfig({ company }: { company: any }) {
                 {isEditing && (<Button variant="ghost" onClick={() => { setIsEditing(false); setDeviceId(activeDeviceId); setActivationKey(activeActivationKey); setDeviceSerialNo(activeSerialNo); }}>Cancel</Button>)}
               </>
             ) : (
-              <div className="flex items-center gap-2 px-4 py-2 rounded-md w-full border bg-slate-50"><span className="text-sm font-semibold">Registered • SN: {company.fdmsDeviceSerialNo || "Pending"}</span><Button variant="ghost" size="sm" className="ml-auto" onClick={() => setIsEditing(true)}><Pencil className="w-4 h-4 mr-2" />Edit Configuration</Button></div>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 rounded-md w-full border bg-slate-50"><span className="min-w-0 break-all text-sm font-semibold">Registered • SN: {company.fdmsDeviceSerialNo || "Pending"}</span><Button variant="outline" className="h-11 w-full sm:w-auto" onClick={() => setIsEditing(true)}><Pencil className="w-4 h-4 mr-2" />Edit Configuration</Button></div>
             )}
           </div>
           {isRegistered && !isEditing && (

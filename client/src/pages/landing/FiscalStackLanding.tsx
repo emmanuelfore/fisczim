@@ -4,7 +4,6 @@ import { useLocation } from "wouter";
 import { motion, AnimatePresence, MotionConfig, useReducedMotion } from "framer-motion";
 import { useBranding } from "@/hooks/use-branding";
 import { cn } from "@/lib/utils";
-import { IntegrationShowcase } from "./IntegrationShowcase";
 import { ProductShowcase } from "./ProductShowcase";
 import { PRODUCT_ROUTES, ProductNavigation } from "./ProductNavigation";
 import { getWhatsAppUrl, WhatsAppContact } from "./WhatsAppContact";
@@ -57,6 +56,7 @@ const CURRENCY = _isLesotho() ? "LSL" : "ZWG";
 const LANDING_NAV = [
   ["Home", "#home"],
   [GATEWAY ? "Features" : "Products", GATEWAY ? "#features" : PRODUCT_ROUTES.catalogue],
+  ...(!GATEWAY ? [["Integrations", PRODUCT_ROUTES.integrations]] : []),
   ["Pricing", "#pricing"],
   ...(!GATEWAY ? [["Product Demo", "#product-showcase"]] : []),
   ["FAQ", "#faq"],
@@ -374,7 +374,7 @@ export default function LandingPage() {
                 />
               </a>
 
-              <nav className="hidden items-center gap-5 lg:flex xl:gap-9" aria-label="Primary">
+              <nav className="hidden items-center gap-3 lg:flex xl:gap-8" aria-label="Primary">
                 {LANDING_NAV.map(([label, href]) => href === PRODUCT_ROUTES.catalogue ? <ProductNavigation key={href} /> : (
                   <a
                     key={label}
@@ -393,14 +393,14 @@ export default function LandingPage() {
                 <button
                   type="button"
                   onClick={() => setLocation("/auth")}
-                  className="rounded-2xl border border-fs-cobalt px-6 py-2.5 text-base font-bold text-fs-cobalt transition-colors hover:bg-fs-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt"
+                  className="rounded-2xl border border-fs-cobalt px-4 py-2.5 text-base font-bold text-fs-cobalt transition-colors hover:bg-fs-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt xl:px-6"
                 >
                   Sign In
                 </button>
                 <button
                   type="button"
                   onClick={() => setLocation("/auth?mode=signup")}
-                  className="rounded-2xl bg-gradient-to-b from-fs-cobalt to-fs-hover px-6 py-2.5 text-base font-bold text-white transition-shadow hover:shadow-lg hover:shadow-fs-cobalt/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt"
+                  className="rounded-2xl bg-gradient-to-b from-fs-cobalt to-fs-hover px-4 py-2.5 text-base font-bold text-white transition-shadow hover:shadow-lg hover:shadow-fs-cobalt/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt xl:px-6"
                 >
                   Get Started
                 </button>
@@ -915,7 +915,19 @@ export default function LandingPage() {
       </section>
 
       {!GATEWAY && <ProductShowcase />}
-      {!GATEWAY && <IntegrationShowcase supportEmail={brand.supportEmail} />}
+      {!GATEWAY && (
+        <section id="integrations" aria-labelledby="integrations-summary-title" className="scroll-mt-24 border-y border-fs-outline bg-fs-canvas py-8 sm:py-10">
+          <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-5 px-5 sm:px-8 lg:px-[4.85%]">
+            <div>
+              <h2 id="integrations-summary-title" className="text-2xl font-extrabold tracking-tight text-fs-navy">Fiscalise from the software you already use</h2>
+              <p className="mt-2 text-slate-700">Connect your accounting software to ZIMRA through FiscalStack, or integrate your own system with our API.</p>
+            </div>
+            <a href={PRODUCT_ROUTES.integrations} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-fs-cobalt px-5 py-2.5 text-sm font-bold text-fs-cobalt hover:bg-fs-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt">
+              Explore integrations <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </a>
+          </div>
+        </section>
+      )}
 
       {!GATEWAY && (
         <section aria-labelledby="explore-products" className="bg-white py-14 sm:py-20">

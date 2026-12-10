@@ -8,6 +8,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { PRODUCT_ROUTES, ProductNavigation } from "./ProductNavigation";
 import { WhatsAppContact } from "./WhatsAppContact";
+import { IntegrationShowcase } from "./IntegrationShowcase";
 const counterImage = "/product-showcase/counter-pos-studio.jpg";
 const handheldImage = "/product-showcase/handheld-pos-studio.jpg";
 const tabletImage = "/product-showcase/tablet-pos-studio.jpg";
@@ -64,7 +65,7 @@ function MobileHardwareLinks({ includeTablet = false }: { includeTablet?: boolea
   );
 }
 
-function ProductShell({ children, title }: { children: ReactNode; title: string }) {
+function ProductShell({ children, title, integrations = false }: { children: ReactNode; title: string; integrations?: boolean }) {
   const { brand } = useBranding();
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -97,7 +98,8 @@ function ProductShell({ children, title }: { children: ReactNode; title: string 
             </a>
             <nav aria-label="Primary" className="hidden items-center gap-7 font-bold lg:flex">
               <a href="/" className="hover:text-fs-cobalt">Home</a>
-              <ProductNavigation active />
+              <ProductNavigation active={!integrations} />
+              <a href={PRODUCT_ROUTES.integrations} aria-current={integrations ? "page" : undefined} className="hover:text-fs-cobalt aria-[current=page]:text-fs-cobalt">Integrations</a>
               <a href="/#pricing" className="hover:text-fs-cobalt">Pricing</a>
               <a href="/#product-showcase" className="hover:text-fs-cobalt">Product Demo</a>
             </nav>
@@ -114,7 +116,8 @@ function ProductShell({ children, title }: { children: ReactNode; title: string 
               if (event.target instanceof Element && event.target.closest("a")) setMenuOpen(false);
             }} className="space-y-1 border-t border-fs-outline px-5 py-4 text-sm font-bold lg:hidden">
               <a href="/" className="block rounded-xl px-3 py-2 hover:bg-fs-tint">Home</a>
-              <ProductNavigation active mobile />
+              <ProductNavigation active={!integrations} mobile />
+              <a href={PRODUCT_ROUTES.integrations} aria-current={integrations ? "page" : undefined} className="block rounded-xl px-3 py-2 hover:bg-fs-tint aria-[current=page]:text-fs-cobalt">Integrations</a>
               <a href="/#pricing" className="block rounded-xl px-3 py-2 hover:bg-fs-tint">Pricing</a>
               <a href="/auth" className="block rounded-xl px-3 py-2 hover:bg-fs-tint">Sign In</a>
               <a href="/auth?mode=signup" className="block rounded-xl px-3 py-2 text-fs-cobalt hover:bg-fs-tint">Get Started</a>
@@ -191,6 +194,15 @@ const specialistProducts = [
   { id: "payroll", name: "Payroll Management", icon: Users, description: "Run payroll and keep employee records, leave, and statutory reports together.", features: ["Payroll processing", "Employee and leave records", "Statutory reports and remittances"] },
 ];
 
+export function IntegrationsPage() {
+  const { brand } = useBranding();
+  return (
+    <ProductShell title="Integrations" integrations>
+      <IntegrationShowcase supportEmail={brand.supportEmail} />
+    </ProductShell>
+  );
+}
+
 export function ProductsPage() {
   const { brand } = useBranding();
 
@@ -247,7 +259,7 @@ export function ProductsPage() {
           <article id="integrations" className={cn(panelStyle, "mt-5 flex scroll-mt-24 flex-wrap items-center gap-4")}>
             <IconTile icon={Plug} />
             <div className="min-w-0 flex-1 basis-60"><h3 className="text-2xl font-extrabold tracking-tight">Accounting Integrations</h3><p className="mt-1 text-slate-700">Connect Xero, QuickBooks, Sage, Zoho Books, Excel, or Palladium to your fiscal invoicing workflow.</p></div>
-            <Action href="/#integrations" secondary>Explore integrations</Action>
+            <Action href={PRODUCT_ROUTES.integrations} secondary>Explore integrations</Action>
           </article>
           <article id="fiscalization-api" className={cn(panelStyle, "mt-5 flex scroll-mt-24 flex-wrap items-center gap-4")}>
             <IconTile icon={Code2} />

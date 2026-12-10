@@ -447,13 +447,15 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-6 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
             <div className="space-y-2">
-              <Label className="text-slate-700 font-bold text-xs uppercase tracking-wider">
+              <Label htmlFor="zimra-device-id" className="text-slate-700 font-bold text-xs uppercase tracking-wider">
                 Device ID
               </Label>
               <Input
                 value={deviceId}
+                id="zimra-device-id"
+                inputMode="numeric"
                 name="zimra-device-id"
                 autoComplete="off"
                 onChange={(e) => setDeviceId(cleanDeviceId(e.target.value))}
@@ -472,11 +474,14 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
               />
             </div>
             <div className="space-y-2">
-              <Label className="text-slate-700 font-bold text-xs uppercase tracking-wider">
+              <Label htmlFor="zimra-activation-key" className="text-slate-700 font-bold text-xs uppercase tracking-wider">
                 Activation Key
               </Label>
               <Input
                 value={activationKey}
+                id="zimra-activation-key"
+                autoCapitalize="none"
+                spellCheck={false}
                 name="zimra-activation-key"
                 autoComplete="off"
                 onChange={(e) => setActivationKey(e.target.value)}
@@ -487,22 +492,26 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
               />
             </div>
             <div className="space-y-2 md:col-span-2">
-              <Label className="text-slate-700 font-bold text-xs uppercase tracking-wider">
+              <Label htmlFor="zimra-device-serial-number" className="text-slate-700 font-bold text-xs uppercase tracking-wider">
                 Device Serial Number (SN)
               </Label>
               <Input
                 value={deviceSerialNo}
+                id="zimra-device-serial-number"
+                autoCapitalize="none"
+                spellCheck={false}
                 name="zimra-device-serial-number"
                 autoComplete="off"
                 onChange={(e) => setDeviceSerialNo(e.target.value)}
                 placeholder="Device serial number"
+                disabled={isRegistered && !isEditing}
                 className="bg-white"
               />
             </div>
           </div>
 
           {!isRegistered || isEditing ? (
-            <div className="flex gap-4 pt-4 border-t border-slate-50 mt-4">
+            <div className="flex flex-col gap-2 pt-4 border-t border-slate-50 mt-4 sm:flex-row sm:flex-wrap sm:gap-4">
               <Button
                 variant="outline"
                 onClick={() => verifyTaxpayerMutation.mutate()}
@@ -548,10 +557,10 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
               )}
             </div>
           ) : (
-            <div className="p-4 rounded-2xl border border-slate-100 bg-slate-50/50 flex items-center justify-between group transition-all">
-              <div className="flex items-center gap-4">
+            <div className="p-3 sm:p-4 rounded-2xl border border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3 group transition-all">
+              <div className="flex min-w-0 items-center gap-3">
                 <div
-                  className={`w-12 h-12 rounded-2xl flex items-center justify-center shadow-inner ${isOnline ? "bg-green-100 text-green-600" : "bg-red-100 text-red-600"}`}
+                  className={`w-12 h-12 shrink-0 rounded-2xl flex items-center justify-center shadow-inner ${isOnline ? "bg-green-100 text-green-600" : "bg-red-100 text-red-600"}`}
                 >
                   {isPinging ? (
                     <RefreshCw className="w-6 h-6 animate-spin opacity-50" />
@@ -561,7 +570,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
                     <WifiOff className="w-6 h-6" />
                   )}
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h4 className="font-bold text-slate-900 leading-none mb-1">
                     {isPinging
                       ? "Syncing..."
@@ -569,10 +578,10 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
                         ? "Device Online"
                         : "Connection Failed"}
                   </h4>
-                  <div className="flex items-center gap-2 text-[11px] font-bold text-slate-500 uppercase tracking-tighter">
+                  <div className="flex flex-wrap items-center gap-x-2 text-[11px] font-bold text-slate-500 uppercase tracking-tighter">
                     <span>
                       SN:{" "}
-                      <span className="text-blue-600 font-mono">
+                      <span className="break-all text-blue-600 font-mono">
                         {activeSerialNo || "Pending"}
                       </span>
                     </span>
@@ -585,20 +594,20 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
                   </div>
                 </div>
               </div>
-              <div className="flex gap-2">
+              <div className="flex w-full flex-wrap gap-2 sm:w-auto">
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => setShowConnectivityDialog(true)}
-                  className="h-9 px-3 rounded-xl gap-2 font-bold text-xs"
+                  className="h-11 flex-1 px-3 rounded-xl gap-2 font-bold text-xs sm:flex-none"
                 >
                   <Activity className="w-3.5 h-3.5" /> Diagnostics
                 </Button>
                 <Button
-                  variant="ghost"
+                  variant="outline"
                   size="sm"
                   onClick={() => setIsEditing(true)}
-                  className="h-9 px-3 rounded-xl font-bold text-xs"
+                  className="h-11 flex-1 px-3 rounded-xl font-bold text-xs sm:flex-none"
                 >
                   Edit Config
                 </Button>
@@ -654,7 +663,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-10 rounded-xl font-bold text-xs col-span-2"
+                  className="h-11 rounded-xl font-bold text-xs md:col-span-2"
                   onClick={() => createSampleDocumentsMutation.mutate()}
                   disabled={createSampleDocumentsMutation.isPending}
                 >
@@ -668,7 +677,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-10 rounded-xl font-bold text-xs col-span-2"
+                  className="h-11 rounded-xl font-bold text-xs md:col-span-2"
                   onClick={() => downloadSampleScriptMutation.mutate()}
                   disabled={downloadSampleScriptMutation.isPending}
                 >

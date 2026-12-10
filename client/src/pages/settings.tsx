@@ -356,7 +356,7 @@ const getTabMeta = (id: string) => {
                     onClick={() => {
                       if (group !== visibleGroup) setActiveTab(group.items[0].id);
                     }}
-                    className="shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 aria-[current=true]:bg-blue-600 aria-[current=true]:text-white"
+                    className="min-h-11 shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 aria-[current=true]:bg-blue-600 aria-[current=true]:text-white"
                   >
                     {group.title}
                   </button>
@@ -373,7 +373,7 @@ const getTabMeta = (id: string) => {
                     type="button"
                     aria-current={isActive ? "page" : undefined}
                     onClick={() => setActiveTab(item.id)}
-                    className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 aria-[current=page]:bg-blue-50 aria-[current=page]:text-blue-700"
+                    className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 aria-[current=page]:bg-blue-50 aria-[current=page]:text-blue-700"
                   >
                     <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                     {item.label}

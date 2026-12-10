@@ -13521,16 +13521,6 @@ export async function registerRoutes(
       const companyId = Number(req.params.companyId);
       if (!companyId) return res.status(400).json({ message: "Company ID is required" });
 
-      // This endpoint creates and fiscalises real issued documents. It is a
-      // test fixture, never a general invoice-creation path: require a named
-      // superadmin with an explicit fiscalisation permission, and disable it
-      // entirely in production unless an operator opts in.
-      const samplesAllowedInProduction =
-        process.env.ENABLE_ZIMRA_SAMPLE_DOCUMENTS === "true" ||
-        process.env.ENABLE_FISCAL_SAMPLE_DOCUMENTS === "true";
-      if (process.env.NODE_ENV === "production" && !samplesAllowedInProduction) {
-        return res.status(403).json({ message: "Sample document creation is disabled in production" });
-      }
       const sampleActor = req.user as any;
       if (!sampleActor?.id || sampleActor.isApiKey) {
         return res.status(403).json({ message: "An interactive administrator is required to create samples" });
@@ -13547,19 +13537,28 @@ export async function registerRoutes(
       if (!canFiscalizeSamples) {
         return res.status(403).json({ message: "You do not have permission to fiscalize sample documents" });
       }
+      const company = await storage.getCompany(companyId);
+      if (!company) return res.status(404).json({ message: "Company not found" });
+
+      const branchId = getBranchId(req);
+      const branch = branchId ? await storage.getBranch(branchId) : null;
+      if (branchId && branch?.companyId !== companyId) {
+        return res.status(400).json({ message: "Select a branch that belongs to this company." });
+      }
+      if (company.fiscalProvider === "LEKUKA" || company.country === "Lesotho" ||
+          (branch?.zimraEnvironment || company.zimraEnvironment || "test") !== "test") {
+        return res.status(403).json({ message: "Sample documents require the ZIMRA test environment for the selected company or branch." });
+      }
       await logAction(companyId, sampleActor.id, "SAMPLE_DOCUMENTS_CREATED", "company", String(companyId));
 
       await seedCompanyDefaults(companyId);
 
-      const [company, allProducts, allCustomers, allTaxTypes, allCurrencies] = await Promise.all([
-        storage.getCompany(companyId),
+      const [allProducts, allCustomers, allTaxTypes, allCurrencies] = await Promise.all([
         storage.getProducts(companyId),
         storage.getCustomers(companyId),
         storage.getTaxTypes(companyId),
         storage.getCurrencies(companyId),
       ]);
-
-      if (!company) return res.status(404).json({ message: "Company not found" });
 
       const testCustomer = allCustomers.find((customer) => customer.name?.toUpperCase() === "TEST CUSTOMER");
       if (!testCustomer) {
@@ -13582,7 +13581,6 @@ export async function registerRoutes(
         return res.status(400).json({ message: "At least one active currency is required" });
       }
 
-      const branchId = getBranchId(req);
       const dueDate = new Date();
       dueDate.setDate(dueDate.getDate() + 30);
 
@@ -13669,7 +13667,7 @@ export async function registerRoutes(
           invoice.id,
           companyId,
           (req.user as any)?.id,
-          (req.user as any)?.isSuperAdmin
+          sampleActor.isSuperAdmin, undefined, false, { zimraTestOnly: true }
         ) as any;
 
         let creditNote = await storage.createInvoice({
@@ -13683,7 +13681,7 @@ export async function registerRoutes(
           creditNote.id,
           companyId,
           (req.user as any)?.id,
-          (req.user as any)?.isSuperAdmin
+          sampleActor.isSuperAdmin, undefined, false, { zimraTestOnly: true }
         ) as any;
 
         let debitNote = await storage.createInvoice({
@@ -13697,7 +13695,7 @@ export async function registerRoutes(
           debitNote.id,
           companyId,
           (req.user as any)?.id,
-          (req.user as any)?.isSuperAdmin
+          sampleActor.isSuperAdmin, undefined, false, { zimraTestOnly: true }
         ) as any;
 
         created.push({ currency: currency.code, invoice, creditNote, debitNote });

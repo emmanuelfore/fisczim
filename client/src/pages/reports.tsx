@@ -9,6 +9,7 @@ import { ExpenseDetailsReport, ExpensesByCategoryReport } from "@/components/rep
 import { TaxSummaryReport } from "@/components/reports/tax-reports";
 import { cn } from "@/lib/utils";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Link, useRoute, useLocation } from "wouter";
 import {
@@ -254,7 +255,7 @@ function ReportsOverview({ onSelectReport, pinned, onTogglePin }: ReportsOvervie
   return (
     <div className="flex flex-col h-full bg-slate-50/50">
       {/* Hero section */}
-      <div className="px-8 py-7 border-b border-slate-100 bg-white relative overflow-hidden shrink-0">
+      <div className="px-4 py-5 sm:px-8 sm:py-7 border-b border-slate-100 bg-white relative overflow-hidden shrink-0">
         <div className="absolute top-0 right-0 w-64 h-64 bg-violet-50 rounded-full blur-3xl opacity-60 -mr-20 -mt-20 pointer-events-none" />
         <div className="absolute bottom-0 left-1/3 w-96 h-96 bg-indigo-50 rounded-full blur-3xl opacity-40 pointer-events-none" />
         
@@ -329,7 +330,7 @@ function ReportsOverview({ onSelectReport, pinned, onTogglePin }: ReportsOvervie
       </div>
 
       {/* Grid view */}
-      <div className="flex-1 overflow-y-auto px-8 py-6 space-y-8">
+      <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6 space-y-8">
         {/* Pinned Reports */}
         {pinnedItems.length > 0 && !searchTerm && selectedCategory === "all" && (
           <div className="space-y-3">
@@ -588,6 +589,7 @@ function ReportContent({
   onTogglePin,
 }: ReportContentProps & { isPinned: boolean; onTogglePin: () => void }) {
   const fa = useFiscalAuthority();
+  const isMobile = useIsMobile();
   const queryClient = useQueryClient();
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [activePreset, setActivePreset] = useState<string>("this-month");
@@ -645,7 +647,7 @@ function ReportContent({
     <div className="flex flex-col h-full">
       {/* Report Header Banner */}
       {reportMeta && (
-        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-4 border-b border-slate-100 bg-gradient-to-r from-slate-50/80 via-white to-violet-50/40 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 border-b border-slate-100 bg-gradient-to-r from-slate-50/80 via-white to-violet-50/40 shrink-0">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 border border-violet-100 px-2.5 py-0.5 text-[11px] font-bold text-violet-700">
@@ -702,7 +704,7 @@ function ReportContent({
       )}
 
       {/* Controls bar */}
-      <div className="flex flex-wrap items-center gap-2 px-6 py-3 border-b border-slate-100 bg-white shrink-0 print:hidden">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-3 sm:px-6 border-b border-slate-100 bg-white shrink-0 print:hidden">
         {/* Date range picker */}
         <Popover open={calendarOpen} onOpenChange={setCalendarOpen}>
           <PopoverTrigger asChild>
@@ -710,7 +712,7 @@ function ReportContent({
               variant="outline"
               size="sm"
               className={cn(
-                "h-9 px-3 text-sm gap-1.5 border-slate-200 rounded-lg font-medium",
+                "h-11 sm:h-9 px-3 text-sm gap-1.5 border-slate-200 rounded-lg font-medium",
                 calendarOpen && "border-violet-300 bg-violet-50 text-violet-700"
               )}
             >
@@ -720,7 +722,7 @@ function ReportContent({
                 : "Select date range"}
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-auto p-0 rounded-2xl shadow-2xl" align="start">
+          <PopoverContent className="w-auto max-w-[var(--radix-popover-content-available-width)] max-h-[var(--radix-popover-content-available-height)] overflow-auto p-0 rounded-2xl shadow-2xl" align="start">
             <Calendar
               initialFocus
               mode="range"
@@ -735,7 +737,7 @@ function ReportContent({
                   onDateRangeChange({ from: r.from, to: r.from });
                 }
               }}
-              numberOfMonths={2}
+              numberOfMonths={isMobile ? 1 : 2}
               className="p-3"
             />
           </PopoverContent>

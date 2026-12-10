@@ -16,6 +16,7 @@ import ResetPasswordPage from "@/pages/reset-password";
 import OnboardingPage from "@/pages/onboarding";
 const Dashboard = lazy(() => import("@/pages/dashboard"));
 const ProductCataloguePage = lazy(() => import("@/pages/landing/ProductPages").then(({ ProductsPage }) => ({ default: ProductsPage })));
+const IntegrationsPage = lazy(() => import("@/pages/landing/ProductPages").then(({ IntegrationsPage }) => ({ default: IntegrationsPage })));
 const PointOfSalePage = lazy(() => import("@/pages/landing/ProductPages").then(({ PointOfSalePage }) => ({ default: PointOfSalePage })));
 const HardwarePage = lazy(() => import("@/pages/landing/ProductPages").then(({ HardwarePage }) => ({ default: HardwarePage })));
 const BomList = lazy(() => import("@/pages/manufacturing/bom-list"));
@@ -1009,6 +1010,7 @@ function Router() {
       </Route>
       <Route path="/solutions/pos" component={PointOfSalePage} />
       <Route path="/solutions/hardware" component={HardwarePage} />
+      <Route path="/integrations" component={IntegrationsPage} />
       <Route path="/solutions" component={ProductCataloguePage} />
       <Route path="/" component={LandingPage} />
       <Route component={NotFound} />

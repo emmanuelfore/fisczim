@@ -352,6 +352,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   const [showOfflineQueue, setShowOfflineQueue] = useState(false);
   const [offlineQueueData, setOfflineQueueData] = useState<any[]>([]);
   const [showCustomerPicker, setShowCustomerPicker] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState("");
   const [paidAmount, setPaidAmount] = useState("");
   const [saleDate, setSaleDate] = useState(formatLocalDateInput());
   const [showSaleDatePicker, setShowSaleDatePicker] = useState(false);
@@ -517,6 +518,14 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
 
   const resolvedProducts: any[] = (productsData || []).filter((p: any) => p && p.isActive !== false);
   const resolvedCustomers: any[] = (customersData || []).filter((c: any) => c && c.isActive !== false);
+  const customerQuery = customerSearch.trim().toLowerCase();
+  const filteredCustomers = customerQuery
+    ? resolvedCustomers.filter(customer =>
+        [customer.name, customer.phone, customer.mobile, customer.email].some(
+          value => typeof value === "string" && value.toLowerCase().includes(customerQuery),
+        ),
+      )
+    : resolvedCustomers;
   const resolvedCurrencies: any[] = (currencies || []).filter((c: any) => c && c.isActive !== false);
   const taxInclusive = company?.vatEnabled ?? false;
 
@@ -1466,6 +1475,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       await print({
         invoice: readyInvoice,
         company: printCompany,
+        branch: branchesData?.find(branch => branch.id === (readyInvoice.branchId ?? selectedBranchId)),
         customer: readyInvoice.customerId ? resolvedCustomers?.find((c: any) => c.id === readyInvoice.customerId) : null,
         items: readyInvoice.items || readyInvoice.lineItems || itemsForPrint,
         terminalId: printerConfig.terminalId,
@@ -1630,6 +1640,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     await print({
       invoice: readyInvoice,
       company: printCompany,
+      branch: branchesData?.find(branch => branch.id === (readyInvoice.branchId ?? selectedBranchId)),
       customer: readyInvoice.customerId ? resolvedCustomers?.find((c: any) => c.id === readyInvoice.customerId) : null,
       items: readyInvoice.items || readyInvoice.lineItems || itemsForPrint,
       terminalId: printerConfig.terminalId,
@@ -2782,7 +2793,10 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
               </Text>
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={() => setShowCustomerPicker(true)}
+                onPress={() => {
+                  setCustomerSearch("");
+                  setShowCustomerPicker(true);
+                }}
                 style={{
                   backgroundColor: C.bg.card, borderRadius: 16, borderWidth: 1, borderColor: C.border.default,
                   padding: 14, marginBottom: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between",
@@ -3327,7 +3341,10 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
 
       {/* ── CUSTOMER PICKER MODAL ──────────────────────────────────────────── */}
       <Modal visible={showCustomerPicker} transparent animationType="slide" onRequestClose={() => setShowCustomerPicker(false)}>
-        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.8)", justifyContent: "flex-end" }}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.8)", justifyContent: "flex-end" }}
+        >
           <View style={{
             backgroundColor: C.bg.card, borderTopLeftRadius: 32, borderTopRightRadius: 32,
             borderTopWidth: 1, borderColor: C.border.default, padding: 24, paddingBottom: Math.max(insets.bottom, 24), maxHeight: "70%"
@@ -3342,8 +3359,42 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                 <X size={16} color={C.text.primary} />
               </TouchableOpacity>
             </View>
+            <View style={{
+              flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12,
+              minHeight: 44, paddingHorizontal: 12, borderRadius: 12,
+              backgroundColor: C.bg.hover, borderWidth: 1, borderColor: C.border.default,
+            }}>
+              <Search size={18} color={C.text.secondary} />
+              <TextInput
+                accessibilityLabel="Search customers"
+                placeholder="Search customers"
+                placeholderTextColor={C.text.secondary}
+                style={{ flex: 1, color: C.text.primary, fontSize: 14 }}
+                value={customerSearch}
+                onChangeText={setCustomerSearch}
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="search"
+              />
+              {customerSearch.length > 0 && (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear customer search"
+                  onPress={() => setCustomerSearch("")}
+                  hitSlop={8}
+                >
+                  <X size={16} color={C.text.secondary} />
+                </TouchableOpacity>
+              )}
+            </View>
             <FlatList
-              data={resolvedCustomers}
+              data={filteredCustomers}
+              keyboardShouldPersistTaps="handled"
+              ListEmptyComponent={
+                <Text style={{ color: C.text.secondary, paddingVertical: 12 }}>
+                  {customerQuery ? "No matching customers" : "No customers available"}
+                </Text>
+              }
               keyExtractor={(item: any) => item.id.toString()}
               renderItem={({ item }: { item: any }) => {
                 const isSelected = selectedCustomerId === item.id;
@@ -3386,7 +3437,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
               }}
             />
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ── SUCCESS MODAL ──────────────────────────────────────────────────── */}

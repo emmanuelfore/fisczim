@@ -1,6 +1,7 @@
 import { EscPosEncoder, TextAlignment, TextSize } from "./esc-pos-encoder";
 import { format } from "date-fns";
 import { formatCurrencyAmount } from "@shared/currency";
+import { getReceiptIdentity } from "@shared/receipt-identity";
 import { resolveMediaUrl } from "@/lib/media";
 
 export interface ReceiptData {
@@ -218,19 +219,17 @@ export class ReceiptTemplate {
     }
     encoder.bold(true);
     if (doubleHeightHeader) encoder.size(TextSize.DoubleHeight);
-    encoder.line(company.name.toUpperCase().trim());
+    const identity = getReceiptIdentity(company, branch);
+    encoder.line(identity.legalName.toUpperCase());
 
     encoder.size(TextSize.Normal);
     encoder.bold(false);
-    if (branch && branch.name !== company.name) {
-      encoder.line(branch.name.trim());
-    }
+    if (identity.displayName) encoder.line(identity.displayName);
 
-    const addressParts = [activeCompany.address, activeCompany.city, activeCompany.province].filter(Boolean);
-    addressParts.forEach(part => encoder.line(part.trim()));
+    identity.addressLines.forEach(part => encoder.line(part));
 
-    if (activeCompany.phone) encoder.line(`TEL: ${activeCompany.phone.trim()}`);
-    if (activeCompany.email) encoder.line(`EMAIL: ${activeCompany.email.trim()}`);
+    if (identity.phone) encoder.line(`TEL: ${identity.phone}`);
+    if (identity.email) encoder.line(`EMAIL: ${identity.email}`);
 
     encoder.align(TextAlignment.Left);
     encoder.separator(width);

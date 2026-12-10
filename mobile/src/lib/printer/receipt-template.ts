@@ -1,5 +1,6 @@
 import { MobileTaggedEncoder, TextAlignment } from "./esc-pos-encoder";
 import { resolveMediaUrl } from "../media";
+import { getReceiptIdentity } from "../../../../shared/receipt-identity";
 
 export interface ReceiptData {
   company: any;
@@ -121,13 +122,13 @@ export class ReceiptTemplate {
       encoder.feed(1);
     }
     // Removed bold to make company name smaller
-    encoder.line(company.name.toUpperCase());
+    const identity = getReceiptIdentity(company, branch);
+    encoder.line(identity.legalName.toUpperCase());
 
-    if (branch && branch.name !== company.name) encoder.line(branch.name);
+    if (identity.displayName) encoder.line(identity.displayName);
     
-    if (activeCompany.address) encoder.line(activeCompany.address);
-    if (activeCompany.city) encoder.line(activeCompany.city);
-    if (activeCompany.phone) encoder.line(`TEL: ${activeCompany.phone}`);
+    identity.addressLines.forEach(line => encoder.line(line));
+    if (identity.phone) encoder.line(`TEL: ${identity.phone}`);
 
     // ZIMRA Company Details
     if (!suppressTaxDetails && (company.tin || isVatPayer)) {

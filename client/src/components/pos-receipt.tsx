@@ -1,5 +1,6 @@
 import { QRCodeSVG } from "qrcode.react";
 import { cn } from "@/lib/utils";
+import { getReceiptIdentity } from "@shared/receipt-identity";
 
 interface POSReceiptProps {
   invoice: any;
@@ -19,6 +20,7 @@ export function POSReceipt({
   paperSize: paperSizeProp,
 }: POSReceiptProps) {
   if (!invoice || !company) return null;
+  const identity = getReceiptIdentity(company, branch);
 
   const receiptItems = items || invoice.items || [];
   const paperSize =
@@ -35,14 +37,11 @@ export function POSReceipt({
       {/* Header */}
       <div className="text-center space-y-1 mb-4">
         <h1 className="text-lg font-black uppercase text-center w-full">
-          {branch?.name || company.name}
+          {identity.legalName}
         </h1>
-        {branch?.tradingName || company.tradingName ? (
-          <p className="font-bold">{branch?.tradingName || company.tradingName}</p>
-        ) : null}
-        <p>{branch?.address || company.address}</p>
-        <p>{branch?.city || company.city}</p>
-        <p>Tel: {branch?.phone || company.phone}</p>
+        {identity.displayName && <p className="font-bold">{identity.displayName}</p>}
+        {identity.addressLines.map((line, index) => <p key={index}>{line}</p>)}
+        {identity.phone && <p>Tel: {identity.phone}</p>}
         <div className="border-y border-dashed py-1 my-2">
           <p className="font-bold">TIN: {branch?.tin || company.tin}</p>
           {branch?.vatNumber || company.vatNumber ? (

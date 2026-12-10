@@ -11,7 +11,7 @@ import {
 } from "lucide-react-native";
 import { StatusBar } from "expo-status-bar";
 import { Modal, ScrollView } from "react-native";
-import { usePosSales, useInvoiceItems, useCurrencies, useCompany, useProducts } from "../hooks/usePosData";
+import { usePosSales, useInvoiceItems, useCurrencies, useCompany, useProducts, useBranches } from "../hooks/usePosData";
 import { apiFetch, apiJson } from "../lib/api";
 import { ensureInvoiceReadyForPrint } from "../lib/fiscal-print";
 import { mergeCompanyWithCachedZimraConfig } from "../lib/fiscalStorage";
@@ -562,6 +562,7 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
   
   const isCashier = userRole.toLowerCase() === "cashier" || userRole.toLowerCase() === "member";
   const { data: company } = useCompany(companyId);
+  const { data: branches } = useBranches(companyId);
   const { config: printerConfig, print, getDebugLogs } = usePrinter();
   const [isPrinting, setIsPrinting] = useState(false);
   const [showDebugModal, setShowDebugModal] = useState(false);
@@ -598,6 +599,7 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
       const ticketData = {
         invoice: readyInvoice,
         company: printCompany,
+        branch: branches?.find(branch => branch.id === (readyInvoice.branchId ?? sale.branchId)),
         items: readyInvoice.items || items,
         currencySymbol: currencySymbols[readyInvoice.currency || sale.currency || "USD"] || "$",
         cashierName: readyInvoice.cashierName || sale.cashierName,

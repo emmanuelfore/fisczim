@@ -1,5 +1,6 @@
 import * as Print from 'expo-print';
 import { resolveMediaUrl } from './media';
+import { getReceiptIdentity } from "../../../shared/receipt-identity";
 
 // Lazy-load native thermal printer to avoid crash on Expo Go / unsupported builds
 let ThermalPrinterModule: any = null;
@@ -34,6 +35,7 @@ try {
 }
 
 export interface TicketData {
+  branch?: any;
   invoice: any;
   company: any;
   customer?: any;
@@ -82,6 +84,9 @@ export function resolveTaxCode(taxID: number | string | undefined): string {
 
 export const generateReceiptHtml = (data: TicketData) => {
   const { invoice, company, items, customer, currencySymbol, cashierName, paidAmount, paperWidth, noteType, originalInvoiceNumber, suppressTaxDetails } = data;
+  const identity = getReceiptIdentity(company, data.branch);
+  const htmlText = (value: string) => value
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const symbol = currencySymbol || '$';
   const receiptItems = items || invoice.items || [];
   const width = paperWidth || 58;
@@ -189,7 +194,8 @@ export const generateReceiptHtml = (data: TicketData) => {
       <body>
         ${logoUrl ? `<div class="flex justify-center mb-2 text-center"><img src="${logoUrl}" class="logo" /></div>` : ''}
         
-        <h1 class="text-center font-bold uppercase text-xs mb-1">${company.name}</h1>
+        <h1 class="text-center font-bold uppercase text-xs mb-1">${htmlText(identity.legalName)}</h1>
+        ${identity.displayName ? `<p class="text-center font-bold">${htmlText(identity.displayName)}</p>` : ""}
         
         <div class="text-center mb-1">
           ${!suppressTaxDetails && company.tin ? `<p>TIN: ${company.tin}</p>` : ''}
@@ -197,14 +203,12 @@ export const generateReceiptHtml = (data: TicketData) => {
         </div>
         
         <div class="text-center mb-1">
-          <p>${company.tradingName || "Branch Name"}</p>
-          <p class="whitespace-pre-wrap">${company.address || ""}</p>
-          <p>${company.city || ""}</p>
+          ${identity.addressLines.map(line => `<p class="whitespace-pre-wrap">${htmlText(line)}</p>`).join("")}
         </div>
         
         <div class="text-center mb-2 pb-2 border-b-dashed">
-          ${company.email ? `<p>${company.email}</p>` : ''}
-          ${company.phone ? `<p>${company.phone}</p>` : ''}
+          ${identity.email ? `<p>${htmlText(identity.email)}</p>` : ''}
+          ${identity.phone ? `<p>${htmlText(identity.phone)}</p>` : ''}
         </div>
 
         <div class="text-center font-bold mb-2 pb-2 border-b-dashed">
@@ -364,6 +368,7 @@ export const printToBluetooth = async (data: TicketData, address?: string, confi
   // Use the new unified template for mobile
   const payloadStr = ReceiptTemplate.formatFiscalReceipt({
     company,
+    branch: data.branch,
     invoice,
     items: receiptItems,
     customer,
@@ -595,13 +600,14 @@ export const printToZ100 = async (data: TicketData) => {
 
     await zlog(`printer font set to 16x24 plain; copied fiscal receipt template for ${width} columns; receiptItems=${receiptItems.length}`);
 
-    await centerWrapped(clean(company?.name || "FieldPOS").toUpperCase());
-    if (branch && branch.name !== company.name) await centerWrapped(branch.name);
+    const identity = getReceiptIdentity(company, branch);
+    await centerWrapped(clean(identity.legalName || "FieldPOS").toUpperCase());
+    if (identity.displayName) await centerWrapped(identity.displayName);
 
-    const addressParts = [activeCompany?.address, activeCompany?.city, activeCompany?.province].filter(Boolean);
+    const addressParts = identity.addressLines;
     if (addressParts.length > 0) await centerWrapped(addressParts.join(", "));
-    if (activeCompany?.phone) await centerWrapped(`TEL: ${activeCompany.phone}`);
-    if (activeCompany?.email) await centerWrapped(`EMAIL: ${activeCompany.email}`);
+    if (identity.phone) await centerWrapped(`TEL: ${identity.phone}`);
+    if (identity.email) await centerWrapped(`EMAIL: ${identity.email}`);
 
     await line(separator);
     if (!suppressTaxDetails && company?.tin) await centerWrapped(`TIN: ${company.tin}`);
@@ -887,13 +893,14 @@ export const printToSunmi = async (data: TicketData, config?: PrinterConfig) => 
     documentTitle = invoice.receiptTitle || "BUS TICKET";
   }
 
-  pushCenter(clean(company?.name || "FieldPOS").toUpperCase());
-  if (branch && branch.name !== company.name) pushCenter(branch.name);
+  const identity = getReceiptIdentity(company, branch);
+  pushCenter(clean(identity.legalName || "FieldPOS").toUpperCase());
+  if (identity.displayName) pushCenter(identity.displayName);
 
-  const addressParts = [activeCompany?.address, activeCompany?.city, activeCompany?.province].filter(Boolean);
+  const addressParts = identity.addressLines;
   if (addressParts.length > 0) pushCenter(addressParts.join(", "));
-  if (activeCompany?.phone) pushCenter(`TEL: ${activeCompany.phone}`);
-  if (activeCompany?.email) pushCenter(`EMAIL: ${activeCompany.email}`);
+  if (identity.phone) pushCenter(`TEL: ${identity.phone}`);
+  if (identity.email) pushCenter(`EMAIL: ${identity.email}`);
 
   pushLine(separator);
   if (!suppressTaxDetails && company?.tin) pushCenter(`TIN: ${company.tin}`);

@@ -991,7 +991,7 @@ export default function LandingPage() {
               src="/product-showcase/dashboard-720.webp"
               srcSet="/product-showcase/dashboard-720.webp 720w, /product-showcase/dashboard-1440.webp 1440w"
               sizes="(min-width: 1600px) 850px, (min-width: 1024px) 54vw, calc(100vw - 64px)"
-              alt="FiscalStack accounting dashboard with its navy sidebar, cashbook balances, receivables, payables, and reconciliation status"
+              alt="FiscalStack dashboard showing sales trends, recent invoice statuses, and an active fiscal connection"
               width={1440}
               height={900}
               loading="lazy"

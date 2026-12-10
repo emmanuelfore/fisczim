@@ -10,7 +10,7 @@ const accounting = {
     title: "See every transaction in the general ledger",
     description: "Invoices, bills, and payments feed into one double-entry ledger, so you can trace balances back to the transactions behind them.",
     benefits: ["Automatic journal postings", "Account and cost center filters", "Debit and credit totals by period"],
-    imageAlt: "FiscalStack General Ledger showing debit and credit totals and journal movements",
+    imageAlt: "FiscalStack General Ledger showing debit and credit entries for invoices, bills, and payments",
 } as const;
 
 const modules = [
@@ -40,7 +40,7 @@ const modules = [
     title: "Know what’s in stock and where it is",
     description: "Use the stock ledger to see quantities, costs, and inventory value across locations while tracking how products move.",
     benefits: ["Stock visibility by location", "Unit cost and inventory valuation", "Stock movements and branch transfers"],
-    imageAlt: "FiscalStack Stock Ledger showing inventory quantities, costs, and warehouse locations",
+    imageAlt: "FiscalStack inventory transaction ledger showing quantity changes, costs, and transaction references",
   },
   {
     id: "reporting",

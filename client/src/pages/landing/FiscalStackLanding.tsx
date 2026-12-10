@@ -4,6 +4,7 @@ import { useLocation } from "wouter";
 import { motion, AnimatePresence, MotionConfig, useReducedMotion } from "framer-motion";
 import { useBranding } from "@/hooks/use-branding";
 import { cn } from "@/lib/utils";
+import { IntegrationShowcase } from "./IntegrationShowcase";
 import { ProductShowcase } from "./ProductShowcase";
 import { PRODUCT_ROUTES, ProductNavigation } from "./ProductNavigation";
 import { getWhatsAppUrl, WhatsAppContact } from "./WhatsAppContact";
@@ -914,6 +915,7 @@ export default function LandingPage() {
       </section>
 
       {!GATEWAY && <ProductShowcase />}
+      {!GATEWAY && <IntegrationShowcase supportEmail={brand.supportEmail} />}
 
       {!GATEWAY && (
         <section aria-labelledby="explore-products" className="bg-white py-14 sm:py-20">

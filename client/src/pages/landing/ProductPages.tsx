@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   ArrowRight, BookOpen, Bus, Code2, FileCheck2, Globe2, Menu, Monitor,
-  Package, Smartphone, Users, X, type LucideIcon,
+  Package, Plug, Smartphone, Users, X, type LucideIcon,
 } from "lucide-react";
 import { useBranding } from "@/hooks/use-branding";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -204,6 +204,7 @@ export function ProductsPage() {
           <h2 className={titleStyle}>Explore products</h2>
           <nav aria-label="Product categories" className="mt-5 flex flex-wrap gap-2">
             {[...catalogue, ...specialistProducts].map(({ id, name }) => <a key={id} href={`#${id}`} className="rounded-full border border-fs-outline bg-white px-4 py-2 text-sm font-bold text-fs-cobalt hover:border-fs-cobalt">{name}</a>)}
+            <a href="#integrations" className="rounded-full border border-fs-outline bg-white px-4 py-2 text-sm font-bold text-fs-cobalt hover:border-fs-cobalt">Accounting Integrations</a>
             <a href="#fiscalization-api" className="rounded-full border border-fs-outline bg-white px-4 py-2 text-sm font-bold text-fs-cobalt hover:border-fs-cobalt">Fiscalization API</a>
           </nav>
           <div className="mt-8 grid gap-5 lg:grid-cols-2">
@@ -243,10 +244,15 @@ export function ProductsPage() {
               </article>
             ))}
           </div>
+          <article id="integrations" className={cn(panelStyle, "mt-5 flex scroll-mt-24 flex-wrap items-center gap-4")}>
+            <IconTile icon={Plug} />
+            <div className="min-w-0 flex-1 basis-60"><h3 className="text-2xl font-extrabold tracking-tight">Accounting Integrations</h3><p className="mt-1 text-slate-700">Connect Xero, QuickBooks, Sage, Zoho Books, Excel, or Palladium to your fiscal invoicing workflow.</p></div>
+            <Action href="/#integrations" secondary>Explore integrations</Action>
+          </article>
           <article id="fiscalization-api" className={cn(panelStyle, "mt-5 flex scroll-mt-24 flex-wrap items-center gap-4")}>
             <IconTile icon={Code2} />
             <div className="min-w-0 flex-1 basis-60"><h3 className="text-2xl font-extrabold tracking-tight">Fiscalization API</h3><p className="mt-1 text-slate-700">Integrate fiscal invoicing into your existing billing software or ERP.</p></div>
-            <Action href={`${(import.meta.env.VITE_API_URL || "").replace(/\/$/, "")}/api-docs/`} secondary>View API documentation</Action>
+            <Action href={PRODUCT_ROUTES.apiDocs} secondary>View API documentation</Action>
           </article>
         </div>
       </section>

@@ -5,12 +5,14 @@ export const PRODUCT_ROUTES = {
   catalogue: "/solutions",
   pos: "/solutions/pos",
   hardware: "/solutions/hardware",
+  apiDocs: `${(import.meta.env.VITE_API_URL || "").replace(/\/$/, "")}/api-docs/`,
 };
 
 const productLinks = [
   ["Web Accounting", `${PRODUCT_ROUTES.catalogue}#accounting`],
   ["Point of Sale", PRODUCT_ROUTES.pos],
   ["Virtual Fiscalization", `${PRODUCT_ROUTES.catalogue}#fiscalization`],
+  ["Accounting Integrations", `${PRODUCT_ROUTES.catalogue}#integrations`],
   ["Bus Ticketing", `${PRODUCT_ROUTES.catalogue}#bus-ticketing`],
   ["Payroll Management", `${PRODUCT_ROUTES.catalogue}#payroll`],
   ["Hardware", PRODUCT_ROUTES.hardware],

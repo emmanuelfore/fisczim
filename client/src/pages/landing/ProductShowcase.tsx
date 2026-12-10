@@ -98,7 +98,17 @@ export function ProductShowcase() {
                 className="grid items-center gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(0,2.25fr)] lg:gap-12 xl:gap-20"
               >
                 <a href={`/product-showcase/${id}.png`} target="_blank" rel="noopener noreferrer" aria-label={`Open full-size screenshot: ${imageAlt}`} className="landing-showcase-frame group relative block rounded-2xl border border-white bg-white/75 p-2 shadow-xl shadow-blue-900/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt sm:p-3 lg:col-start-2 lg:row-start-1">
-                  <img src={`/product-showcase/${id}.png`} alt={imageAlt} width={1440} height={900} loading="lazy" className="block h-auto w-full" />
+                  <img
+                    src={`/product-showcase/${id}-720.webp`}
+                    srcSet={`/product-showcase/${id}-720.webp 720w, /product-showcase/${id}-1440.webp 1440w`}
+                    sizes="(min-width: 1600px) 950px, (min-width: 1024px) 62vw, calc(100vw - 56px)"
+                    alt={imageAlt}
+                    width={1440}
+                    height={900}
+                    loading="lazy"
+                    decoding="async"
+                    className="block h-auto w-full"
+                  />
                   <span className="absolute bottom-4 right-4 grid h-9 w-9 place-items-center rounded-full border border-fs-outline bg-white text-fs-cobalt shadow-sm group-hover:bg-fs-tint" aria-hidden="true"><Maximize2 className="h-4 w-4" /></span>
                 </a>
                 <div className="px-1 lg:col-start-1 lg:row-start-1 lg:px-0">

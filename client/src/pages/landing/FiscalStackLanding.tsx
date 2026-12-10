@@ -315,7 +315,10 @@ export default function LandingPage() {
     }
   }, []);
 
-  const lightSurfaceLogo = brand.loadingLogo || brand.logo;
+  const brandLogo = brand.loadingLogo || brand.logo;
+  const lightSurfaceLogo = brandLogo === "/fiscalstack-logo-loader.png"
+    ? "/fiscalstack-landing-logo.webp"
+    : brandLogo;
 
   const faqs = [
     {
@@ -855,7 +858,9 @@ export default function LandingPage() {
                 aria-hidden="true"
               />
               <img
-                src="/fiscalstack-hero-invoice.png"
+                src="/fiscalstack-hero-invoice-768.webp"
+                srcSet="/fiscalstack-hero-invoice-480.webp 480w, /fiscalstack-hero-invoice-768.webp 768w, /fiscalstack-hero-invoice-1254.webp 1254w"
+                sizes="(min-width: 1600px) 760px, (min-width: 1024px) 48vw, (min-width: 800px) 760px, calc(100vw - 40px)"
                 alt="Woman using a laptop beside an example of a ZIMRA FDMS fiscal invoice"
                 width={1254}
                 height={1254}
@@ -983,11 +988,14 @@ export default function LandingPage() {
               <span className="h-2 w-2 rounded-full bg-blue-100" />
             </div>
             <img
-              src="/product-showcase/dashboard.png"
+              src="/product-showcase/dashboard-720.webp"
+              srcSet="/product-showcase/dashboard-720.webp 720w, /product-showcase/dashboard-1440.webp 1440w"
+              sizes="(min-width: 1600px) 850px, (min-width: 1024px) 54vw, calc(100vw - 64px)"
               alt="FiscalStack accounting dashboard with its navy sidebar, cashbook balances, receivables, payables, and reconciliation status"
               width={1440}
               height={900}
               loading="lazy"
+              decoding="async"
               className="block h-auto w-full rounded-xl border border-fs-outline"
             />
           </figure>
@@ -1152,6 +1160,8 @@ export default function LandingPage() {
             <img
               src={lightSurfaceLogo}
               alt={brand.name}
+              loading="lazy"
+              decoding="async"
               className="h-7 w-auto object-contain"
             />
             <span className="text-xs text-slate-600">

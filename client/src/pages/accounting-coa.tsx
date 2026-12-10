@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useQuery } from "@tanstack/react-query";
@@ -212,6 +213,7 @@ export default function AccountingCOAPage() {
       acc.code.includes(searchTerm) ||
       acc.type.toLowerCase().includes(searchTerm.toLowerCase()),
   );
+  const filteredAccountsPage = useListPagination(filteredAccounts, [companyId, searchTerm]);
 
   const getTypeBadgeColor = (type: string) => {
     switch (type) {
@@ -538,7 +540,7 @@ export default function AccountingCOAPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredAccounts?.map((account) => (
+                  filteredAccountsPage.rows.map((account) => (
                     <TableRow
                       key={account.id}
                       className="hover:bg-slate-50/50 border-slate-50 transition-colors group"
@@ -633,6 +635,7 @@ export default function AccountingCOAPage() {
                 )}
               </TableBody>
             </Table>
+            <ListPagination {...filteredAccountsPage.controls} />
           </CardContent>
         </Card>
       </div>

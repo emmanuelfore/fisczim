@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "wouter";
@@ -74,6 +75,7 @@ export default function AccountDrilledLedgerPage() {
 
     return { ...entry, runningBalance: currentBalance };
   });
+  const entriesWithBalancePage = useListPagination(entriesWithBalance, [companyId, id]);
 
   return (
     <Layout hideHeaderTitle>
@@ -193,7 +195,7 @@ export default function AccountDrilledLedgerPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  entriesWithBalance?.map((entry) => (
+                  entriesWithBalancePage.rows.map((entry) => (
                     <TableRow
                       key={entry.id}
                       className="hover:bg-slate-50/40 border-slate-50 transition-colors"
@@ -227,6 +229,7 @@ export default function AccountDrilledLedgerPage() {
                 )}
               </TableBody>
             </Table>
+            <ListPagination {...entriesWithBalancePage.controls} />
           </CardContent>
         </Card>
       </div>

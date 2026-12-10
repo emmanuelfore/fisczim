@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useActiveCompany } from "@/hooks/use-active-company";
@@ -46,6 +47,7 @@ export default function LoansAdvances() {
     queryKey: [`/api/companies/${companyId}/payroll/loans`],
     enabled: !!companyId,
   });
+  const loansPage = useListPagination(loans, [companyId]);
 
   const { data: employees = [] } = useQuery<any[]>({
     queryKey: [`/api/companies/${companyId}/payroll/employees`],
@@ -205,7 +207,7 @@ export default function LoansAdvances() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  loans.map((loan: any) => {
+                  loansPage.rows.map((loan: any) => {
                     const emp = employees.find((e: any) => e.id === loan.employeeId);
                     return (
                       <TableRow key={loan.id}>
@@ -247,6 +249,7 @@ export default function LoansAdvances() {
               </TableBody>
             </Table>
           </div>
+          <ListPagination {...loansPage.controls} />
         </CardContent>
       </Card>
 

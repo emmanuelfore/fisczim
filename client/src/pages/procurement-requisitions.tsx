@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -382,6 +383,7 @@ export default function ProcurementRequisitionsPage() {
     }
     return result;
   }, [requisitions, search, statusFilter, departments, costCenters]);
+  const filteredPage = useListPagination(filtered, [companyId, search, statusFilter]);
 
   // ── Actions ──────────────────────────────────────────────────────────────
   const handleSubmit = async (req: Requisition) => {
@@ -970,7 +972,7 @@ export default function ProcurementRequisitionsPage() {
                 <p className="text-sm">Create a requisition to start the procurement flow.</p>
               </div>
             ) : (
-              filtered.map((req) => (
+              filteredPage.rows.map((req) => (
                 <div
                   key={req.id}
                   className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
@@ -1046,7 +1048,7 @@ export default function ProcurementRequisitionsPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((req) => (
+                  filteredPage.rows.map((req) => (
                     <tr
                       key={req.id}
                       className="border-b border-slate-50 hover:bg-slate-50/60 transition-colors"
@@ -1090,6 +1092,7 @@ export default function ProcurementRequisitionsPage() {
               </tbody>
             </table>
           </div>
+          <ListPagination {...filteredPage.controls} />
         </CardContent>
       </Card>
 

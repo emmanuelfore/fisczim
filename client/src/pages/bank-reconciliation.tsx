@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useState } from "react";
 import { Layout } from "@/components/layout";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -104,6 +105,7 @@ export default function BankReconciliationPage() {
         `/api/accounting/reconciliation/statements/${selectedStatementId}/lines`,
       ),
   });
+  const bankLinesPage = useListPagination(bankLines, [companyId, selectedStatementId]);
 
   const { data: ledgerLines, isLoading: ledgerLinesLoading } = useQuery<any[]>({
     queryKey: accountingKey("reconciliation/ledger", companyId, selectedAccountId),
@@ -113,6 +115,7 @@ export default function BankReconciliationPage() {
         accountId: selectedAccountId,
       }),
   });
+  const ledgerLinesPage = useListPagination(ledgerLines, [companyId, selectedAccountId, selectedStatementId]);
 
   const uploadMutation = useMutation({
     mutationFn: async () => {
@@ -351,7 +354,7 @@ export default function BankReconciliationPage() {
               <div className="max-h-[500px] overflow-y-auto w-full">
                 <Table>
                   <TableBody>
-                    {bankLines?.map((line) => (
+                    {bankLinesPage.rows.map((line) => (
                       <TableRow
                         key={line.id}
                         className={`cursor-pointer ${line.isReconciled ? "opacity-50" : "hover:bg-slate-50"} ${selectedBankLine === line.id ? "bg-indigo-50/80 border-l-4 border-l-indigo-500" : ""}`}
@@ -399,6 +402,7 @@ export default function BankReconciliationPage() {
                     ) : null}
                   </TableBody>
                 </Table>
+                <ListPagination {...bankLinesPage.controls} />
               </div>
             </Card>
 
@@ -430,7 +434,7 @@ export default function BankReconciliationPage() {
               <div className="max-h-[500px] overflow-y-auto w-full">
                 <Table>
                   <TableBody>
-                    {ledgerLines?.map((entry) => {
+                    {ledgerLinesPage.rows.map((entry) => {
                       // if amount > 0 and type DEBIT, meaning money came IN to Asset Account. Wait, for assets, Debit is positive.
                       const realAmt =
                         entry.type === "DEBIT"
@@ -482,6 +486,7 @@ export default function BankReconciliationPage() {
                     )}
                   </TableBody>
                 </Table>
+                <ListPagination {...ledgerLinesPage.controls} />
               </div>
             </Card>
           </div>

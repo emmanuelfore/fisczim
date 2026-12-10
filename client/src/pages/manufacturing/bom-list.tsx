@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "wouter";
@@ -16,6 +17,7 @@ export default function BomList() {
     queryKey: [`/api/companies/${companyId}/manufacturing/bom`],
     enabled: !!companyId,
   });
+  const bomsPage = useListPagination(boms as any[] | undefined, [companyId]);
 
   return (
     <Layout>
@@ -57,7 +59,7 @@ export default function BomList() {
                 </TableCell>
               </TableRow>
             ) : (
-              (boms as any[])?.map((bom: any) => (
+              bomsPage.rows.map((bom: any) => (
                 <TableRow key={bom.id}>
                   <TableCell className="font-medium">{bom.name}</TableCell>
                   <TableCell>v{bom.version}</TableCell>
@@ -68,6 +70,7 @@ export default function BomList() {
             )}
           </TableBody>
         </Table>
+        <ListPagination {...bomsPage.controls} />
       </div>
     </div>
   

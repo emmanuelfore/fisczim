@@ -1,4 +1,6 @@
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
+import { financeHref, financeSections, getFinanceSection, isFinancePageActive } from "@/lib/finance-navigation";
+import { getWorkspacePage, workspaceSections, type WorkspaceSection } from "@/lib/workspace-navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { useCompanies } from "@/hooks/use-companies";
 import {
@@ -33,12 +35,10 @@ import {
   X,
   ArrowRightLeft,
   Factory,
-  RefreshCw,
   Bell,
   Search,
   Bus,
   Car,
-  MapPin,
   CalendarDays,
   Clock,
   CalendarClock,
@@ -47,7 +47,6 @@ import {
   BarChart2,
   Ticket,
   Scale,
-  Palette,
   FileSpreadsheet,
   PanelLeftClose,
   PanelLeftOpen,
@@ -74,7 +73,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { resolveMediaUrl } from "@/lib/media";
@@ -119,7 +118,7 @@ import { isHrOnly } from "@/lib/product-scope";
 function filterNavItems(items: NavItem[], canAccessPath: (href: string) => boolean): NavItem[] {
   return items
     .map((item) => {
-      if (item.children?.length) {
+      if (item.children) {
         const children = filterNavItems(item.children as NavItem[], canAccessPath) as NavItem["children"];
         if (!children?.length) return null;
         return { ...item, children };
@@ -142,6 +141,8 @@ export function Layout({
   headerSubtitle?: string;
 }) {
   const [location, setLocation] = useLocation();
+  const search = useSearch();
+  const { canAccessPath, can } = usePermissions();
   const { user, logout } = useAuth();
   const { data: companies } = useCompanies(!!user, user?.id ?? null);
   const { activeCompany, activeCompanyId, setCompany } = useActiveCompany(
@@ -155,12 +156,8 @@ export function Layout({
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [companySearchQuery, setCompanySearchQuery] = useState("");
-  const [openNavGroups, setOpenNavGroups] = useState<Record<string, boolean>>(
-    {},
-  );
-  const autoOpenedNavGroupsRef = useRef<Set<string>>(new Set());
-  const [openSubNavGroups, setOpenSubNavGroups] = useState<Record<string, boolean>>({});
-  const autoOpenedSubNavGroupsRef = useRef<Set<string>>(new Set());
+  const [navOverride, setNavOverride] = useState<{ path: string; label: string | null }>();
+  const [subNavOverrides, setSubNavOverrides] = useState<Record<string, boolean>>({});
   const seenPendingGdnCountRef = useRef<number | null>(null);
 
   // Close mobile menu on location change
@@ -263,6 +260,11 @@ export function Layout({
       ? String(activeRole).charAt(0).toUpperCase() + String(activeRole).slice(1)
       : "User";
   const isSystemAdmin = btoa(String(user?.email || "").toLowerCase()) === "YWRtaW5AemltcmEuY28uenc=";
+  const workspaceSidebar = (section: WorkspaceSection, icon: NavItem["icon"]) => {
+    const { label, pages } = workspaceSections[section];
+    const landing = pages.find(([, href]) => canAccessPath(href));
+    return landing ? [{ icon, label, href: landing[1] }] : [];
+  };
   const posNavItems: NavItem[] = [
     { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard" },
     {
@@ -270,71 +272,20 @@ export function Layout({
       label: "Sales",
       children: [
         { icon: MonitorCheck, label: "POS Terminal", href: "/pos" },
-        { icon: FileText, label: "Sales Orders", href: "/sales-orders" },
-        { icon: ClipboardCheck, label: "Pick Lists", href: "/pick-lists" },
-        { icon: Package, label: "Compound Products", href: "/compound-products" },
-        { icon: FileText, label: "Invoices", href: "/invoices" },
-        {
-          icon: Palette,
-          label: "Invoice Templates",
-          href: "/invoice-templates",
-        },
-        { icon: RefreshCw, label: "Recurring Invoices", href: "/recurring" },
-        {
-          icon: CreditCard,
-          label: "Payments Received",
-          href: "/payments-received",
-        },
-        { icon: Users, label: "Customer List", href: "/customers" },
-        {
-          icon: BarChart3,
-          label: "Sales Reports",
-          children: [
-            { icon: LayoutDashboard, label: "Sales Dashboard", href: "/sales-reports" },
-            { icon: BarChart3, label: "Daily Sales Ledger", href: "/reports/daily" },
-            { icon: ClipboardList, label: "Order Reports", href: "/sales-order-reports" },
-            { icon: MonitorCheck, label: "POS Reports", href: "/reports/pos" },
-            { icon: FileText, label: "Customer Statements", href: "/reports/customer-statements" },
-            { icon: LayoutDashboard, label: "Reports Hub", href: "/reports" },
-          ]
-        },
+        ...workspaceSidebar("orders", FileText),
+        ...workspaceSidebar("invoices", Receipt),
+        { icon: Users, label: "Customers", href: "/customers" },
+        ...workspaceSidebar("salesReports", BarChart3),
       ],
     },
     ...(isFeatureModuleEnabled(featureSettings, "procurement") ? [{
       icon: ClipboardList,
       label: "Procurement",
       children: [
-        {
-          icon: ClipboardList,
-          label: "Purchase Requisitions",
-          href: "/inventory/procurement-requisitions",
-        },
-        {
-          icon: ClipboardList,
-          label: "Purchase Orders",
-          href: "/inventory/purchase-orders",
-        },
-        {
-          icon: ClipboardCheck,
-          label: "Goods Received",
-          href: "/inventory/account",
-        },
-        {
-          icon: ArrowRightLeft,
-          label: "Purchase Returns",
-          href: "/inventory/purchase-returns",
-        },
+        { icon: ClipboardList, label: "Purchase Requisitions", href: "/inventory/procurement-requisitions" },
+        { icon: ClipboardList, label: "Purchase Orders", href: "/inventory/purchase-orders" },
+        ...workspaceSidebar("receiving", ClipboardCheck),
         { icon: Truck, label: "Suppliers", href: "/suppliers" },
-        {
-          icon: Receipt,
-          label: "Supplier Accounts",
-          children: [
-            { icon: Receipt, label: "Supplier Bills", href: "/supplier-invoices" },
-            { icon: Receipt, label: "Supplier Credit Notes", href: "/supplier-credit-notes" },
-            { icon: FileText, label: "Supplier Statements", href: "/reports/supplier-statements" },
-          ],
-        },
-        { icon: LayoutDashboard, label: "Reports Hub", href: "/reports" },
       ],
     }] : []),
     ...(isFeatureModuleEnabled(featureSettings, "freight") ? [{
@@ -372,129 +323,32 @@ export function Layout({
       icon: Package,
       label: "Inventory",
       children: [
-        { icon: Package, label: "Products & Services", href: "/products" },
-        { icon: Package, label: "Stock Receipt", href: "/stock-receipt" },
-        {
-          icon: ShieldCheck,
-          label: "Serial & Warranty Items",
-          href: "/serial-tracking",
-        },
-        {
-          icon: ArrowRightLeft,
-          label: "Stock Transfers",
-          href: "/inventory/transfers",
-        },
-        {
-          icon: MapPin,
-          label: "Locations",
-          href: "/inventory/locations",
-        },
-        
-        {
-          icon: ArrowRightLeft,
-          label: "Stock Adjustments",
-          href: "/inventory/adjustments",
-        },
-        {
-          icon: Package,
-          label: "Stock Counts",
-          href: "/inventory/stock-counts",
-        },
-        {
-          icon: ClipboardCheck,
-          label: "Stock Take",
-          href: "/inventory/stock-take",
-        },
-        {
-          icon: LineChart,
-          label: "Inventory Reports",
-          children: [
-            { icon: LayoutDashboard, label: "Reports Hub", href: "/reports" },
-            { icon: History, label: "Past Adjustments", href: "/inventory/adjustments/report" },
-            { icon: Activity, label: "Transaction Ledger", href: "/inventory/reports/ledger" },
-            { icon: Target, label: "Stock Overview", href: "/inventory/reports/overview" },
-            { icon: History, label: "Historical Stock Balance", href: "/inventory/reports/historical" },
-            { icon: AlertTriangle, label: "Dead Stock Report", href: "/inventory/reports/dead-stock" },
-          ]
-        },
+        ...workspaceSidebar("products", Package),
+        ...workspaceSidebar("movements", ArrowRightLeft),
+        ...workspaceSidebar("counts", ClipboardCheck),
+        ...workspaceSidebar("inventoryReports", LineChart),
       ],
     }] : []),
     ...(isFeatureModuleEnabled(featureSettings, "manufacturing") ? [{
       icon: Factory,
       label: "Manufacturing",
       children: [
-        { icon: LayoutDashboard, label: "Mfg Dashboard", href: "/manufacturing" },
-        { icon: TrendingUp, label: "MRP Analysis", href: "/manufacturing/mrp" },
-        { icon: Construction, label: "Bill of Materials", href: "/manufacturing/bom" },
-        { icon: Wrench, label: "Manufacturing Runs", href: "/manufacturing/production-runs" },
-        { icon: Building2, label: "Work Centers", href: "/manufacturing/work-centers" },
-        { icon: ClipboardList, label: "Routings", href: "/manufacturing/routings" },
-        {
-          icon: Factory,
-          label: "Quick Production",
-          children: [
-            { icon: Factory, label: "Production Runs", href: "/inventory/production" },
-            { icon: BarChart3, label: "Production Report", href: "/inventory/reports/production" },
-          ],
-        },
+        { icon: LayoutDashboard, label: "Overview", href: "/manufacturing" },
+        { icon: Wrench, label: "Production Runs", href: "/manufacturing/production-runs" },
+        { icon: TrendingUp, label: "Materials Planning (MRP)", href: "/manufacturing/mrp" },
+        ...workspaceSidebar("manufacturingSetup", Construction),
+        ...workspaceSidebar("manufacturingReports", BarChart3),
+        ...workspaceSidebar("quickProduction", Factory),
       ],
     }] : []),
     ...(isFeatureModuleEnabled(featureSettings, "finance") ? [{
       icon: Calculator,
       label: "Finance",
-      children: [
-        {
-          icon: LayoutDashboard,
-          label: "Finance Dashboard",
-          href: "/accounting/dashboard",
-        },
-        {
-          icon: History,
-          label: "Daily",
-          children: [
-            { icon: History, label: "Journal Vouchers", href: "/accounting/journal" },
-            { icon: CreditCard, label: "Cashbook", href: "/accounting/cashbook" },
-            { icon: ArrowRightLeft, label: "Bank Reconciliation", href: "/accounting/reconciliation" },
-          ],
-        },
-        {
-          icon: Receipt,
-          label: "Money In & Out",
-          children: [
-            { icon: Receipt, label: "Accounts Receivable", href: "/accounting/accounts-receivable" },
-            { icon: Receipt, label: "Accounts Payable", href: "/accounting/accounts-payable" },
-            { icon: ArrowRightLeft, label: "Payment Allocation", href: "/accounting/allocations" },
-            { icon: Calculator, label: "Expenses", href: "/expenses" },
-          ],
-        },
-        {
-          icon: TrendingUp,
-          label: "Reports",
-          children: [
-            { icon: TrendingUp, label: "Financial Statements", href: "/accounting/reports/financial" },
-            { icon: TrendingUp, label: "Trial Balance", href: "/accounting/reports/trial-balance" },
-            { icon: History, label: "General Ledger", href: "/accounting/reports/ledger" },
-          ],
-        },
-        {
-          icon: Settings,
-          label: "Setup",
-          children: [
-            { icon: ClipboardList, label: "Chart of Accounts", href: "/accounting/coa" },
-            { icon: BarChart3, label: "Accounting Segments", href: "/accounting/segments" },
-            { icon: CalendarDays, label: "Financial Periods", href: "/accounting/periods" },
-            { icon: Scale, label: "Opening Balances", href: "/accounting/opening-balances" },
-          ],
-        },
-        ...(isFeatureModuleEnabled(featureSettings, "fixedAssets") ? [{
-          icon: Briefcase,
-          label: "Assets",
-          children: [
-            { icon: ClipboardList, label: "Asset Registry", href: "/accounting/fixed-assets" },
-            { icon: History, label: "Depreciation Records", href: "/accounting/fixed-assets/depreciation" },
-          ],
-        }] : []),
-      ],
+      children: financeSections.flatMap((section) => {
+        if (section.id === "assets" && !isFeatureModuleEnabled(featureSettings, "fixedAssets")) return [];
+        const landing = section.pages.find(([, href]) => canAccessPath(href) && (href !== "/settings?tab=accounting" || can("settings.accounting")));
+        return landing ? [{ icon: section.icon, label: section.label, href: financeHref(section.id, landing[1]) }] : [];
+      }),
     }] : []),
     ...(isFeatureModuleEnabled(featureSettings, "hr") ? [{
       icon: Briefcase,
@@ -508,19 +362,9 @@ export function Layout({
         { icon: Server, label: `${fa.deviceLabel} Settings`, href: "/settings?tab=zimra" },
         { icon: ShieldCheck, label: "Tax Configuration", href: "/tax-config" },
         { icon: ClipboardList, label: "Transaction Logs", href: "/zimra-logs" },
-        { icon: CalendarClock, label: "Scheduled Jobs", href: "/jobs" },
-        { icon: Activity, label: "API Logs", href: "/api-logs" },
-        { icon: Activity, label: "FDMS Test", href: "/fdms-test" },
         { icon: FileText, label: `Tax & ${fa.authorityShortName} Report`, href: "/reports/tax" },
         { icon: Coins, label: "VAT Returns", href: "/accounting/reports/vat-return" },
-        {
-          icon: ShieldCheck,
-          label: "Tax Reports",
-          children: [
-            { icon: LayoutDashboard, label: "Reports Hub", href: "/reports" },
-            { icon: History, label: "Posting Audit Trail", href: "/accounting/audit-trail" },
-          ]
-        },
+        { icon: History, label: "Posting Audit Trail", href: "/accounting/audit-trail" },
       ],
     }] : []),
     ...(restaurantModuleVisible
@@ -546,27 +390,22 @@ export function Layout({
       icon: Settings,
       label: "Administration",
       children: [
-        { icon: CalendarDays, label: "Reports Hub", href: "/reports" },
+        { icon: BarChart3, label: "Reports Hub", href: "/reports" },
         {
           icon: ClipboardCheck,
           label: "Approvals",
           href: "/approvals",
         },
         {
-          icon: Settings,
-          label: "Approval Settings",
-          href: "/settings?tab=approval-policies",
-        },
-        {
           icon: UserCog,
           label: "User Management",
           href: "/team-settings",
         },
-        {
-          icon: Settings,
-          label: "Posting Setup",
-          href: "/settings?tab=accounting",
-        },
+        ...(canAccessPath("/api-logs") || canAccessPath("/jobs") ? [{
+          icon: Activity,
+          label: "Technical Administration",
+          href: canAccessPath("/api-logs") ? "/api-logs" : "/jobs",
+        }] : []),
         {
           icon: Settings,
           label: "General Settings",
@@ -705,7 +544,6 @@ export function Layout({
         ? restaurantNavItems
         : posNavItems;
 
-  const { canAccessPath } = usePermissions();
   const { data: pendingApprovalCount = 0 } = usePendingApprovalsCount();
   const isCashier = !user?.isSuperAdmin && activeRole === "cashier";
   const { data: pendingGdns = [] } = usePendingGdns(
@@ -771,8 +609,6 @@ export function Layout({
     location.startsWith(route),
   );
   const pageMeta = useMemo(() => {
-    const search = typeof window !== "undefined" ? window.location.search : "";
-
     if (location.startsWith("/dashboard"))
       return {
         title: "Dashboard",
@@ -1384,81 +1220,73 @@ export function Layout({
       title: "Dashboard",
       subtitle: "Review business performance, alerts, and daily activity.",
     };
-  }, [location, pendingApprovalCount]);
+  }, [location, search, pendingApprovalCount]);
   const pageTitle = headerTitle ? t(headerTitle) : t(pageMeta.title);
   const pageSubtitle =
     headerSubtitle !== undefined ? t(headerSubtitle) : t(pageMeta.subtitle);
 
-  const currentPathWithSearch =
-    typeof window !== "undefined"
-      ? location + window.location.search
-      : location;
-  const isHrefActive = (href?: string) =>
-    !!href &&
-    (currentPathWithSearch === href ||
-      (location === href && !href.includes("?")));
-  const isChildGroupActive = (
-    child: NonNullable<NavItem["children"]>[number],
-  ) =>
-    isHrefActive(child.href) ||
-    !!child.children?.some((grandchild) => isHrefActive(grandchild.href));
-
-  useEffect(() => {
-    const activeGroups = navItems
-      .filter((item) => item.children?.some(isChildGroupActive))
-      .map((item) => item.label);
-
-    if (activeGroups.length > 0) {
-      setOpenNavGroups((current) => {
-        let changed = false;
-        const next = { ...current };
-        for (const label of activeGroups) {
-          if (
-            current[label] === undefined &&
-            !autoOpenedNavGroupsRef.current.has(label)
-          ) {
-            next[label] = true;
-            autoOpenedNavGroupsRef.current.add(label);
-            changed = true;
-          }
-        }
-        return changed ? next : current;
-      });
+  const currentPathWithSearch = search ? `${location}?${search}` : location;
+  const financeSection = !isCashier && !isHrOnly && !isBusOnlyMode && appMode !== "restaurant" && isFeatureModuleEnabled(featureSettings, "finance")
+    ? getFinanceSection(location, search)
+    : undefined;
+  const standardWorkspace = !isCashier && allNavItems === posNavItems;
+  const workspacePage = standardWorkspace && !financeSection ? getWorkspacePage(location) : undefined;
+  const workspaceTabs = workspacePage && navItems.some((item) =>
+    item.children?.some((child) => child.label === workspaceSections[workspacePage.section].label),
+  ) ? workspaceSections[workspacePage.section] : undefined;
+  const supplierPages = [
+    ["Suppliers", "/suppliers"],
+    ["Supplier Bills", financeHref("payable", "/supplier-invoices")],
+    ["Supplier Statements", financeHref("payable", "/reports/supplier-statements")],
+  ] as const;
+  const showSupplierLinks = standardWorkspace && location === "/suppliers" &&
+    isFeatureModuleEnabled(featureSettings, "procurement") && isFeatureModuleEnabled(featureSettings, "finance");
+  const customerId = location.match(/^\/customers\/(\d+)$/)?.[1];
+  const showCustomerLinks = standardWorkspace && (location === "/customers" || Boolean(customerId));
+  const financeEnabled = isFeatureModuleEnabled(featureSettings, "finance");
+  const customerStatementsPath = customerId ? `/reports/customer-statements?customerId=${customerId}` : "/reports/customer-statements";
+  const customerPages: Array<readonly [string, string]> = [
+    ["Customers", "/customers"],
+    ["Customer Statements", financeEnabled ? financeHref("receivable", customerStatementsPath) : customerStatementsPath],
+    ["Payments Received", financeEnabled ? financeHref("receivable", "/payments-received") : "/payments-received"],
+    ...(financeEnabled ? [["Accounts Receivable", financeHref("receivable", "/accounting/accounts-receivable")] as const] : []),
+  ];
+  const technicalPages = [["API Logs", "/api-logs"], ["Scheduled Jobs", "/jobs"]] as const;
+  const devicePages = [[`${fa.deviceLabel} Settings`, "/settings?tab=zimra"], ["FDMS Test", "/fdms-test"]] as const;
+  const settingsTab = new URLSearchParams(search).get("tab");
+  const localLinks = financeSection && financeSection.id !== "overview" ? financeSection.pages
+    : workspaceTabs ? workspaceTabs.pages
+    : showSupplierLinks ? supplierPages
+    : showCustomerLinks ? customerPages
+    : settingsTab === "zimra" || location === "/fdms-test" ? devicePages
+    : location === "/api-logs" || location === "/jobs" ? technicalPages
+    : [];
+  const localHeading = financeSection?.label ?? workspaceTabs?.label ?? (showSupplierLinks ? "Supplier navigation" :
+    showCustomerLinks ? "Customer navigation" :
+    settingsTab === "zimra" || location === "/fdms-test" ? "Fiscal device diagnostics"
+    : "Technical administration");
+  const visibleLocalLinks = localLinks.filter(([, href]) =>
+    canAccessPath(href) && (href !== "/settings?tab=accounting" || can("settings.accounting")),
+  );
+  const isHrefActive = (href?: string) => {
+    if (!href) return false;
+    const params = new URLSearchParams(href.split("?")[1]);
+    if (params.has("finance")) return params.get("finance") === financeSection?.id;
+    if (financeSection && !location.startsWith("/accounting/")) return false;
+    if (workspaceTabs?.pages.some(([, path]) => path === href)) return true;
+    if (href === "/manufacturing/production-runs" && location.startsWith(`${href}/`)) return true;
+    if ((href === "/api-logs" || href === "/jobs") && (location === "/api-logs" || location === "/jobs")) return true;
+    if (href === "/settings?tab=zimra" && location === "/fdms-test") return true;
+    if (href === "/settings" && location === "/settings" && settingsTab === "zimra" && standardWorkspace) {
+      return !navItems.some((item) => item.children?.some((child) => child.href === "/settings?tab=zimra"));
     }
-
-    // Auto-open active subclasses/sub-nav folders
-    const activeSubGroups: string[] = [];
-    navItems.forEach((item) => {
-      if (item.children) {
-        item.children.forEach((child) => {
-          if (child.children?.length) {
-            const isSubActive = child.children.some((grandchild) => isHrefActive(grandchild.href));
-            if (isSubActive) {
-              activeSubGroups.push(`${item.label}:${child.label}`);
-            }
-          }
-        });
-      }
-    });
-
-    if (activeSubGroups.length > 0) {
-      setOpenSubNavGroups((current) => {
-        let changed = false;
-        const next = { ...current };
-        for (const key of activeSubGroups) {
-          if (
-            current[key] === undefined &&
-            !autoOpenedSubNavGroupsRef.current.has(key)
-          ) {
-            next[key] = true;
-            autoOpenedSubNavGroupsRef.current.add(key);
-            changed = true;
-          }
-        }
-        return changed ? next : current;
-      });
-    }
-  }, [navItems, currentPathWithSearch]);
+    return currentPathWithSearch === href || (location === href && !href.includes("?"));
+  };
+  const isChildGroupActive = (child: NonNullable<NavItem["children"]>[number]) =>
+    isHrefActive(child.href) || !!child.children?.some((grandchild) => isHrefActive(grandchild.href));
+  const matchingModules = navItems.filter((item) => item.children?.some(isChildGroupActive));
+  const activeModule = matchingModules.find((item) => item.label === navOverride?.label)?.label ?? matchingModules[0]?.label ?? null;
+  const openModule = navOverride?.path === currentPathWithSearch ? navOverride.label : activeModule;
 
   if (!user) return null;
 
@@ -1474,14 +1302,14 @@ export function Layout({
           font-family: var(--font-display) !important;
         }
         .admin-shell {
-          background: var(--platform-page, #F8FAFC);
+          background: var(--workspace-surface, var(--platform-page, #F8FAFC));
           color: var(--platform-navy,#0F172A);
         }
 
         .admin-blueprint .admin-sidebar {
-          background: var(--platform-navy,#0f172a) !important;
-          color: #f8fafc !important;
-          border-right: 1px solid #1e293b !important;
+          background: var(--dashboard-sidebar-surface, #0f172a) !important;
+          color: var(--dashboard-sidebar-text, #f8fafc) !important;
+          border-right: 1px solid var(--dashboard-sidebar-border, #1e293b) !important;
           box-shadow: none !important;
         }
         .admin-blueprint .admin-sidebar .text-slate-800 { color: #f8fafc !important; }
@@ -1491,7 +1319,7 @@ export function Layout({
         .admin-blueprint .admin-sidebar .border-slate-100,
         .admin-blueprint .admin-sidebar .border-slate-200,
         .admin-blueprint .admin-sidebar .border-slate-200\/60 {
-          border-color: #1e293b !important;
+          border-color: var(--dashboard-sidebar-border, #1e293b) !important;
         }
         .admin-blueprint .admin-sidebar .bg-slate-900 {
           background: var(--platform-sidebar-selected, rgba(73, 37, 238, 0.15)) !important;
@@ -1546,7 +1374,7 @@ export function Layout({
           transform: translateX(0);
         }
         .admin-blueprint .admin-header {
-          background: var(--platform-page, rgba(248, 250, 252, 0.94)) !important;
+          background: var(--workspace-surface, var(--platform-page, #F8FAFC)) !important;
           border-bottom: none !important;
           backdrop-filter: blur(16px);
         }
@@ -1557,9 +1385,9 @@ export function Layout({
           box-shadow: none !important;
         }
         .admin-blueprint .shadcn-card {
-          background: #FFFFFF;
+          background: var(--workspace-panel, #fff);
           border-color: var(--platform-outline,#E5E7EB);
-          box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+          box-shadow: var(--workspace-panel-shadow, 0 1px 2px rgba(15, 23, 42, 0.04));
         }
         .admin-blueprint label {
           color: #334155;
@@ -1596,16 +1424,10 @@ export function Layout({
         >
           <div
             className={cn(
-              "relative h-[68px] flex items-center overflow-hidden bg-[var(--platform-navy,#0f172a)]",
+              "relative h-[68px] flex items-center overflow-hidden bg-[var(--dashboard-sidebar-surface,#0f172a)]",
               isSidebarCollapsed ? "px-3 justify-center" : "px-4",
             )}
           >
-            {currentBrand !== "fiscalzone" && (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute right-0 top-0 h-3 w-12 bg-fs-cobalt [clip-path:polygon(25%_0,100%_0,100%_100%,0_100%)]"
-              />
-            )}
             <div
               className={cn(
                 "flex items-center gap-2 transition-all w-full",
@@ -1625,28 +1447,11 @@ export function Layout({
                 </div>
               ) : (
                 !isSidebarCollapsed && (
-                  <>
-                    {/* Use the blue channel difference to recolor the mark while preserving the white lettering. */}
-                    <svg className="absolute h-0 w-0" aria-hidden="true" focusable="false">
-                      <defs>
-                        <filter id="fiscalstack-sidebar-logo" colorInterpolationFilters="sRGB">
-                          <feColorMatrix
-                            values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -4 0 4 0 0"
-                            result="blueMask"
-                          />
-                          <feFlood floodColor="rgb(var(--fs-cobalt))" result="cobalt" />
-                          <feComposite in="cobalt" in2="blueMask" operator="in" result="cobaltMark" />
-                          <feComposite in="cobaltMark" in2="SourceAlpha" operator="in" result="clippedMark" />
-                          <feComposite in="clippedMark" in2="SourceGraphic" operator="atop" />
-                        </filter>
-                      </defs>
-                    </svg>
-                    <img
-                      src={brand.logo}
-                      alt={brand.name}
-                      className="transition-all rounded-lg object-contain w-[180px] h-auto [filter:url(#fiscalstack-sidebar-logo)]"
-                    />
-                  </>
+                  <img
+                    src={brand.logo}
+                    alt={brand.name}
+                    className="h-auto w-[180px] rounded-lg object-contain"
+                  />
                 )
               )}
             </div>
@@ -1654,7 +1459,7 @@ export function Layout({
               variant="ghost"
               size="icon"
               className={cn(
-                "absolute right-2 top-1/2 hidden h-8 w-8 -translate-y-1/2 rounded-[10px] border border-slate-700 bg-slate-800 text-slate-400 shadow-[0_1px_2px_rgba(0,0,0,0.1)] hover:bg-slate-700 hover:text-white lg:inline-flex",
+                "absolute right-2 top-1/2 hidden h-8 w-8 -translate-y-1/2 rounded-[10px] sidebar-control border border-slate-700 bg-slate-800 text-slate-400 shadow-[0_1px_2px_rgba(0,0,0,0.1)] hover:bg-slate-700 hover:text-white lg:inline-flex",
                 isSidebarCollapsed && "right-1/2 translate-x-1/2",
               )}
               onClick={() => setIsSidebarCollapsed((value) => !value)}
@@ -1676,7 +1481,7 @@ export function Layout({
             <Button
               variant="ghost"
               size="icon"
-              className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 rounded-[10px] border border-slate-700 bg-slate-800 text-slate-400 shadow-[0_1px_2px_rgba(0,0,0,0.1)] hover:bg-slate-700 hover:text-white lg:hidden"
+              className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 rounded-[10px] sidebar-control border border-slate-700 bg-slate-800 text-slate-400 shadow-[0_1px_2px_rgba(0,0,0,0.1)] hover:bg-slate-700 hover:text-white lg:hidden"
               onClick={() => setIsMobileMenuOpen(false)}
               aria-label={t("Close admin drawer")}
               title={t("Close drawer")}
@@ -1694,24 +1499,23 @@ export function Layout({
             <div className="space-y-1.5">
               {navItems.map((item) => {
                 if (item.children) {
-                  const isActiveGroup = item.children.some(isChildGroupActive);
-                  const isOpen = openNavGroups[item.label] ?? false;
+                  const isActiveGroup = activeModule === item.label;
+                  const isOpen = openModule === item.label;
                   const setIsOpen = (open: boolean) => {
-                    setOpenNavGroups((current) => ({
-                      ...current,
-                      [item.label]: open,
-                    }));
+                    setNavOverride({ path: currentPathWithSearch, label: open ? item.label : null });
                   };
 
                   if (isSidebarCollapsed) {
                     return (
                       <DropdownMenu key={item.label}>
                         <DropdownMenuTrigger asChild>
-                          <div
+                          <button
+                            type="button"
+                            aria-label={t(item.label)}
                             className={cn(
                               "w-11 h-11 rounded-[10px] flex items-center justify-center cursor-pointer transition-all duration-300 relative group collapsed-item mx-auto mb-1 nav-item",
                               isActiveGroup
-                                ? "sidebar-menu-current bg-slate-800/80 text-white shadow-[inset_3px_0_0_var(--platform-cobalt,#4925ee)]"
+                                ? "sidebar-menu-parent bg-slate-800/50 text-white"
                                 : "sidebar-menu-default text-slate-400 hover:bg-slate-800/50 hover:text-white",
                             )}
                           >
@@ -1719,7 +1523,7 @@ export function Layout({
                             <span className="nav-item-tooltip shadow-2xl">
                               {t(item.label)}
                             </span>
-                          </div>
+                          </button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent
                           side="right"
@@ -1810,23 +1614,17 @@ export function Layout({
                         className="space-y-1"
                       >
                         <CollapsibleTrigger asChild>
-                          <div
+                          <button
+                            type="button"
                             className={cn(
                               "flex items-center w-full px-3 py-2.5 rounded-[10px] text-[16px] font-semibold transition-all duration-200 cursor-pointer select-none group nav-item",
                               isActiveGroup
-                                ? "sidebar-menu-current bg-slate-800/80 text-white shadow-[inset_3px_0_0_var(--platform-cobalt,#4925ee)]"
+                                ? "sidebar-menu-parent bg-slate-800/50 text-white"
                                 : "sidebar-menu-default text-slate-400 hover:bg-slate-800/50 hover:text-white",
                             )}
                           >
                             <div className="flex items-center gap-3 min-w-0">
-                              <item.icon
-                                className={cn(
-                                  "w-[18px] h-[18px] shrink-0",
-                                  isActiveGroup
-                                    ? "text-[var(--platform-cobalt,#2563EB)]"
-                                    : "text-[#94A3B8] group-hover:text-[#475569]",
-                                )}
-                              />
+                              <item.icon className="h-[18px] w-[18px] shrink-0 text-current" />
                               <span className="font-display tracking-tight text-[16px]">
                                 {t(item.label)}
                               </span>
@@ -1848,7 +1646,7 @@ export function Layout({
                                 />
                               </svg>
                             </span>
-                          </div>
+                          </button>
                         </CollapsibleTrigger>
                         <CollapsibleContent className="pb-1 transition-all">
                           <div className="ml-4 pl-3 border-l-2 border-slate-100 space-y-1 mt-1 nav-dropdown">
@@ -1858,11 +1656,12 @@ export function Layout({
                                   (grandchild) => isHrefActive(grandchild.href),
                                 );
                                 const subGroupKey = `${item.label}:${child.label}`;
-                                const isSubOpen = openSubNavGroups[subGroupKey] ?? false;
+                                const routeSubGroupKey = `${currentPathWithSearch}:${subGroupKey}`;
+                                const isSubOpen = subNavOverrides[routeSubGroupKey] ?? isNestedActive;
                                 const setSubOpen = (open: boolean) => {
-                                  setOpenSubNavGroups((current) => ({
+                                  setSubNavOverrides((current) => ({
                                     ...current,
-                                    [subGroupKey]: open,
+                                    [routeSubGroupKey]: open,
                                   }));
                                 };
 
@@ -1877,23 +1676,17 @@ export function Layout({
                                       className="space-y-1"
                                     >
                                       <CollapsibleTrigger asChild>
-                                        <div
+                                        <button
+                                          type="button"
                                           className={cn(
                                             "flex items-center w-full px-2.5 py-2.5 rounded-lg font-medium transition-all duration-150 cursor-pointer select-none group/sub nav-sub-item",
                                             isNestedActive
-                                              ? "sidebar-menu-current bg-slate-800/80 text-white"
+                                              ? "sidebar-menu-parent bg-slate-800/50 text-white"
                                               : "sidebar-menu-default text-slate-400 hover:bg-slate-800/50 hover:text-white",
                                           )}
                                         >
                                           <div className="flex items-center gap-3 min-w-0">
-                                            <child.icon
-                                              className={cn(
-                                                "w-[18px] h-[18px] shrink-0",
-                                                isNestedActive
-                                                  ? "text-[var(--platform-cobalt,#2563EB)]"
-                                                  : "text-[#94A3B8] group-hover/sub:text-[#475569]",
-                                              )}
-                                            />
+                                            <child.icon className="h-[18px] w-[18px] shrink-0 text-current" />
                                             <span className="truncate">
                                               {t(child.label)}
                                             </span>
@@ -1901,7 +1694,7 @@ export function Layout({
                                           <span className="ml-auto pl-3">
                                             <svg
                                               className={cn(
-                                                "w-3.5 h-3.5 transition-transform duration-200 text-slate-500 group-hover/sub:text-slate-300",
+                                              "w-3.5 h-3.5 transition-transform duration-200 text-current",
                                                 isSubOpen ? "rotate-180" : "rotate-0",
                                               )}
                                               viewBox="0 0 20 20"
@@ -1915,10 +1708,10 @@ export function Layout({
                                               />
                                             </svg>
                                           </span>
-                                        </div>
+                                        </button>
                                       </CollapsibleTrigger>
                                       <CollapsibleContent className="pb-1 transition-all duration-200">
-                                        <div className="ml-4 pl-3.5 border-l border-slate-800/80 space-y-1 mt-1 nav-dropdown">
+                                        <div className="ml-4 pl-3.5 border-l border-[var(--dashboard-sidebar-border,#1e293b)] space-y-1 mt-1 nav-dropdown">
                                           {child.children.map((grandchild) => {
                                             const isGrandchildActive = isHrefActive(
                                               grandchild.href,
@@ -1991,7 +1784,7 @@ export function Layout({
                   );
                 }
 
-                const isActive = location === item.href;
+                const isActive = isHrefActive(item.href);
 
                 if (isSidebarCollapsed) {
                   return (
@@ -2024,14 +1817,7 @@ export function Layout({
                             : "sidebar-menu-default text-slate-400 hover:bg-slate-800/50 hover:text-white",
                         )}
                       >
-                        <item.icon
-                          className={cn(
-                            "w-[18px] h-[18px] shrink-0",
-                            isActive
-                              ? "text-[var(--platform-cobalt,#2563EB)]"
-                              : "text-[#94A3B8] group-hover:text-[#475569]",
-                          )}
-                        />
+                        <item.icon className="h-[18px] w-[18px] shrink-0 text-current" />
                         <span className="font-display tracking-tight">
                           {t(item.label)}
                         </span>
@@ -2045,7 +1831,7 @@ export function Layout({
 
           <div
             className={cn(
-              "sticky bottom-0 z-20 mt-auto border-t border-slate-800/60 bg-[var(--platform-navy,#0f172a)]",
+              "sticky bottom-0 z-20 mt-auto border-t border-[var(--dashboard-sidebar-border,#1e293b)] bg-[var(--dashboard-sidebar-surface,#0f172a)]",
               isSidebarCollapsed ? "p-2" : "p-3 space-y-3",
             )}
           >
@@ -2053,7 +1839,7 @@ export function Layout({
               <DropdownMenuTrigger asChild>
                 <div
                   className={cn(
-                    "transition-all cursor-pointer group active:scale-95 duration-200 border border-slate-800/60 bg-slate-800/30 hover:bg-slate-800/60 hover:border-slate-700",
+                    "sidebar-company-switcher transition-all cursor-pointer group active:scale-95 duration-200 border border-slate-800/60 bg-slate-800/30 hover:bg-slate-800/60 hover:border-slate-700",
                     isSidebarCollapsed
                       ? "mx-auto flex h-11 w-11 items-center justify-center rounded-[10px]"
                       : "rounded-xl p-2.5",
@@ -2065,30 +1851,29 @@ export function Layout({
                       isSidebarCollapsed ? "justify-center" : "gap-3",
                     )}
                   >
-                    <div
+                    <Avatar
                       className={cn(
-                        "rounded-full bg-[var(--platform-navy,#0f172a)] border border-slate-700 flex items-center justify-center text-slate-300 overflow-hidden shadow-sm shrink-0",
+                        "rounded-lg border border-slate-700 bg-white shadow-sm after:hidden",
                         isSidebarCollapsed ? "h-8 w-8" : "w-10 h-10",
                       )}
                     >
-                      {selectedCompany?.logoUrl ? (
-                        <img
-                          src={resolveMediaUrl(selectedCompany.logoUrl)}
-                          alt="Logo"
-                          className="w-full h-full object-contain"
-                        />
-                      ) : (
+                      <AvatarImage
+                        src={resolveMediaUrl(selectedCompany?.logoUrl) || undefined}
+                        alt={selectedCompany ? `${selectedCompany.name} logo` : ""}
+                        className="object-contain p-0.5"
+                      />
+                      <AvatarFallback className="sidebar-company-logo rounded-none bg-slate-800 text-slate-300">
                         <Building2
                           className={cn(
-                            "text-slate-400",
                             isSidebarCollapsed ? "w-4 h-4" : "w-5 h-5",
                           )}
+                          aria-hidden="true"
                         />
-                      )}
-                    </div>
+                      </AvatarFallback>
+                    </Avatar>
                     {!isSidebarCollapsed && (
                       <div className="overflow-hidden flex-1 text-left">
-                        <p className=" font-bold text-white truncate leading-none mb-1.5 font-display group-hover:text-[var(--platform-cobalt,#4925ee)] transition-colors">
+                        <p className="font-bold text-[var(--dashboard-sidebar-text,#fff)] truncate leading-none mb-1.5 font-display group-hover:text-white transition-colors">
                           {selectedCompany ? selectedCompany.name : "Setup"}
                         </p>
                         {selectedCompany && (
@@ -2156,14 +1941,16 @@ export function Layout({
                       <div
                         className={`w-6 h-6 rounded flex items-center justify-center text-[8px] font-bold relative ${selectedCompanyId === company.id ? "bg-[var(--platform-outline,#DBEAFE)] text-[var(--platform-hover,#1D4ED8)]" : "bg-slate-100 text-slate-400"}`}
                       >
-                        {company.logoUrl ? (
-                          <img
-                            src={resolveMediaUrl(company.logoUrl)}
-                            className="w-full h-full object-contain rounded"
+                        <Avatar className="h-full w-full rounded after:hidden">
+                          <AvatarImage
+                            src={resolveMediaUrl(company.logoUrl) || undefined}
+                            alt=""
+                            className="bg-white object-contain"
                           />
-                        ) : (
-                          company.name.substring(0, 2).toUpperCase()
-                        )}
+                          <AvatarFallback className="rounded-none bg-transparent">
+                            {company.name.substring(0, 2).toUpperCase()}
+                          </AvatarFallback>
+                        </Avatar>
                         {company.zimraEnvironment === "production" && (
                           <div className="absolute -bottom-0.5 -right-0.5 w-2 h-2 bg-emerald-500 border border-white rounded-full" title="Production" />
                         )}
@@ -2215,7 +2002,7 @@ export function Layout({
             {!hideHeaderTitle && (
               <div className="hidden min-w-0 flex-1 items-center gap-4 lg:flex">
                 <div className="min-w-0">
-                  <h1 className="truncate text-[24px] font-bold leading-tight tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
+                  <h1 className="truncate text-[26px] font-extrabold leading-tight tracking-tight text-[var(--platform-navy,#0F172A)]">
                     {pageTitle}
                   </h1>
                   {pageSubtitle ? (
@@ -2500,6 +2287,20 @@ export function Layout({
               "px-4 pb-4 pt-1 sm:px-7 sm:pb-8 sm:pt-1",
             )}
           >
+            {visibleLocalLinks.length > 1 && (
+              <nav aria-label={t(localHeading)} className="mb-5 flex flex-wrap gap-1.5 rounded-2xl border border-fs-outline bg-white p-2">
+                {visibleLocalLinks.map(([label, href]) => {
+                  const active = workspaceTabs ? href === workspacePage?.href : isFinancePageActive(href, location, search);
+                  const destination = financeSection ? financeHref(financeSection.id, href) : href;
+                  return (
+                    <Link key={href} href={destination} aria-current={active ? "page" : undefined}
+                      className={cn("rounded-xl px-3.5 py-2 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt", href === "/invoice-templates" && "sm:ml-auto", active ? "bg-fs-cobalt text-white" : "text-fs-navy hover:bg-fs-tint")}>
+                      {t(label)}
+                    </Link>
+                  );
+                })}
+              </nav>
+            )}
             {isImmersiveRoute ? (
               children
             ) : (

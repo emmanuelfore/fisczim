@@ -1,9 +1,12 @@
 import { useState, useEffect, useRef, useId, useCallback } from "react";
 import type { KeyboardEvent } from "react";
 import { useLocation } from "wouter";
-import { motion, AnimatePresence, MotionConfig } from "framer-motion";
+import { motion, AnimatePresence, MotionConfig, useReducedMotion } from "framer-motion";
 import { useBranding } from "@/hooks/use-branding";
 import { cn } from "@/lib/utils";
+import { ProductShowcase } from "./ProductShowcase";
+import { PRODUCT_ROUTES, ProductNavigation } from "./ProductNavigation";
+import { getWhatsAppUrl, WhatsAppContact } from "./WhatsAppContact";
 import {
   ArrowRight,
   BarChart3,
@@ -11,17 +14,27 @@ import {
   Calculator,
   Check,
   ChevronDown,
+  CloudUpload,
   Coins,
   FileCheck2,
+  FileText,
+  Headphones,
+  Layers,
+  Landmark,
+  LockKeyhole,
   Menu,
   MessageCircle,
   MonitorSmartphone,
   Package,
+  PlayCircle,
   ShieldCheck,
+  ShoppingCart,
+  Star,
   TrendingDown,
-  Wifi,
-  WifiOff,
+  TrendingUp,
+  Wallet,
   X,
+  Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -40,15 +53,17 @@ const GATEWAY = _isLesotho() ? "LEKUKA" : "";
 const COUNTRY = _isLesotho() ? "Lesotho" : "Zimbabwe";
 const CURRENCY = _isLesotho() ? "LSL" : "ZWG";
 
-const WHATSAPP_NUMBER = "263771234567";
-const getWhatsAppUrl = (brandName: string) =>
-  `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(
-    `Hi ${brandName}! I'd like to learn more about your fiscalization platform.`,
-  )}`;
+const LANDING_NAV = [
+  ["Home", "#home"],
+  [GATEWAY ? "Features" : "Products", GATEWAY ? "#features" : PRODUCT_ROUTES.catalogue],
+  ["Pricing", "#pricing"],
+  ...(!GATEWAY ? [["Product Demo", "#product-showcase"]] : []),
+  ["FAQ", "#faq"],
+];
+
 
 interface FeatureItem {
   icon: LucideIcon;
-  tag: string;
   title: string;
   desc: string;
 }
@@ -56,51 +71,63 @@ interface FeatureItem {
 const FEATURES: FeatureItem[] = [
   {
     icon: ShieldCheck,
-    tag: "Compliance",
     title: `${AUTH_NAME} Fiscalization`,
     desc: `Direct FDMS integration with cryptographic receipt signing, automatic VAT returns, and ${AUTH_NAME}-verified QR codes on every invoice.`,
   },
   {
     icon: BookOpen,
-    tag: "Accounting",
     title: "Double-Entry General Ledger",
     desc: "Automated journal postings from invoices, bills, and payments — complete with Trial Balance, P&L, Balance Sheet, and Cash Flow.",
   },
   {
     icon: MonitorSmartphone,
-    tag: "Point of Sale",
     title: "Offline-Capable Smart POS",
     desc: "Keep selling when connectivity drops. Receipts queue locally and reconcile automatically with FDMS the moment you're back online.",
   },
   {
     icon: Coins,
-    tag: "Multi-Currency",
     title: `${CURRENCY} & USD Ready`,
     desc: `Invoice, collect payments, and report across ${CURRENCY}, USD, and multi-currency accounts with exchange-rate tracking built in.`,
   },
   {
     icon: Package,
-    tag: "Inventory",
     title: "Multi-Branch Stock Control",
     desc: "Track stock levels, branch transfers, low-stock alerts, serial/warranty items, and FIFO/weighted-average valuation in real time.",
   },
   {
     icon: Calculator,
-    tag: "Tax Engine",
     title: "Automated Tax & Withholding",
     desc: "Standard VAT, zero-rated, exempt, and withholding tax rules applied automatically per item and HS code.",
   },
   {
     icon: TrendingDown,
-    tag: "Fixed Assets",
     title: "Asset Register & Depreciation",
     desc: "Maintain fixed asset schedules and post monthly depreciation runs directly to your ledger without manual spreadsheets.",
   },
   {
     icon: BarChart3,
-    tag: "Analytics",
     title: "Sales & ABC Reports",
     desc: "Actionable sales summaries, customer statements, AR/AP aging, product profitability, and Pareto ABC rankings.",
+  },
+  {
+    icon: Landmark,
+    title: "Bank Reconciliation",
+    desc: "Match bank statement entries to recorded transactions and identify outstanding items before closing the period.",
+  },
+  {
+    icon: ShoppingCart,
+    title: "Purchasing & Receiving",
+    desc: "Create supplier purchase orders and track incoming deliveries against what you ordered.",
+  },
+  {
+    icon: Wallet,
+    title: "Receivables & Payables",
+    desc: "See which customers owe you and what you owe suppliers, with aging reports for both.",
+  },
+  {
+    icon: FileText,
+    title: "Quotations",
+    desc: "Prepare and track customer quotations alongside your invoicing workflow.",
   },
 ];
 
@@ -207,12 +234,19 @@ const PREVIEW_TABS = [
 type PreviewTabKey = (typeof PREVIEW_TABS)[number][0];
 
 export default function LandingPage() {
+  const reducedMotion = useReducedMotion();
+  const reveal = (delay = 0) => ({
+    initial: reducedMotion ? false as const : { opacity: 0, y: 26 },
+    whileInView: { opacity: 1, y: 0 },
+    viewport: { once: true, amount: 0.15 },
+    transition: { duration: 0.62, delay: reducedMotion ? 0 : delay, ease: "easeOut" as const },
+  });
   const { brand } = useBranding();
   const [, setLocation] = useLocation();
   const idPrefix = useId();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [hasScrolled, setHasScrolled] = useState(false);
   const [previewTab, setPreviewTab] = useState<PreviewTabKey>("invoice");
-  const [posOfflineSim, setPosOfflineSim] = useState(false);
 
   const progressBarRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -222,15 +256,14 @@ export default function LandingPage() {
     ledger: null,
   });
 
-  // Fallback for browsers without native CSS scroll-driven animations
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    if (typeof CSS !== "undefined" && CSS.supports("animation-timeline", "scroll()")) {
-      return;
-    }
+    const animateProgressInJs =
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
+      !window.CSS?.supports("animation-timeline", "scroll()");
 
-    const updateProgress = () => {
+    const updateHeader = () => {
+      setHasScrolled(window.scrollY > 0);
+      if (!animateProgressInJs) return;
       const el = progressBarRef.current;
       if (!el) return;
       const scrollable = document.documentElement.scrollHeight - window.innerHeight;
@@ -238,9 +271,9 @@ export default function LandingPage() {
       el.style.transform = `scaleX(${ratio})`;
     };
 
-    updateProgress();
-    window.addEventListener("scroll", updateProgress, { passive: true });
-    return () => window.removeEventListener("scroll", updateProgress);
+    updateHeader();
+    window.addEventListener("scroll", updateHeader, { passive: true });
+    return () => window.removeEventListener("scroll", updateHeader);
   }, []);
 
   // Close mobile menu on Escape
@@ -282,9 +315,7 @@ export default function LandingPage() {
     }
   }, []);
 
-  // Blue-wordmark logo on white surfaces; white-wordmark logo on deep navy surfaces
   const lightSurfaceLogo = brand.loadingLogo || brand.logo;
-  const darkSurfaceLogo = brand.logo;
 
   const faqs = [
     {
@@ -317,64 +348,64 @@ export default function LandingPage() {
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen overflow-x-clip bg-white text-fs-navy antialiased selection:bg-fs-cobalt selection:text-white">
         {/* ── Top Navigation (State-Aware Sticky Header + CSS Scroll Progress) ── */}
-        <header className="landing-sticky-header">
+        <header className="landing-sticky-header" data-scrolled={hasScrolled}>
           <a
             href="#main-content"
             className="visually-hidden fixed left-4 top-3 z-[60] rounded-full bg-fs-cobalt px-4 py-2 text-sm font-bold text-white shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-navy"
           >
             Skip to main content
           </a>
-          <div className="landing-sticky-surface bg-white/95 backdrop-blur-md">
-            <div className="mx-auto flex h-16 w-full max-w-[1600px] items-center justify-between px-5 sm:px-8 lg:px-14 xl:px-20">
-              <a href="#" className="group flex items-center gap-2.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-fs-cobalt">
+          <div className="landing-sticky-surface bg-white">
+            <div className={cn(
+              "mx-auto flex h-14 w-full max-w-[1776px] items-center justify-between px-5 sm:h-16 sm:px-8 lg:h-[4.5rem]",
+              GATEWAY ? "lg:px-12 xl:px-16" : "lg:pl-[5.8%] lg:pr-[4.5%]",
+            )}>
+              <a href="#home" className="group flex shrink-0 items-center gap-2.5 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-fs-cobalt">
                 <img
                   src={lightSurfaceLogo}
                   alt={brand.name}
                   fetchPriority="high"
                   decoding="async"
-                  className="h-8 w-auto object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+                  className="h-7 w-auto object-contain transition-transform duration-200 group-hover:scale-[1.02] lg:h-10"
                 />
               </a>
 
-              <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
-                {[
-                  ["Features", "#features"],
-                  ["POS & Offline", "#pos"],
-                  ["Pricing", "#pricing"],
-                  ["FAQ", "#faq"],
-                ].map(([label, href]) => (
+              <nav className="hidden items-center gap-5 lg:flex xl:gap-9" aria-label="Primary">
+                {LANDING_NAV.map(([label, href]) => href === PRODUCT_ROUTES.catalogue ? <ProductNavigation key={href} /> : (
                   <a
                     key={label}
                     href={href}
-                    className="rounded-full px-4 py-2 text-sm font-semibold text-fs-navy/75 transition-colors hover:bg-fs-tint hover:text-fs-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt"
+                    className={cn(
+                      "relative whitespace-nowrap py-1 text-base font-bold transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full hover:text-fs-cobalt hover:after:bg-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt",
+                      href === "#home" && "text-fs-cobalt after:bg-current",
+                    )}
                   >
                     {label}
                   </a>
                 ))}
               </nav>
 
-              <div className="hidden items-center gap-3 md:flex">
+              <div className="hidden shrink-0 items-center gap-3 lg:flex">
                 <button
                   type="button"
                   onClick={() => setLocation("/auth")}
-                  className="rounded-full px-4 py-2 text-sm font-bold text-fs-navy transition-colors hover:bg-fs-tint hover:text-fs-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt"
+                  className="rounded-2xl border border-fs-cobalt px-6 py-2.5 text-base font-bold text-fs-cobalt transition-colors hover:bg-fs-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt"
                 >
                   Sign In
                 </button>
                 <button
                   type="button"
                   onClick={() => setLocation("/auth?mode=signup")}
-                  className="group inline-flex items-center gap-1.5 rounded-full bg-fs-cobalt px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-fs-cobalt/25 transition-all hover:bg-fs-hover hover:shadow-lg hover:shadow-fs-cobalt/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt"
+                  className="rounded-2xl bg-gradient-to-b from-fs-cobalt to-fs-hover px-6 py-2.5 text-base font-bold text-white transition-shadow hover:shadow-lg hover:shadow-fs-cobalt/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt"
                 >
                   Get Started
-                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
                 </button>
               </div>
 
               <button
                 type="button"
                 onClick={() => setMenuOpen((o) => !o)}
-                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg p-2 text-fs-navy hover:bg-fs-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt md:hidden"
+                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg p-2 text-fs-navy hover:bg-fs-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt lg:hidden"
                 aria-label={menuOpen ? "Close menu" : "Open menu"}
                 aria-expanded={menuOpen}
                 aria-controls="mobile-nav"
@@ -398,15 +429,10 @@ export default function LandingPage() {
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: "auto" }}
                   exit={{ opacity: 0, height: 0 }}
-                  className="overflow-hidden border-t border-[#E4ECFF] bg-white px-5 py-4 md:hidden"
+                  className="overflow-hidden border-t border-[#E4ECFF] bg-white px-5 py-4 lg:hidden"
                 >
                   <div className="flex flex-col gap-2">
-                    {[
-                      ["Features", "#features"],
-                      ["POS & Offline", "#pos"],
-                      ["Pricing", "#pricing"],
-                      ["FAQ", "#faq"],
-                    ].map(([label, href]) => (
+                    {LANDING_NAV.map(([label, href]) => href === PRODUCT_ROUTES.catalogue ? <ProductNavigation key={href} mobile /> : (
                       <a
                         key={label}
                         href={href}
@@ -447,42 +473,59 @@ export default function LandingPage() {
 
         <main id="main-content" tabIndex={-1} className="focus:outline-none">
           {/* ── Hero (Open Full-Bleed Layout — White + Electric Cobalt + Navy) ─── */}
-          <section className="relative overflow-hidden border-b border-[#E4ECFF] bg-white">
+          <section id="home" className="relative scroll-mt-24 overflow-hidden bg-white">
             {/* Subtle Architectural Dot-Grid + Brand Cobalt Corner Accent */}
-            <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-              <div
-                className="absolute inset-0 opacity-[0.38]"
-                style={{
-                  backgroundImage: "radial-gradient(#C8DAFF 1px, transparent 1px)",
-                  backgroundSize: "28px 28px",
-                  maskImage: "linear-gradient(to bottom, rgba(0,0,0,0.8), transparent 85%)",
-                  WebkitMaskImage: "linear-gradient(to bottom, rgba(0,0,0,0.8), transparent 85%)",
-                }}
-              />
-              <div className="absolute -right-24 -top-24 h-[520px] w-[520px] rounded-full bg-[#EBF2FF] blur-[100px]" />
-              <div className="absolute -bottom-20 -right-20 hidden h-44 w-44 rotate-45 bg-fs-cobalt lg:block" />
-            </div>
+            {GATEWAY && (
+              <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
+                <div
+                  className="absolute inset-0 opacity-[0.38]"
+                  style={{
+                    backgroundImage: "radial-gradient(#C8DAFF 1px, transparent 1px)",
+                    backgroundSize: "28px 28px",
+                    maskImage: "linear-gradient(to bottom, rgba(0,0,0,0.8), transparent 85%)",
+                    WebkitMaskImage: "linear-gradient(to bottom, rgba(0,0,0,0.8), transparent 85%)",
+                  }}
+                />
+                <div className="absolute -right-24 -top-24 h-[520px] w-[520px] rounded-full bg-[#EBF2FF] blur-[100px]" />
+                <div className="absolute -bottom-20 -right-20 hidden h-44 w-44 rotate-45 bg-fs-cobalt lg:block" />
+              </div>
+            )}
 
-            <div className="relative mx-auto grid w-full max-w-[1600px] items-center gap-12 px-5 py-16 sm:px-8 lg:grid-cols-12 lg:gap-16 lg:px-14 lg:py-24 xl:px-20">
+            {!GATEWAY && (
+              <div
+                className="landing-hero-backdrop pointer-events-none absolute inset-y-0 right-0 hidden w-[55%] lg:block"
+                aria-hidden="true"
+              />
+            )}
+
+            <div className={cn(
+              "relative mx-auto grid w-full max-w-[1776px] items-center px-5 sm:px-8 lg:grid-cols-12",
+              GATEWAY ? "gap-12 py-16 lg:gap-16 lg:px-12 lg:py-24 xl:px-16" : "gap-7 pt-10 sm:pt-14 lg:gap-4 lg:pl-[5.8%] lg:pr-[2.4%] lg:pt-5",
+            )}>
               <motion.div
                 initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.45 }}
-                className="lg:col-span-6"
+                className={cn("relative z-10 lg:col-span-6", !GATEWAY && "lg:self-start lg:pb-9 lg:pt-[clamp(1.75rem,3vw,3.25rem)]")}
               >
-                <div className="mb-6 inline-flex items-center gap-2 rounded-full border-2 border-fs-navy bg-white px-4 py-1 text-xs font-extrabold uppercase tracking-wider text-fs-navy">
+                {GATEWAY && <div className="mb-6 inline-flex items-center gap-2 rounded-full border-2 border-fs-navy bg-white px-4 py-1 text-xs font-extrabold uppercase tracking-wider text-fs-navy">
                   <span className="relative flex h-2 w-2" aria-hidden="true">
                     <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-fs-cobalt opacity-75" />
                     <span className="relative inline-flex h-2 w-2 rounded-full bg-fs-cobalt" />
                   </span>
-                  {GATEWAY ? `${AUTH_NAME} / ${GATEWAY} Certified` : `${AUTH_NAME} FDMS Certified`} · {COUNTRY}
-                </div>
+                  {AUTH_NAME} / {GATEWAY} Certified · {COUNTRY}
+                </div>}
 
-                <h1 className="text-balance text-4xl font-extrabold tracking-tight text-fs-navy sm:text-5xl xl:text-[3.5rem] xl:leading-[1.1]">
-                  Fiscal invoicing, POS, and accounting{" "}
+                <h1 className={cn(
+                  "text-4xl font-extrabold tracking-tight text-fs-navy sm:text-5xl",
+                  GATEWAY ? "text-balance xl:text-[3.5rem] xl:leading-[1.1]" : "max-w-[13em] leading-[1.02] sm:text-6xl sm:leading-[1.02] lg:text-[clamp(2.75rem,4.45vw,4.9rem)]",
+                )}>
+                  {GATEWAY ? "Fiscal invoicing, POS, and accounting " : (
+                    <>Get Fiscalised and <br className="hidden lg:block" />Keep Your Business <br className="hidden lg:block" /></>
+                  )}
                   <span className="relative mt-1 inline-block">
-                    <span className="relative z-10 inline-block rounded-2xl bg-fs-cobalt px-3.5 py-1 text-white shadow-lg shadow-fs-cobalt/20">
-                      built for {COUNTRY}.
+                    <span className={cn("relative z-10 inline-block", GATEWAY ? "rounded-2xl bg-fs-cobalt px-3.5 py-1 text-white shadow-lg shadow-fs-cobalt/20" : "text-fs-cobalt")}>
+                      {GATEWAY ? `built for ${COUNTRY}.` : "Compliant"}
                     </span>
                     <svg
                       className="mt-1 h-2 w-full text-fs-cobalt"
@@ -501,29 +544,30 @@ export default function LandingPage() {
                   </span>
                 </h1>
 
-                <p className="mt-6 max-w-2xl text-pretty text-base leading-relaxed text-slate-600 sm:text-lg">
-                  Issue {AUTH_NAME}-compliant invoices in seconds, sell offline at the till, and keep your general ledger, inventory, and VAT returns reconciled automatically.
+                <p className="mt-5 max-w-[38rem] text-pretty text-base leading-snug text-fs-navy sm:text-xl xl:mt-6 xl:text-[clamp(1.25rem,1.55vw,1.7rem)]">
+                  {GATEWAY
+                    ? `Issue ${AUTH_NAME}-compliant invoices in seconds, sell offline at the till, and keep your general ledger, inventory, and VAT returns reconciled automatically.`
+                    : "Issue ZIMRA FDMS-compliant invoices, sell offline at the till, and keep your books, inventory, and VAT returns in sync."}
                 </p>
 
             <div className="mt-9 flex flex-wrap items-center gap-3.5">
               <button
                 type="button"
                 onClick={() => setLocation("/auth?mode=signup")}
-                className="group inline-flex items-center gap-2 rounded-full bg-fs-cobalt px-7 py-3.5 text-sm font-bold text-white shadow-lg shadow-fs-cobalt/25 transition-all hover:bg-fs-hover hover:shadow-xl hover:shadow-fs-cobalt/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fs-cobalt focus-visible:ring-offset-2"
+                className="group inline-flex items-center gap-2 rounded-full bg-gradient-to-b from-fs-cobalt to-fs-hover px-7 py-3.5 text-base font-bold text-white transition-shadow hover:shadow-lg hover:shadow-fs-cobalt/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fs-cobalt focus-visible:ring-offset-2 sm:px-9"
               >
                 Start Free in Test Mode
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
               </button>
-              <button
-                type="button"
-                onClick={() => setLocation("/auth")}
-                className="inline-flex items-center gap-2 rounded-full border-2 border-fs-navy/15 bg-white px-6 py-3.5 text-sm font-bold text-fs-navy transition-colors hover:border-fs-cobalt hover:text-fs-cobalt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fs-cobalt"
+              <a
+                href="#pricing"
+                className="inline-flex items-center gap-2 rounded-full border-2 border-fs-cobalt bg-white px-7 py-3 text-base font-bold text-fs-navy transition-colors hover:bg-fs-tint hover:text-fs-cobalt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fs-cobalt focus-visible:ring-offset-2"
               >
-                Sign In to Workspace
-              </button>
+                View Pricing
+              </a>
             </div>
 
-            <div className="mt-9 flex flex-wrap items-center gap-x-7 gap-y-2.5 text-xs font-semibold text-fs-navy/80">
+            {GATEWAY ? <div className="mt-9 flex flex-wrap items-center gap-x-7 gap-y-2.5 text-xs font-semibold text-fs-navy/80">
               <span className="inline-flex items-center gap-2">
                 <Check className="h-4 w-4 text-fs-cobalt" /> Real-time FDMS signing
               </span>
@@ -533,10 +577,25 @@ export default function LandingPage() {
               <span className="inline-flex items-center gap-2">
                 <Check className="h-4 w-4 text-fs-cobalt" /> No credit card for Test Mode
               </span>
-            </div>
+            </div> : (
+              <ul className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-4 text-sm font-bold leading-tight xl:mt-12">
+                <li className="flex items-center gap-2.5 sm:border-r sm:border-fs-outline sm:pr-5">
+                  <MonitorSmartphone className="h-8 w-8 text-fs-cobalt" aria-hidden="true" />
+                  Virtual fiscalisation
+                </li>
+                <li className="flex items-center gap-2.5 sm:border-r sm:border-fs-outline sm:pr-5">
+                  <CloudUpload className="h-8 w-8 text-fs-cobalt" aria-hidden="true" />
+                  ZIMRA FDMS integration
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <ShieldCheck className="h-8 w-8 text-fs-cobalt" aria-hidden="true" />
+                  Secure &amp; reliable
+                </li>
+              </ul>
+            )}
           </motion.div>
 
-          {/* Interactive Product Preview (Clean Elevated Surface, No Double Boxes) */}
+          {GATEWAY ? (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -789,53 +848,57 @@ export default function LandingPage() {
               </div>
             </div>
           </motion.div>
+          ) : (
+            <div className="relative isolate mx-auto w-full max-w-[760px] self-end lg:col-span-6 lg:mr-0">
+              <div
+                className="landing-hero-backdrop pointer-events-none absolute inset-x-[-20%] bottom-0 -z-10 h-[88%] lg:hidden"
+                aria-hidden="true"
+              />
+              <img
+                src="/fiscalstack-hero-invoice.png"
+                alt="Woman using a laptop beside an example of a ZIMRA FDMS fiscal invoice"
+                width={1254}
+                height={1254}
+                fetchPriority="high"
+                className="block h-auto w-full"
+              />
+            </div>
+          )}
         </div>
       </section>
 
-      {/* ── Features (Open Editorial Grid — No Heavy Boxed Cards) ──────────── */}
-      <section id="features" className="landing-deferred-section bg-fs-canvas py-20 lg:py-24">
-        <div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-14 xl:px-20">
-          <div className="max-w-2xl">
-            <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-fs-cobalt">
+      <section id="features" className="landing-platform relative scroll-mt-24 overflow-hidden pt-12 pb-20 sm:pt-16 lg:pb-24">
+        <div className="relative mx-auto w-full max-w-[1760px] px-5 sm:px-8 lg:px-[2.25%]">
+          <motion.div {...reveal()} className="mx-auto max-w-6xl text-center">
+            <p className="inline-flex items-center gap-2.5 rounded-full bg-gradient-to-r from-fs-canvas to-blue-100 px-5 py-2 text-lg font-extrabold text-fs-cobalt sm:text-xl">
+              <Layers className="h-6 w-6" aria-hidden="true" />
               Platform
             </p>
-            <h2 className="mt-2.5 text-3xl font-extrabold tracking-tight text-fs-navy sm:text-4xl">
-              Everything your finance and retail teams run on.
+            <h2 className="mt-4 text-balance text-3xl font-extrabold leading-[1.08] tracking-tight text-fs-navy sm:text-4xl xl:text-[3.25rem]">
+              Everything your <span className="text-fs-cobalt">finance and retail</span> teams run on.
             </h2>
-            <p className="mt-3 text-base text-slate-600">
-              Built from the ground up for {COUNTRY} tax compliance, multi-currency operations, and real-time reporting — without stitching together five separate tools.
+            <p className="mx-auto mt-3 max-w-4xl text-pretty text-base leading-snug text-fs-navy sm:text-xl">
+              Built from the ground up for {COUNTRY} tax compliance, multi-currency operations, and real-time reporting without stitching together five separate tools.
             </p>
-          </div>
+            <span className="landing-platform-underline mx-auto mt-4 block h-4 w-2/5 max-w-72" aria-hidden="true" />
+          </motion.div>
 
-          <div className="mt-14 grid gap-x-10 gap-y-12 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:gap-6">
             {FEATURES.map((f, idx) => {
               const Icon = f.icon;
               return (
                 <motion.div
                   key={f.title}
-                  initial={{ opacity: 0, y: 14 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, margin: "-40px" }}
-                  transition={{ duration: 0.32, delay: idx * 0.03 }}
-                  className="group relative flex flex-col border-t-2 border-[#D4E2FF] pt-6 transition-colors hover:border-fs-cobalt"
+                  {...reveal(0.08 + (idx % 4) * 0.12)}
+                  className="landing-platform-card group relative isolate flex flex-col overflow-hidden rounded-[1.25rem] border border-fs-outline bg-white p-5 shadow-[0_8px_22px_rgb(11_19_64/0.05)] hover:border-fs-cobalt hover:bg-fs-canvas sm:p-6"
                 >
-                  <div className="flex items-center justify-between">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#E4EEFF] text-fs-cobalt transition-all duration-200 group-hover:scale-105 group-hover:bg-fs-cobalt group-hover:text-white group-hover:shadow-md group-hover:shadow-fs-cobalt/25">
-                      <Icon className="h-5 w-5" />
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[11px] font-bold text-fs-navy/30">
-                        {String(idx + 1).padStart(2, "0")}
-                      </span>
-                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-fs-cobalt/85">
-                        {f.tag}
-                      </span>
-                    </div>
+                  <div className="landing-platform-icon flex h-16 w-20 items-center justify-center rounded-2xl bg-gradient-to-br from-fs-canvas to-blue-100 text-fs-cobalt xl:h-20 xl:w-24">
+                    <Icon className="h-9 w-9 xl:h-12 xl:w-12" strokeWidth={2.25} aria-hidden="true" />
                   </div>
-                  <h3 className="mt-5 text-base font-extrabold text-fs-navy transition-colors group-hover:text-fs-cobalt">
+                  <h3 className="mt-3 text-xl font-extrabold leading-[1.08] tracking-tight text-fs-navy xl:text-[1.65rem]">
                     {f.title}
                   </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                  <p className="mt-3 text-base leading-snug text-fs-navy xl:text-lg">
                     {f.desc}
                   </p>
                 </motion.div>
@@ -845,148 +908,165 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* ── POS & Offline Highlight (Full-Bleed Deep Navy Band) ────────────── */}
-      <section id="pos" className="landing-deferred-section relative overflow-hidden bg-fs-navy py-20 text-white lg:py-24">
-        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-          <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-fs-cobalt/25 blur-[120px]" />
-          <div className="absolute -bottom-24 left-1/4 h-72 w-72 rounded-full bg-fs-cobalt/15 blur-[100px]" />
-        </div>
+      {!GATEWAY && <ProductShowcase />}
 
-        <div className="relative mx-auto grid w-full max-w-[1600px] items-center gap-12 px-5 sm:px-8 lg:grid-cols-12 lg:gap-16 lg:px-14 xl:px-20">
-          <div className="lg:col-span-6">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-3.5 py-1 text-xs font-bold text-blue-100">
-              <WifiOff className="h-3.5 w-3.5 text-[#5C9BFF]" />
-              Built for unreliable connectivity
+      {!GATEWAY && (
+        <section aria-labelledby="explore-products" className="bg-white py-14 sm:py-20">
+          <div className="mx-auto max-w-[1600px] px-5 sm:px-8 lg:px-[4.85%]">
+            <motion.h2 {...reveal()} id="explore-products" className="text-center text-4xl font-extrabold tracking-tight text-fs-navy sm:text-5xl">
+              Explore our <span className="text-fs-cobalt">products</span>
+            </motion.h2>
+            <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {([
+                ["Web Accounting", `${PRODUCT_ROUTES.catalogue}#accounting`, BookOpen],
+                ["Point of Sale", PRODUCT_ROUTES.pos, MonitorSmartphone],
+                ["Virtual Fiscalization", `${PRODUCT_ROUTES.catalogue}#fiscalization`, FileCheck2],
+                ["Hardware & POS Kits", PRODUCT_ROUTES.hardware, Package],
+              ] as const).map(([label, href, Icon], index) => (
+                <motion.a key={href} href={href} {...reveal(index * 0.09)} className="landing-platform-card group relative isolate flex items-center gap-3 overflow-hidden rounded-2xl border border-fs-outline bg-white p-4 font-extrabold text-fs-navy shadow-sm hover:border-fs-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt">
+                  <span className="landing-platform-icon grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-fs-tint text-fs-cobalt"><Icon className="h-5 w-5" aria-hidden="true" /></span>
+                  <span className="flex-1 leading-tight">{label}</span>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-fs-cobalt motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" aria-hidden="true" />
+                </motion.a>
+              ))}
             </div>
-            <h2 className="mt-4 text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
-              Never turn a customer away when the internet drops.
-            </h2>
-            <p className="mt-4 text-base leading-relaxed text-blue-100/80">
-              {brand.name} POS keeps ringing up sales, printing receipts, and updating local till totals offline. Once connectivity is restored, every queued receipt is signed and synced to {AUTH_NAME} FDMS automatically.
+          </div>
+        </section>
+      )}
+
+      <section className="landing-deferred-section bg-gradient-to-b from-fs-tint to-fs-canvas py-14 lg:py-20">
+        <div className="mx-auto grid w-full max-w-[1600px] items-center gap-12 px-5 sm:px-8 lg:grid-cols-2 lg:px-[4.85%]">
+          <div>
+            <p className="inline-flex items-center gap-2 rounded-full bg-blue-100 px-4 py-2 text-sm font-extrabold text-fs-cobalt">
+              <Star className="h-4 w-4" aria-hidden="true" /> Why Choose {brand.name}
             </p>
-            <ul className="mt-7 space-y-3.5 text-sm font-medium text-blue-50">
-              <li className="flex items-center gap-3">
-                <Check className="h-4 w-4 shrink-0 text-[#5C9BFF]" />
-                Barcode scanning, cash/card/mobile split payments, and shift Z-reports
-              </li>
-              <li className="flex items-center gap-3">
-                <Check className="h-4 w-4 shrink-0 text-[#5C9BFF]" />
-                Automatic fiscal day open/close and receipt counter sequencing
-              </li>
-              <li className="flex items-center gap-3">
-                <Check className="h-4 w-4 shrink-0 text-[#5C9BFF]" />
-                Works on desktop browsers, Android POS terminals, and thermal printers
-              </li>
+            <h2 className="mt-4 max-w-lg text-4xl font-extrabold leading-none tracking-tight text-fs-navy xl:text-5xl">
+              Built for {GATEWAY ? "Lesotho" : "Zimbabwean"} Businesses
+            </h2>
+            <p className="mt-4 max-w-lg text-lg leading-snug text-fs-navy">
+              Manage fiscal invoicing, sales, and accounting in one platform built for local businesses and integrated with {AUTH_NAME}.
+            </p>
+            <ul className="mt-7 grid gap-4 sm:grid-cols-2">
+              {([
+                [ShieldCheck, `${AUTH_NAME} Compliant`, GATEWAY ? "Direct LEKUKA integration" : "Direct FDMS integration"],
+                [MonitorSmartphone, "Access Anywhere", "On web, desktop or mobile"],
+                [Zap, "Reliable & Fast", "Keep selling even offline"],
+                [LockKeyhole, "Secure by Design", "Encrypted data and backups"],
+                [Headphones, "Local Support", "A team that understands your business"],
+                [TrendingUp, "Grow Without Limits", "From small business to enterprise"],
+              ] as const).map(([Icon, title, description]) => (
+                <li key={title} className="flex items-center gap-3">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-blue-100 text-fs-cobalt">
+                    <Icon className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div>
+                    <h3 className="font-extrabold leading-tight text-fs-navy">{title}</h3>
+                    <p className="mt-0.5 text-sm leading-snug">{description}</p>
+                  </div>
+                </li>
+              ))}
             </ul>
-          </div>
-
-          <div className="lg:col-span-6">
-            <div className="border-l-4 border-fs-cobalt bg-white/[0.04] p-7 backdrop-blur-sm sm:p-8">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-5">
-                <div>
-                  <p className="font-mono text-xs font-bold uppercase tracking-wider text-[#5C9BFF]">
-                    Fiscal Day #114
-                  </p>
-                  <p className="mt-0.5 text-xl font-extrabold text-white">
-                    Shift Reconciliation
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPosOfflineSim((v) => !v)}
-                  className={cn(
-                    "inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-bold transition-all",
-                    posOfflineSim
-                      ? "bg-white text-fs-navy hover:bg-blue-50"
-                      : "bg-fs-cobalt text-white hover:bg-[#1A5BFF]",
-                  )}
-                  title="Toggle offline simulation"
-                >
-                  {posOfflineSim ? (
-                    <>
-                      <WifiOff className="h-3.5 w-3.5" />
-                      Offline · 3 Queued
-                    </>
-                  ) : (
-                    <>
-                      <Wifi className="h-3.5 w-3.5" />
-                      100% Synced
-                    </>
-                  )}
-                </button>
-              </div>
-              <div className="mt-6 grid grid-cols-3 divide-x divide-white/10">
-                <div className="pr-4">
-                  <p className="text-xs font-medium text-blue-200/75">Receipts</p>
-                  <p className="mt-1.5 font-mono text-2xl font-extrabold text-white sm:text-3xl">
-                    {posOfflineSim ? "187" : "184"}
-                  </p>
-                </div>
-                <div className="px-4">
-                  <p className="text-xs font-medium text-blue-200/75">USD Sales</p>
-                  <p className="mt-1.5 font-mono text-2xl font-extrabold text-white sm:text-3xl">
-                    {posOfflineSim ? "$6,545" : "$6,420"}
-                  </p>
-                </div>
-                <div className="pl-4">
-                  <p className="text-xs font-medium text-blue-200/75">{CURRENCY} Sales</p>
-                  <p className="mt-1.5 font-mono text-2xl font-extrabold text-white sm:text-3xl">
-                    {posOfflineSim ? "94,040" : "92,150"}
-                  </p>
-                </div>
-              </div>
-              <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-4 text-xs text-blue-200/75">
-                <span>
-                  {posOfflineSim
-                    ? "Local queue active — receipts will sync automatically once online."
-                    : "All receipts verified and signed with FDMS in real time."}
-                </span>
-                <span className="ml-3 shrink-0 font-mono text-[10px] font-bold uppercase tracking-wider text-[#5C9BFF]">
-                  Click badge
-                </span>
-              </div>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <button type="button" onClick={() => setLocation("/auth?mode=signup")} className="inline-flex items-center gap-2 rounded-2xl bg-gradient-to-b from-fs-cobalt to-fs-hover px-6 py-3 font-bold text-white hover:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt">
+                Get Started Free <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <a href={GATEWAY ? "#features" : "#product-showcase"} className="inline-flex items-center gap-2 rounded-2xl border border-fs-cobalt bg-white px-5 py-3 font-bold text-fs-cobalt hover:bg-fs-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt">
+                <PlayCircle className="h-4 w-4" aria-hidden="true" /> {GATEWAY ? "Explore Features" : "See Product Demo"}
+              </a>
             </div>
           </div>
+
+          <figure className="landing-showcase-frame relative min-w-0 rounded-[1.35rem] border border-blue-200 bg-white/80 p-2.5 shadow-2xl shadow-blue-900/15 sm:p-3">
+            <div className="mb-2 flex gap-1.5 px-1" aria-hidden="true">
+              <span className="h-2 w-2 rounded-full bg-blue-200" />
+              <span className="h-2 w-2 rounded-full bg-blue-100" />
+              <span className="h-2 w-2 rounded-full bg-blue-100" />
+            </div>
+            <img
+              src="/product-showcase/dashboard.png"
+              alt="FiscalStack accounting dashboard with its navy sidebar, cashbook balances, receivables, payables, and reconciliation status"
+              width={1440}
+              height={900}
+              loading="lazy"
+              className="block h-auto w-full rounded-xl border border-fs-outline"
+            />
+          </figure>
         </div>
       </section>
 
-      {/* ── Pricing (Open 3-Column Architectural Grid) ─────────────────────── */}
-      <section id="pricing" className="landing-deferred-section bg-white py-20 lg:py-24">
-        <div className="mx-auto w-full max-w-[1600px] px-5 sm:px-8 lg:px-14 xl:px-20">
-          <div className="max-w-2xl">
-            <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-fs-cobalt">
+      <section id="faq" className="scroll-mt-24 border-t border-fs-outline bg-white py-16 lg:py-24">
+        <div className="mx-auto grid w-full max-w-[1440px] gap-8 px-5 sm:px-8 lg:grid-cols-12 lg:gap-12 lg:px-12 xl:px-16">
+          <motion.div {...reveal()} className="lg:col-span-4">
+            <p className="inline-flex rounded-full bg-blue-100 px-4 py-2 text-sm font-extrabold text-fs-cobalt">
+              FAQ
+            </p>
+            <h2 className="mt-4 max-w-sm text-balance text-4xl font-extrabold leading-tight tracking-tight text-fs-navy xl:text-5xl">
+              Frequently asked <span className="text-fs-cobalt">questions</span>
+            </h2>
+            <a
+              href={getWhatsAppUrl(brand.name)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-6 inline-flex items-center gap-2 rounded-2xl border border-fs-cobalt px-4 py-3 text-sm font-bold text-fs-cobalt transition-colors hover:bg-fs-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt"
+            >
+              <MessageCircle className="h-4 w-4" />
+              WhatsApp Support
+              <ArrowRight className="h-3.5 w-3.5" />
+            </a>
+          </motion.div>
+
+          {/* Native <details> accordion: findable, keyboard-accessible, no JS state */}
+          <motion.div {...reveal(0.12)} className="space-y-3 lg:col-span-8">
+            {faqs.map((item, idx) => (
+              <details
+                key={item.q}
+                name="landing-faq"
+                open={idx === 0}
+                className="landing-faq-item group rounded-2xl border border-fs-outline bg-white shadow-sm transition-colors open:border-blue-300 open:bg-fs-canvas"
+              >
+                <summary className="landing-faq-summary flex w-full items-center justify-between gap-4 rounded-2xl px-4 py-3.5 text-left text-base font-bold text-fs-navy transition-colors hover:text-fs-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt sm:px-6">
+                  {item.q}
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-fs-tint text-fs-cobalt group-open:bg-fs-cobalt group-open:text-white" aria-hidden="true">
+                    <ChevronDown className="landing-faq-chevron h-4 w-4" />
+                  </span>
+                </summary>
+                <div className="px-4 pb-5 pr-14 text-base leading-relaxed text-slate-700 sm:px-6 sm:pr-16">
+                  {item.a}
+                </div>
+              </details>
+            ))}
+          </motion.div>
+        </div>
+      </section>
+
+      <section id="pricing" className="scroll-mt-24 bg-gradient-to-b from-white to-fs-canvas py-16 lg:py-24">
+        <div className="mx-auto w-full max-w-[1440px] px-5 sm:px-8 lg:px-12 xl:px-16">
+          <motion.div {...reveal()} className="mx-auto max-w-2xl text-center">
+            <p className="inline-flex rounded-full bg-blue-100 px-4 py-2 text-sm font-extrabold text-fs-cobalt">
               Pricing
             </p>
-            <h2 className="mt-2.5 text-3xl font-extrabold tracking-tight text-fs-navy sm:text-4xl">
-              Simple, transparent pricing
+            <h2 className="mt-4 text-balance text-4xl font-extrabold leading-tight tracking-tight text-fs-navy sm:text-5xl">
+              Simple, <span className="text-fs-cobalt">transparent pricing</span>
             </h2>
-            <p className="mt-3 text-base text-slate-600">
+            <p className="mt-3 text-pretty text-lg text-slate-700">
               Start free in Test Mode. Upgrade when you are ready to go live with {AUTH_NAME}.
             </p>
-          </div>
+          </motion.div>
 
-          <div className="mt-14 grid border-y border-fs-outline lg:grid-cols-3 lg:divide-x lg:divide-fs-outline">
-            {PLANS.map((plan) => (
-              <div
+          <div className="mx-auto mt-10 grid max-w-lg gap-5 lg:mt-14 lg:max-w-none lg:grid-cols-3 lg:gap-6">
+            {PLANS.map((plan, idx) => (
+              <motion.div
                 key={plan.name}
+                {...reveal(idx * 0.09)}
                 className={cn(
-                  "relative flex flex-col p-8 sm:p-10",
+                  "flex flex-col overflow-hidden rounded-[1.5rem] border p-6 sm:p-8",
                   plan.highlight
-                    ? "bg-fs-navy text-white"
-                    : "bg-white text-fs-navy",
+                    ? "border-fs-cobalt bg-gradient-to-br from-fs-tint via-white to-white shadow-xl shadow-fs-cobalt/10"
+                    : "border-fs-outline bg-white shadow-sm",
                 )}
               >
-                {plan.highlight && (
-                  <div className="absolute inset-x-0 top-0 h-1.5 bg-fs-cobalt" />
-                )}
-
-                <div className="flex items-center justify-between gap-2">
-                  <h3
-                    className={cn(
-                      "text-xl font-extrabold",
-                      plan.highlight ? "text-white" : "text-fs-navy",
-                    )}
-                  >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-2xl font-extrabold tracking-tight text-fs-navy">
                     {plan.name}
                   </h3>
                   {plan.badge && (
@@ -995,46 +1075,26 @@ export default function LandingPage() {
                     </span>
                   )}
                 </div>
-                <p
-                  className={cn(
-                    "mt-1.5 text-sm",
-                    plan.highlight ? "text-blue-200/80" : "text-slate-500",
-                  )}
-                >
+                <p className="mt-1.5 text-sm text-slate-600">
                   {plan.tagline}
                 </p>
 
-                <div className="mt-7 flex items-baseline gap-1 border-l-4 border-fs-cobalt pl-4">
-                  <span
-                    className={cn(
-                      "text-4xl font-black tracking-tight",
-                      plan.highlight ? "text-white" : "text-fs-cobalt",
-                    )}
-                  >
+                <div className="mt-6 flex items-baseline gap-1.5 border-b border-fs-outline pb-5">
+                  <span className={cn("text-5xl font-black tracking-tight", plan.highlight ? "text-fs-cobalt" : "text-fs-navy")}>
                     {plan.price}
                   </span>
                   {plan.unit && (
-                    <span
-                      className={cn(
-                        "text-sm font-bold",
-                        plan.highlight ? "text-blue-200/80" : "text-fs-navy/60",
-                      )}
-                    >
+                    <span className="text-sm font-bold text-slate-600">
                       {plan.unit}
                     </span>
                   )}
                 </div>
 
-                <ul className="mt-8 flex-1 space-y-3.5 text-sm">
+                <ul className="mt-6 flex-1 space-y-3.5 text-sm">
                   {plan.features.map((feat) => (
                     <li key={feat} className="flex items-start gap-2.5">
-                      <Check
-                        className={cn(
-                          "mt-0.5 h-4 w-4 shrink-0",
-                          plan.highlight ? "text-[#5C9BFF]" : "text-fs-cobalt",
-                        )}
-                      />
-                      <span className={plan.highlight ? "text-blue-50" : "text-slate-600"}>
+                      <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-fs-tint text-fs-cobalt" aria-hidden="true"><Check className="h-3.5 w-3.5" /></span>
+                      <span className="font-medium text-fs-navy">
                         {feat}
                       </span>
                     </li>
@@ -1049,111 +1109,79 @@ export default function LandingPage() {
                       : setLocation("/auth?mode=signup")
                   }
                   className={cn(
-                    "mt-9 inline-flex w-full items-center justify-center gap-2 rounded-full py-3 text-sm font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fs-cobalt focus-visible:ring-offset-2",
+                    "mt-8 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fs-cobalt focus-visible:ring-offset-2",
                     plan.highlight
-                      ? "bg-fs-cobalt text-white shadow-lg shadow-fs-cobalt/30 hover:bg-[#195BFF] focus-visible:ring-offset-fs-navy"
-                      : "border-2 border-fs-navy bg-white text-fs-navy hover:bg-fs-navy hover:text-white",
+                      ? "bg-gradient-to-b from-fs-cobalt to-fs-hover text-white hover:shadow-lg hover:shadow-fs-cobalt/25"
+                      : "border-2 border-fs-cobalt bg-white text-fs-navy hover:bg-fs-tint",
                   )}
                 >
                   {plan.cta}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
-              </div>
+              </motion.div>
             ))}
           </div>
         </div>
       </section>
 
-      {/* ── FAQ (Open Split List — No Stacked Boxes) ───────────────────────── */}
-      <section id="faq" className="landing-deferred-section border-t border-[#E4ECFF] bg-fs-canvas py-20 lg:py-24">
-        <div className="mx-auto grid w-full max-w-[1600px] gap-12 px-5 sm:px-8 lg:grid-cols-12 lg:px-14 xl:px-20">
-          <div className="lg:col-span-4">
-            <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-fs-cobalt">
-              FAQ
-            </p>
-            <h2 className="mt-2.5 text-3xl font-extrabold tracking-tight text-fs-navy">
-              Frequently asked questions
-            </h2>
-            <a
-              href={getWhatsAppUrl(brand.name)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-fs-cobalt transition-colors hover:text-fs-hover"
-            >
-              <MessageCircle className="h-4 w-4" />
-              WhatsApp Support
-              <ArrowRight className="h-3.5 w-3.5" />
+      <section aria-labelledby="landing-final-cta" className="landing-final-cta relative isolate overflow-hidden bg-[#0034c9] px-5 py-16 text-center text-white sm:px-8 sm:py-24">
+        <motion.div {...reveal()} className="relative mx-auto max-w-3xl">
+          <h2 id="landing-final-cta" className="text-balance text-4xl font-extrabold leading-tight tracking-tight text-white sm:text-5xl lg:text-6xl">
+            Ready to put {brand.name} to work?
+          </h2>
+          <p className="mx-auto mt-4 max-w-xl text-pretty text-lg text-white/90">
+            Explore fiscal invoicing, POS, and accounting in free Test Mode. Go live when you’re ready.
+          </p>
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <a href="/auth?mode=signup" className="inline-flex min-h-12 items-center gap-2 rounded-2xl bg-white px-6 py-3 font-bold text-fs-cobalt shadow-lg shadow-blue-950/20 transition-colors hover:bg-fs-tint focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
+              Get Started Free <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </a>
+            <a href={getWhatsAppUrl(brand.name)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-12 items-center gap-2 rounded-2xl border border-white/70 px-6 py-3 font-bold text-white transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
+              <MessageCircle className="h-4 w-4" aria-hidden="true" /> Talk to Sales
             </a>
           </div>
-
-          {/* Native <details> accordion: findable, keyboard-accessible, no JS state */}
-          <div className="divide-y divide-[#D6E4FF] border-y border-[#D6E4FF] lg:col-span-8">
-            {faqs.map((item, idx) => (
-              <details
-                key={item.q}
-                name="landing-faq"
-                open={idx === 0}
-                className="landing-faq-item"
-              >
-                <summary className="landing-faq-summary flex w-full items-center justify-between gap-4 py-5 text-left text-sm font-semibold text-fs-navy transition-colors hover:text-fs-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt">
-                  <span className="flex items-center gap-3.5">
-                    <span className="landing-faq-index font-mono text-xs font-semibold text-fs-navy/35 transition-colors">
-                      {String(idx + 1).padStart(2, "0")}
-                    </span>
-                    <span>{item.q}</span>
-                  </span>
-                  <ChevronDown
-                    className="landing-faq-chevron h-4 w-4 shrink-0 text-fs-cobalt"
-                    aria-hidden="true"
-                  />
-                </summary>
-                <div className="pb-5 pl-8 pr-8 text-sm leading-relaxed text-slate-600">
-                  {item.a}
-                </div>
-              </details>
-            ))}
-          </div>
-        </div>
+        </motion.div>
       </section>
 
       </main>
 
-      {/* ── Footer (Full-Bleed Deep Navy + White-Text Logo) ────────────────── */}
-      <footer className="landing-deferred-footer bg-fs-navy text-blue-100/75">
-        <div className="mx-auto flex w-full max-w-[1600px] flex-col items-center justify-between gap-4 px-5 py-9 text-sm sm:flex-row sm:px-8 lg:px-14 xl:px-20">
+      {/* ── Footer ────────────────── */}
+      <footer className="landing-deferred-footer border-t border-fs-outline bg-white text-fs-navy">
+        <div className="mx-auto flex w-full max-w-[1760px] flex-col items-center justify-between gap-4 px-5 py-9 text-sm sm:flex-row sm:px-8 lg:px-12 xl:px-16">
           <div className="flex items-center gap-4">
             <img
-              src={darkSurfaceLogo}
+              src={lightSurfaceLogo}
               alt={brand.name}
               className="h-7 w-auto object-contain"
             />
-            <span className="text-xs text-blue-200/70">
+            <span className="text-xs text-slate-600">
               © {new Date().getFullYear()} {brand.name}. All rights reserved.
             </span>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-6">
-            <a href="#features" className="font-medium transition-colors hover:text-white">
-              Features
+            <a href={GATEWAY ? "#features" : PRODUCT_ROUTES.catalogue} className="font-medium transition-colors hover:text-fs-cobalt">
+              {GATEWAY ? "Features" : "Products"}
             </a>
-            <a href="#pricing" className="font-medium transition-colors hover:text-white">
+            <a href="#pricing" className="font-medium transition-colors hover:text-fs-cobalt">
               Pricing
             </a>
-            <a href="#faq" className="font-medium transition-colors hover:text-white">
+            <a href="#faq" className="font-medium transition-colors hover:text-fs-cobalt">
               FAQ
             </a>
             <a
               href={getWhatsAppUrl(brand.name)}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 font-bold text-white transition-colors hover:text-[#5C9BFF]"
+              className="inline-flex items-center gap-1.5 font-bold text-fs-cobalt transition-colors hover:text-fs-hover"
             >
-              <MessageCircle className="h-4 w-4 text-[#5C9BFF]" />
+              <MessageCircle className="h-4 w-4 text-fs-cobalt" />
               WhatsApp Support
             </a>
           </div>
         </div>
       </footer>
+      <WhatsAppContact />
     </div>
     </MotionConfig>
   );

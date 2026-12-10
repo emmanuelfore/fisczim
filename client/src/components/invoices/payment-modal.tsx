@@ -35,6 +35,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Loader2 } from "lucide-react";
 import { PaymentReceipt } from "./payment-receipt";
+import type { PaymentReceiptData } from "./payment-receipt-pdf";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 
@@ -73,7 +74,7 @@ export function PaymentModal({
     ? customers?.find((c: any) => c.id === invoice?.customerId)
     : suppliers?.find((s: any) => s.id === invoice?.supplierId);
 
-  const [receiptData, setReceiptData] = useState<any | null>(null);
+  const [receiptData, setReceiptData] = useState<PaymentReceiptData | null>(null);
   const [showReceipt, setShowReceipt] = useState(false);
   const [isPosting, setIsPosting] = useState(false);
 
@@ -166,7 +167,6 @@ export function PaymentModal({
           queryKey: [`/api/companies/${companyId}/supplier-invoices`],
         });
       } else {
-        const payment = result.receipt;
         const unallocatedAmount = Number(result.unallocatedAmount || 0);
         toast({
           title:
@@ -188,12 +188,22 @@ export function PaymentModal({
       // Store payment data for receipt, then close form and show receipt
       if (!isSupplier) {
         const payment = result.receipt;
+        const allocation = result.receiptAllocations?.find(
+          (row: { invoiceId: number }) => row.invoiceId === invoice.id,
+        );
+        const paidOnInvoice = allocation?.amount ?? allocationAmount;
         setReceiptData({
-          ...values,
-          amount: values.amount,
-          currency: invoice.currency || "USD",
-          createdAt: (payment as any)?.createdAt || new Date().toISOString(),
-          balanceDue: Math.max(0, remainingBalance - Number(values.amount)),
+          id: payment?.id,
+          amount: payment?.amount ?? amount,
+          paymentMethod: payment?.paymentMethod ?? values.paymentMethod,
+          reference: payment?.reference ?? values.reference,
+          notes: payment?.notes ?? values.notes,
+          currency: payment?.currency ?? invoice.currency ?? "USD",
+          paymentDate: payment?.paymentDate ?? values.paymentDate,
+          createdAt: payment?.createdAt,
+          allocatedToThisInvoice: paidOnInvoice,
+          previousPayments: allocation?.previousPayments ?? Math.max(0, Number(invoice.total) - remainingBalance),
+          balanceDue: allocation?.balanceDue ?? Math.max(0, remainingBalance - paidOnInvoice),
         });
       }
       onOpenChange(false);

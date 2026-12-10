@@ -84,7 +84,7 @@ export function OrganizationProfile({
                   Organization Identity
                 </CardTitle>
                 <CardDescription className="ml-11 mt-0.5  text-[#64748B]">
-                  Official business registration and regional parameters
+                  Company-wide legal and trading details. Set branch-specific print details under Branches.
                 </CardDescription>
               </div>
             </div>

@@ -13,7 +13,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useCurrencies } from "@/hooks/use-currencies";
 import { useCostCenters } from "@/hooks/use-cost-centers";
 import { useDepartments } from "@/hooks/use-departments";
-import { useCompany } from "@/hooks/use-companies";
+import { useCompany, useUpdateCompany } from "@/hooks/use-companies";
 import { usePartners } from "@/hooks/use-partners";
 import { useTaxConfig } from "@/hooks/use-tax-config";
 import { useToast } from "@/hooks/use-toast";
@@ -90,7 +90,6 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
 import { apiFetch } from "@/lib/api";
 import { resolveMediaUrl } from "@/lib/media";
-import { QuantityInput } from "@/components/ui/quantity-input";
 
 
 type LineItem = {
@@ -124,6 +123,7 @@ export default function CreateInvoicePage() {
   const isDuplicating = !!duplicateId;
 
   const { data: company } = useCompany(companyId);
+  const updateCompany = useUpdateCompany(companyId);
   const { data: partners } = usePartners(companyId);
   const { data: customers } = useCustomers(companyId);
   const { data: products } = useProducts(companyId);
@@ -336,6 +336,24 @@ export default function CreateInvoicePage() {
   const [accountNumber, setAccountNumber] = useState("");
   const [branchCode, setBranchCode] = useState("");
 
+  const saveBankDefaults = async () => {
+    try {
+      await updateCompany.mutateAsync({
+        bankName: bankName.trim(),
+        accountName: accountName.trim(),
+        accountNumber: accountNumber.trim(),
+        branchCode: branchCode.trim(),
+      });
+      toast({ title: "Company bank defaults saved" });
+    } catch (error) {
+      toast({
+        title: "Could not save company bank defaults",
+        description: error instanceof Error ? error.message : undefined,
+        variant: "destructive",
+      });
+    }
+  };
+
   // Effect to load defaults from company once per company for new invoices
   const companyDefaultsAppliedRef = useRef<number | null>(null);
   useEffect(() => {
@@ -385,6 +403,7 @@ export default function CreateInvoicePage() {
   const [newCustomerAddress, setNewCustomerAddress] = useState("");
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [open, setOpen] = useState(false);
+  const [unitPriceDraft, setUnitPriceDraft] = useState<{ lineId: string; value: string } | null>(null);
   const [openRowIndex, setOpenRowIndex] = useState<number | null>(null);
 
   const [customerSearch, setCustomerSearch] = useState("");
@@ -1205,16 +1224,12 @@ export default function CreateInvoicePage() {
             <div className="grid gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(320px,3fr)]">
               <div className="space-y-4">
                 {/* Invoice Details Header */}
-                <div className="rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-                  <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <div className="rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-base font-semibold text-[var(--platform-navy,#0F172A)]">
                         Invoice Setup
                       </h3>
-                      <p className=" text-muted-foreground">
-                        Document identifiers, dates, currency, and fiscal device
-                        details.
-                      </p>
                       <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-[#64748B]">
                         {searchParams.get("type") === "quote" ||
                         existingInvoice?.status === "quote"
@@ -1254,34 +1269,9 @@ export default function CreateInvoicePage() {
                           Tax Inclusive
                         </Button>
                       </div>
-                      <p className="text-xs text-[#64748B]">
-                        Tax calculation method
-                      </p>
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3 xl:grid-cols-4">
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
-                        Invoice No
-                      </Label>
-                      <div className="h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 font-mono text-xs font-bold text-slate-700">
-                        {isEditing && existingInvoice
-                          ? existingInvoice.invoiceNumber
-                          : "[Auto-Generated]"}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
-                        Fiscal Day
-                      </Label>
-                      <div className="h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 font-mono text-xs font-bold text-slate-700">
-                        {isEditing && existingInvoice
-                          ? existingInvoice.fiscalDayNo || "-"
-                          : "[Auto-Generated]"}
-                      </div>
-                    </div>
-
+                  <div className="grid gap-3 sm:grid-cols-3">
                     <div className="space-y-1.5">
                       <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
                         Date
@@ -1329,6 +1319,10 @@ export default function CreateInvoicePage() {
                       </Select>
                     </div>
 
+                  </div>
+                  <details className="mt-3 border-t border-slate-100 pt-2">
+                    <summary className="cursor-pointer text-sm font-medium text-slate-700">More invoice details</summary>
+                    <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <div className="space-y-1.5">
                       <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
                         Department
@@ -1461,44 +1455,43 @@ export default function CreateInvoicePage() {
                         {company?.fdmsDeviceId || "Not Registered"}
                       </div>
                     </div>
-                  </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                        Invoice No
+                      </Label>
+                      <div className="h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 font-mono text-xs font-bold text-slate-700">
+                        {isEditing && existingInvoice
+                          ? existingInvoice.invoiceNumber
+                          : "[Auto-Generated]"}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                        Fiscal Day
+                      </Label>
+                      <div className="h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 font-mono text-xs font-bold text-slate-700">
+                        {isEditing && existingInvoice
+                          ? existingInvoice.fiscalDayNo || "-"
+                          : "[Auto-Generated]"}
+                      </div>
+                    </div>
+
+                    </div>
+                  </details>
                 </div>
 
                 {/* Seller & Buyer Section */}
-                <div className="rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-                  <div className="mb-4">
-                    <h3 className="text-base font-semibold text-[var(--platform-navy,#0F172A)]">
-                      Seller & Buyer
-                    </h3>
-                    <p className=" text-muted-foreground">
-                      Confirm the issuing company and select the customer for
-                      this invoice.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-[0.9fr_1.1fr]">
-                    {/* Seller Details */}
-                    <div className="rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-slate-50/70 p-4">
-                      <div className="mb-3 flex items-center gap-2">
-                        <div className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-blue-50">
-                          <svg
-                            className="h-4 w-4 text-blue-600"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth={2}
-                              d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"
-                            />
-                          </svg>
-                        </div>
-                        <h4 className=" font-semibold text-[var(--platform-navy,#0F172A)]">
-                          Seller
-                        </h4>
-                      </div>
-                      <div className="flex gap-4 items-start">
+                <div className="rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                  <div className="grid gap-4 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] sm:items-start">
+                    <details className="min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5">
+                      <summary className="cursor-pointer text-xs font-medium text-slate-600">
+                        Seller
+                        <span className="ml-2 break-words text-sm font-semibold text-slate-900">
+                          {company?.tradingName || company?.name || "Company details"}
+                        </span>
+                      </summary>
+                      <div className="mt-3 flex flex-wrap items-start gap-3">
                         {company?.logoUrl && (
                           <div className="flex-shrink-0">
                             <img
@@ -1513,11 +1506,6 @@ export default function CreateInvoicePage() {
                           </div>
                         )}
                         <div className="flex-1 space-y-2">
-                          <h4 className="text-base font-semibold text-[var(--platform-navy,#0F172A)]">
-                            {company?.tradingName ||
-                              company?.name ||
-                              "Company Name"}
-                          </h4>
                           <div className="space-y-1.5 text-xs text-[#64748B]">
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                               <p>
@@ -1554,32 +1542,12 @@ export default function CreateInvoicePage() {
                           </div>
                         </div>
                       </div>
-                    </div>
-
-                    {/* Buyer Details */}
-                    <div className="rounded-2xl border border-blue-100 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-                      <div className="mb-3 flex items-center gap-2">
-                        <div className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-green-50">
-                          <svg
-                            className="h-4 w-4 text-green-600"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              strokeWidth={2}
-                              d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-                            />
-                          </svg>
-                        </div>
-                        <h4 className=" font-semibold text-[var(--platform-navy,#0F172A)]">Buyer</h4>
-                      </div>
+                    </details>
+                    <div className="min-w-0">
                       <div className="space-y-3">
                         <div className="space-y-2">
-                          <Label className="block text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
-                            Select Customer
+                          <Label className="block text-xs font-medium text-slate-600">
+                            Customer
                           </Label>
                           <div className="flex gap-2">
                             <Popover open={open} onOpenChange={setOpen}>
@@ -1588,14 +1556,11 @@ export default function CreateInvoicePage() {
                                   variant="outline"
                                   role="combobox"
                                   aria-expanded={open}
-                                  className="h-11 flex-1 justify-between rounded-xl border-slate-200 bg-white "
+                                  className="h-10 min-w-0 flex-1 justify-between overflow-hidden rounded-lg border-slate-200 bg-white"
                                 >
-                                  {customerId
-                                    ? customers?.find(
-                                        (customer) =>
-                                          customer.id.toString() === customerId,
-                                      )?.name
-                                    : "Select a client or search..."}
+                                  <span className="min-w-0 truncate">
+                                    {selectedCustomer?.name || "Select customer"}
+                                  </span>
                                   <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                                 </Button>
                               </PopoverTrigger>
@@ -1694,7 +1659,7 @@ export default function CreateInvoicePage() {
                             <Button
                               type="button"
                               variant="outline"
-                              className="h-11 shrink-0 gap-2 rounded-xl border-blue-200 bg-blue-50 px-3 text-blue-700 hover:bg-blue-100 hover:text-blue-800"
+                              className="h-10 shrink-0 gap-2 rounded-lg border-blue-200 bg-blue-50 px-3 text-blue-700 hover:bg-blue-100 hover:text-blue-800"
                               disabled={isLockedByOther}
                               onClick={() => {
                                 setNewCustomerName(customerSearch.trim());
@@ -1716,11 +1681,9 @@ export default function CreateInvoicePage() {
                             );
                             if (!c) return null;
                             return (
-                              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                                <h4 className="mb-2 text-base font-semibold text-[var(--platform-navy,#0F172A)]">
-                                  {c.name}
-                                </h4>
-                                <div className="space-y-1.5 text-xs text-[#64748B]">
+                              <details className="text-xs text-slate-600">
+                                <summary className="cursor-pointer font-medium">Billing details</summary>
+                                <div className="mt-2 space-y-1.5 rounded-lg bg-slate-50 p-3">
                                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                     <p>
                                       <span className="font-medium text-slate-500">
@@ -1752,7 +1715,7 @@ export default function CreateInvoicePage() {
                                     {c.email} {c.phone && `| ${c.phone}`}
                                   </p>
                                 </div>
-                              </div>
+                              </details>
                             );
                           })()}
                       </div>
@@ -1761,33 +1724,9 @@ export default function CreateInvoicePage() {
                 </div>
 
                 {/* Invoice Items Section */}
-                <div className="rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                <div className="rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
                   <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-blue-50">
-                        <svg
-                          className="h-4 w-4 text-blue-600"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            strokeWidth={2}
-                            d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"
-                          />
-                        </svg>
-                      </div>
-                      <div>
-                        <h3 className="text-base font-semibold text-[var(--platform-navy,#0F172A)]">
-                          Items
-                        </h3>
-                        <p className=" text-muted-foreground">
-                          Add products, services, tax, and discounts.
-                        </p>
-                      </div>
-                    </div>
+                    <h3 className="text-base font-semibold tracking-tight text-slate-950">Line items</h3>
                     <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 mt-1 sm:mt-0">
                       <Button
                         variant="outline"
@@ -1831,23 +1770,23 @@ export default function CreateInvoicePage() {
                     </div>
                   </div>
                   <div className="md:overflow-x-auto rounded-2xl border border-slate-200 bg-slate-50 md:bg-white">
-                    <Table className="block md:table" data-mobile-cards="false">
+                    <Table aria-label="Invoice line items" className="block md:table md:min-w-[540px] md:table-fixed" data-mobile-cards="false">
                       <TableHeader className="hidden md:table-header-group bg-slate-50 border-b border-slate-100">
                         <TableRow className="hover:bg-slate-50">
                           <TableHead className="pl-4">
                             Item & Description
                           </TableHead>
-                          <TableHead className="w-[140px] text-center">
+                          <TableHead className="w-20 px-2 text-center">
                             Qty
                           </TableHead>
-                          <TableHead className="w-[320px] text-right">
-                            Price
+                          <TableHead className="w-28 pl-2 pr-5 text-right">
+                            Unit price
                           </TableHead>
-                          <TableHead className="w-[100px] text-right">
-                            VAT Amt
+                          <TableHead className="w-24 px-2 text-right">
+                            Tax
                           </TableHead>
-                          <TableHead className="w-[110px] text-right">
-                            Amount
+                          <TableHead className="w-28 pl-2 pr-3 text-right">
+                            Total
                           </TableHead>
                           <TableHead className="w-[50px]"></TableHead>
                         </TableRow>
@@ -1911,11 +1850,11 @@ export default function CreateInvoicePage() {
                                   </Button>
                                 </td>
 
-                                <TableCell className="col-span-2 block md:table-cell align-top py-0 md:py-3 pl-0 md:pl-4 border-none md:border-b">
+                                <TableCell className="col-span-2 block min-w-0 md:table-cell align-top py-0 md:py-3 px-0 md:pl-4 md:pr-2 border-none md:border-b">
                                   <div className="md:hidden text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Item & Description</div>
                                   <div className="flex flex-col gap-2">
                                     {isDiscountLine(item) ? (
-                                      <div className="flex h-9 items-center rounded-xl border border-dashed border-rose-200 bg-rose-50 px-3 text-[13px] font-medium text-rose-700">
+                                      <div className="flex h-11 items-center rounded-lg border border-dashed md:h-10 border-rose-200 bg-rose-50 px-3 text-[13px] font-medium text-rose-700">
                                         Discount adjustment
                                       </div>
                                     ) : (
@@ -1930,12 +1869,13 @@ export default function CreateInvoicePage() {
                                           variant="outline"
                                           role="combobox"
                                           className={cn(
-                                            "h-auto min-h-[36px] py-1.5 w-full justify-between overflow-hidden rounded-xl bg-white px-3 font-medium text-[13px]",
+                                            "h-11 min-h-11 w-full min-w-0 justify-between overflow-hidden rounded-lg bg-white px-3 text-sm font-medium md:h-10 md:min-h-10",
                                             !item.productId &&
                                               "text-muted-foreground",
                                           )}
+                                          aria-expanded={openRowIndex === index}
                                         >
-                                          <div className="flex flex-col items-start overflow-hidden w-full text-left">
+                                          <div className="flex min-w-0 flex-col items-start overflow-hidden text-left">
                                             <span className="truncate w-full block">
                                               {item.productId
                                                 ? products?.find(
@@ -2174,10 +2114,11 @@ export default function CreateInvoicePage() {
                                     )}
                                   </div>
                                 </TableCell>
-                                <TableCell className="col-span-1 block md:table-cell align-top py-0 md:py-3 mt-4 md:mt-0 border-none md:border-b pr-2 md:pr-4">
+                                <TableCell className="col-span-1 block md:table-cell align-top py-0 md:py-3 mt-4 md:mt-0 border-none md:border-b px-0 pr-2 md:px-2">
                                   <div className="md:hidden text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Qty</div>
-                                  <QuantityInput
+                                  <Input
                                     type="number"
+                                    aria-label="Quantity"
                                     min="1"
                                     value={item.quantity}
                                     onChange={(e) =>
@@ -2187,17 +2128,19 @@ export default function CreateInvoicePage() {
                                         parseFloat(e.target.value) || 0,
                                       )
                                     }
-                                    className="h-9 w-full rounded-xl border-slate-100 bg-slate-50/50 px-2 text-center font-semibold transition-all hover:border-slate-200 focus:border-primary focus:bg-white"
+                                    className="h-11 min-w-0 appearance-none rounded-lg px-2 text-center tabular-nums md:h-10 [&::-webkit-inner-spin-button]:appearance-none"
                                   />
                                 </TableCell>
-                                <TableCell className="col-span-1 block md:table-cell align-top py-0 md:py-3 mt-4 md:mt-0 border-none md:border-b pl-2 md:pl-4">
+                                <TableCell className="col-span-1 block md:table-cell align-top py-0 md:py-3 mt-4 md:mt-0 border-none md:border-b px-0 pl-2 md:px-2">
                                   <div className="md:hidden text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">{isDiscountLine(item) ? "Discount Amount" : "Price"}</div>
                                   <Input
                                     type="number"
                                     step="0.01"
                                     aria-label={isDiscountLine(item) ? "Discount amount" : "Price"}
-                                    value={Number(item.unitPrice)}
+                                    value={unitPriceDraft?.lineId === item.localId ? unitPriceDraft.value : Number(item.unitPrice).toFixed(2)}
+                                    onFocus={(e) => setUnitPriceDraft({ lineId: item.localId, value: e.target.value })}
                                     onChange={(e) => {
+                                      setUnitPriceDraft({ lineId: item.localId, value: e.target.value });
                                       const value = parseFloat(e.target.value) || 0;
                                       updateItem(
                                         item.localId,
@@ -2206,6 +2149,7 @@ export default function CreateInvoicePage() {
                                       );
                                     }}
                                     onBlur={(e) => {
+                                      setUnitPriceDraft(null);
                                       const val =
                                         parseFloat(e.target.value) || 0;
                                       updateItem(
@@ -2216,25 +2160,23 @@ export default function CreateInvoicePage() {
                                           : parseFloat(val.toFixed(2)),
                                       );
                                     }}
-                                    className="h-9 w-full rounded-xl border-slate-100 bg-slate-50/50 px-2 text-right font-mono font-semibold transition-all hover:border-slate-200 focus:border-primary focus:bg-white"
+                                    className="h-11 min-w-0 appearance-none rounded-lg px-3 text-right tabular-nums md:h-10 [&::-webkit-inner-spin-button]:appearance-none"
                                   />
                                 </TableCell>
-                                <TableCell className="col-span-1 block md:table-cell align-top py-0 md:py-3 mt-4 md:mt-0 pt-4 md:pt-0 text-left md:text-right font-mono font-semibold text-slate-500 border-none md:border-b border-t border-slate-100 md:border-t-0 border-dashed md:border-solid">
+                                <TableCell className="col-span-1 block md:table-cell align-top py-0 md:py-3 mt-4 md:mt-0 pt-4 md:px-2 md:pt-3 text-left md:text-right tabular-nums font-semibold text-slate-500 border-none md:border-b border-t border-slate-100 md:border-t-0 border-dashed md:border-solid">
                                   <div className="md:hidden text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">VAT Amount</div>
-                                  <div className="h-9 flex items-center justify-start md:justify-end">
-                                    {vatAmt > 0
-                                      ? `${currentSymbol}${vatAmt.toFixed(2)}`
-                                      : "-"}
+                                  <div className="h-10 flex items-center justify-start break-all md:justify-end">
+                                    <span>{currentSymbol}{vatAmt.toFixed(2)}</span>
                                   </div>
                                 </TableCell>
-                                <TableCell className="col-span-1 block md:table-cell text-left md:text-right font-bold font-mono text-slate-900 align-top py-0 md:py-3 pr-0 md:pr-4 mt-4 md:mt-0 pt-4 md:pt-0 border-none md:border-b border-t border-slate-100 md:border-t-0 border-dashed md:border-solid">
+                                <TableCell className="col-span-1 block md:table-cell text-left md:text-right font-semibold tabular-nums text-slate-900 align-top py-0 md:py-3 pr-0 md:pr-3 mt-4 md:mt-0 pt-4 border-none md:border-b border-t border-slate-100 md:border-t-0 border-dashed md:border-solid md:pt-3">
                                   <div className="md:hidden text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Total Amount</div>
-                                  <div className="h-9 flex items-center justify-start md:justify-end">
-                                    {totalAmt.toFixed(2)}
+                                  <div className="h-10 flex items-center justify-start break-all md:justify-end">
+                                    <span>{currentSymbol}{totalAmt.toFixed(2)}</span>
                                   </div>
                                 </TableCell>
                                 <TableCell className="hidden md:table-cell align-top py-3 border-none md:border-b">
-                                  <div className="h-9 flex items-center justify-center">
+                                  <div className="h-10 flex items-center justify-center">
                                     <Button
                                       variant="ghost"
                                       size="icon"
@@ -2403,6 +2345,19 @@ export default function CreateInvoicePage() {
                           />
                         </div>
                       </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={
+                          !company ||
+                          updateCompany.isPending ||
+                          ![bankName, accountName, accountNumber, branchCode].some((value) => value.trim())
+                        }
+                        onClick={saveBankDefaults}
+                      >
+                        {updateCompany.isPending ? "Saving…" : "Save as company default"}
+                      </Button>
                     </div>
                   </div>
                 </div>
@@ -2525,11 +2480,11 @@ export default function CreateInvoicePage() {
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between rounded-xl bg-blue-50 px-4 py-3">
-                      <span className="text-base font-bold text-[var(--platform-navy,#0F172A)]">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl bg-[var(--platform-navy,#0F172A)] px-4 py-3 text-white">
+                      <span className="text-sm font-semibold text-white/90">
                         Total Amount
                       </span>
-                      <span className="font-mono text-2xl font-bold text-[var(--platform-navy,#0F172A)]">
+                      <span className="break-all text-3xl font-semibold tracking-tight tabular-nums text-white">
                         {currentSymbol}
                         {total.toFixed(2)}
                       </span>

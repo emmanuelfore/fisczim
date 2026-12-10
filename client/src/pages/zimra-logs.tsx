@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import {
@@ -131,6 +132,10 @@ export default function ZimraLogs() {
         (statusFilter === "error" && !isSuccess);
       return matchesSearch && matchesEndpoint && matchesStatus;
     }) || [];
+  const filteredLogsPage = useListPagination(filteredLogs, [companyId, search, endpointFilter, statusFilter]);
+
+  const seqEntries: any[] = seqReport?.entries || [];
+  const sequencePage = useListPagination(seqEntries, [companyId]);
 
   if (isLoadingCompanies)
     return (
@@ -139,7 +144,6 @@ export default function ZimraLogs() {
       </Layout>
     );
 
-  const seqEntries: any[] = seqReport?.entries || [];
   const gapCount: number = seqReport?.gaps || 0;
 
   return (
@@ -270,7 +274,7 @@ export default function ZimraLogs() {
                           </TableCell>
                         </TableRow>
                       ) : (
-                        filteredLogs.map((log: any) => (
+                        filteredLogsPage.rows.map((log: any) => (
                           <TableRow key={log.id}>
                             <TableCell className="font-mono text-xs">
                               {format(
@@ -427,6 +431,7 @@ export default function ZimraLogs() {
                       )}
                     </TableBody>
                   </Table>
+                  <ListPagination {...filteredLogsPage.controls} />
                 </div>
               </CardContent>
             </Card>
@@ -481,7 +486,7 @@ export default function ZimraLogs() {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {seqEntries.map((entry: any, idx: number) => {
+                        {sequencePage.rows.map((entry: any, idx: number) => {
                           const hasIssues = entry.issues?.length > 0;
                           const hasZimraErrors = entry.validationErrors?.some(
                             (e: string) => e.startsWith("[Red]"),
@@ -497,7 +502,7 @@ export default function ZimraLogs() {
                           return (
                             <TableRow key={entry.logId} className={rowClass}>
                               <TableCell className="text-xs text-muted-foreground font-mono">
-                                {idx + 1}
+                                {sequencePage.controls.start + idx + 1}
                               </TableCell>
                               <TableCell className="font-mono text-xs whitespace-nowrap">
                                 {entry.timestamp
@@ -616,6 +621,7 @@ export default function ZimraLogs() {
                         })}
                       </TableBody>
                     </Table>
+                    <ListPagination {...sequencePage.controls} />
                   </div>
                 )}
               </CardContent>

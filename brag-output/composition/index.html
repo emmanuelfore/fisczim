@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>FiscalStack Accounting</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:1920px;height:1080px;overflow:hidden;font-family:Outfit,"Segoe UI",sans-serif}#film{position:relative;width:1920px;height:1080px;overflow:hidden;background:#0b1340;color:#fff}.scene{position:absolute;inset:0;display:flex;align-items:center;padding:104px;gap:72px;background:#0b1340}.brand{display:flex;align-items:center;gap:15px;font-size:29px;font-weight:700}.brand img{width:48px;height:48px;object-fit:contain;background:#fff;border-radius:12px;padding:5px}.mast{position:absolute;top:75px;left:104px}.left{width:540px;flex:none}.tag{font-size:23px;font-weight:700;letter-spacing:3px;text-transform:uppercase;color:#b8ccff;margin-bottom:24px}h1,h2,p{margin:0}h1,h2{font-weight:750;font-size:76px;line-height:1.03;letter-spacing:-3px;text-wrap:balance}p{font-size:32px;line-height:1.35;color:#d1ddff;margin-top:29px}.window{position:relative;flex:1;min-width:0;border:1px solid #b8ccff;border-radius:25px;background:#f4f8ff;color:#0b1340;box-shadow:0 35px 90px #050923;padding:34px;overflow:hidden}.top{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #d3dfff;padding-bottom:20px;margin-bottom:28px;font-size:23px;font-weight:700}.demo{font-size:22px;background:#dfe9ff;padding:8px 13px;border-radius:7px;color:#243a70}.title{font-size:43px;font-weight:750;margin-bottom:23px}.fields{display:grid;grid-template-columns:1fr 1fr;gap:19px;margin-bottom:24px}.field{border:1px solid #c8d8f7;background:white;border-radius:10px;padding:14px 16px;font-size:28px}.field small{display:block;color:#455778;font-size:21px;margin-bottom:5px}table{width:100%;border-collapse:collapse;background:white;font-size:28px;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:17px 13px;border-bottom:1px solid #d7e2f8}th{background:#e8f0ff;color:#34496f;font-size:22px}td.num,th.num{text-align:right}tfoot td{font-weight:750}.actions{display:flex;justify-content:flex-end;gap:12px;margin-top:26px}.button{border-radius:10px;background:#0047ff;color:white;font-size:22px;font-weight:700;padding:15px 23px}.secondary{background:#e2ebff;color:#172d62}.pointer{position:absolute;right:36px;bottom:28px;border-left:19px solid white;border-top:11px solid transparent;border-bottom:11px solid transparent;filter:drop-shadow(0 2px 3px #0b1340);transform:rotate(38deg);opacity:0}.focus td{background:#e3edff}.reports{display:grid;grid-template-columns:1fr 1fr;gap:17px}.report{background:#fff;border:1px solid #cbdafa;border-radius:15px;padding:25px;min-height:150px}.report b{display:block;font-size:28px;margin:12px 0 4px}.report span{font-size:21px;color:#455778}.glyph{font-size:20px;color:#003bcc;font-weight:800}.outro{justify-content:center;text-align:center;background:#0b1340}.outro .brand{justify-content:center;font-size:38px;margin-bottom:32px}.outro .brand img{width:64px;height:64px}.outro h2{font-size:130px;letter-spacing:-6px}.outro p{font-size:37px}.accent{color:#a9c2ff}
+</style>
+<script src="assets/gsap.min.js"></script></head>
+<body><main id="film" data-composition-id="film" data-width="1920" data-height="1080" data-start="0" data-duration="24">
+<section id="intro" data-start="0" data-duration="3.27" data-track-index="0" class="clip scene"><div class="mast brand"></div><div class="left"><div class="tag">Accounting</div><h1>From journal to financial statements</h1></div><div class="window journal"></div></section>
+<section id="journal" data-start="3.27" data-duration="5.47" data-track-index="0" class="clip scene"><div class="mast brand"></div><div class="left"><div class="tag">Journal vouchers</div><h2>Post a journal voucher</h2><p>Record matching debits and credits.</p></div><div class="window journal"></div></section>
+<section id="ledger" data-start="8.74" data-duration="4.37" data-track-index="0" class="clip scene"><div class="mast brand"></div><div class="left"><div class="tag">General Ledger</div><h2>Trace a transaction</h2><p>Find the posting by its reference.</p></div><div class="window"><div class="top">Accounting / General Ledger <span class="demo">Fictional demo data</span></div><div class="title">General Ledger</div><div class="fields"><div class="field"><small>Account</small>All Accounts</div><div class="field"><small>Period</small>November 2026</div></div><table><thead><tr><th>Reference</th><th>Account</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody><tr class="focus"><td>DEMO-JV-01</td><td>Office Supplies</td><td class="num">120.00</td><td class="num">0.00</td></tr><tr class="focus"><td>DEMO-JV-01</td><td>Cash at Bank</td><td class="num">0.00</td><td class="num">120.00</td></tr></tbody></table></div></section>
+<section id="reports" data-start="13.11" data-duration="7.08" data-track-index="0" class="clip scene"><div class="mast brand"></div><div class="left"><div class="tag">Financial reporting</div><h2>Review your financial reports</h2></div><div class="window"><div class="top">Accounting / Reports</div><div class="title">Financial Reports</div><div class="reports"><div class="report"><div class="glyph">≡</div><b>Trial Balance</b><span>Check account balances</span></div><div class="report"><div class="glyph">↗</div><b>Profit &amp; Loss</b><span>Review revenue and expenses</span></div><div class="report"><div class="glyph">▤</div><b>Balance Sheet</b><span>Review assets and liabilities</span></div><div class="report"><div class="glyph">⇄</div><b>Cash Flow Statement</b><span>Follow cash in and out</span></div></div></div></section>
+<section id="outro" data-start="20.19" data-duration="3.81" data-track-index="0" class="clip scene outro"><div><div class="brand"></div><h2>Accounting</h2><p>Journal vouchers <span class="accent">·</span> General Ledger <span class="accent">·</span> Financial reports</p></div></section>
+<audio id="music" class="clip" data-start="0" data-duration="24" data-track-index="10" data-volume="0.32" src="assets/bed.mp3"></audio>
+<audio id="click" class="clip" data-start="7.64" data-duration="0.18" data-track-index="11" data-volume="0.55" src="assets/click.ogg"></audio>
+</main>
+<script>
+const brand = '<img src="assets/fiscalstack-logo.png" alt="">FiscalStack';
+document.querySelectorAll('.brand').forEach(element => { element.innerHTML = brand; });
+const journal = '<div class="top">Accounting / Journal Vouchers <span class="demo">Fictional demo data</span></div><div class="title">New Journal Voucher</div><div class="fields"><div class="field"><small>Reference</small>DEMO-JV-01</div><div class="field"><small>Description</small>Office supplies</div></div><table><thead><tr><th>Account</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody><tr><td>Office Supplies</td><td class="num">120.00</td><td class="num">0.00</td></tr><tr><td>Cash at Bank</td><td class="num">0.00</td><td class="num">120.00</td></tr></tbody><tfoot><tr><td>Total</td><td class="num">120.00</td><td class="num">120.00</td></tr></tfoot></table><div class="actions"><div class="button secondary">Save Draft</div><div class="button post">Post Now</div></div><div class="pointer"></div>';
+document.querySelectorAll('.journal').forEach(element => { element.innerHTML = journal; });
+const timeline = gsap.timeline({paused:true});
+timeline.to('#intro .window', {y:-9, duration:2.7, ease:'sine.inOut'}, 0);
+function reveal(next,time) {
+
+
+  timeline.fromTo(next+' .window, '+next+' .left, '+next+' > div:first-child:not(.mast)',{y:24,opacity:.25},{y:0,opacity:1,duration:.42,ease:'power2.out',immediateRender:false},time);
+}
+reveal('#journal',3.27);
+timeline.fromTo('#journal .pointer',{x:52,y:39,opacity:0},{x:-28,y:-12,opacity:1,duration:.64,ease:'power2.out',immediateRender:false},7);
+timeline.to('#journal .pointer',{scale:.72,duration:.09,yoyo:true,repeat:1},7.64);
+timeline.to('#journal .post',{backgroundColor:'#0031b5',duration:.12,yoyo:true,repeat:1},7.64);
+// beat-locked: 8.74s
+reveal('#ledger',8.74);
+// beat-locked: 13.11s
+reveal('#reports',13.11);
+reveal('#outro',20.19);
+timeline.to({}, {duration:0.01}, 23.99);
+window.__timelines = {film: timeline};
+</script></body></html>
+
+
+

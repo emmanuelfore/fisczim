@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -28,6 +29,7 @@ import { Badge } from "@/components/ui/badge";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { useState } from "react";
+import { useSearch } from "wouter";
 import {
   Dialog,
   DialogContent,
@@ -105,7 +107,8 @@ const emptyVoucherLine = (): VoucherLine => ({
 });
 
 export default function AccountingJournalPage() {
-  const [isVoucherOpen, setIsVoucherOpen] = useState(false);
+  const search = useSearch();
+  const [isVoucherOpen, setIsVoucherOpen] = useState(() => new URLSearchParams(search).get("new") === "1");
   const [postingDraftId, setPostingDraftId] = useState<number | null>(null);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -166,6 +169,9 @@ export default function AccountingJournalPage() {
   const canSubmitVoucher = canPostJournal;
   const hasDirectAccess =
     canPostJournal && !requiresApproval("journal_post", voucherTotal);
+  const draftPage = useListPagination(drafts?.filter((draft) => draft.status === "DRAFT"), [companyId]);
+  const entryPage = useListPagination(entries, [companyId, fromDate, toDate]);
+
   const getDraftTotal = (draft: JournalDraft) =>
     draft.lines
       .filter((line) => line.type === "DEBIT")
@@ -392,7 +398,7 @@ export default function AccountingJournalPage() {
               </Button>
             )}
           </div>
-          <Dialog open={isVoucherOpen} onOpenChange={setIsVoucherOpen}>
+          <Dialog open={canCreateJournal && isVoucherOpen} onOpenChange={setIsVoucherOpen}>
             <DialogTrigger asChild>
               <Button
                 className="w-full sm:w-auto h-11 px-6 rounded-xl font-bold bg-primary hover:bg-primary/90 text-white shadow-lg shadow-primary/20 transition-all active:scale-95 flex items-center justify-center gap-2"
@@ -691,9 +697,7 @@ export default function AccountingJournalPage() {
             <CardContent className="p-0 overflow-x-auto">
               {/* Mobile Card View */}
               <div className="grid grid-cols-1 gap-4 p-4 md:hidden bg-amber-50/20">
-                {drafts
-                  .filter((draft) => draft.status === "DRAFT")
-                  .map((draft) => {
+                {draftPage.rows.map((draft) => {
                     const debit = draft.lines
                       .filter((line) => line.type === "DEBIT")
                       .reduce((sum, line) => sum + Number(line.amount), 0);
@@ -765,9 +769,7 @@ export default function AccountingJournalPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {drafts
-                    .filter((draft) => draft.status === "DRAFT")
-                    .map((draft) => {
+                  {draftPage.rows.map((draft) => {
                       const debit = draft.lines
                         .filter((line) => line.type === "DEBIT")
                         .reduce((sum, line) => sum + Number(line.amount), 0);
@@ -815,6 +817,7 @@ export default function AccountingJournalPage() {
                 </TableBody>
                 </Table>
               </div>
+              <ListPagination {...draftPage.controls} />
             </CardContent>
           </Card>
         )}
@@ -851,7 +854,7 @@ export default function AccountingJournalPage() {
               </CardContent>
             </Card>
           ) : (
-            entries?.map((entry) => (
+            entryPage.rows.map((entry) => (
               <Card
                 key={entry.id}
                 className="border-slate-200/60 shadow-sm overflow-hidden rounded-2xl group hover:shadow-md transition-all duration-300"
@@ -962,6 +965,7 @@ export default function AccountingJournalPage() {
             ))
           )}
         </div>
+        <ListPagination {...entryPage.controls} />
       </div>
     </Layout>
   );

@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useOrderStatus, useUpdateOrderStatus } from "@/hooks/use-invoices";
@@ -41,6 +42,7 @@ export default function LiveOrdersPage() {
       o.customerName?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       o.invoiceNumber?.toLowerCase().includes(searchTerm.toLowerCase()),
   );
+  const filteredOrdersPage = useListPagination(filteredOrders, [activeCompanyId, searchTerm]);
 
   const handleStatusUpdate = (orderId: number, status: string) => {
     if (!activeCompanyId) return;
@@ -107,7 +109,7 @@ export default function LiveOrdersPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredOrders?.map((order: any) => (
+                {filteredOrdersPage.rows.map((order: any) => (
                   <TableRow
                     key={order.id}
                     className="group hover:bg-slate-50/50 transition-colors cursor-pointer"
@@ -244,6 +246,7 @@ export default function LiveOrdersPage() {
                 )}
               </TableBody>
             </Table>
+            <ListPagination {...filteredOrdersPage.controls} />
           </CardContent>
         </Card>
       </div>

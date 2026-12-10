@@ -10,7 +10,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "border border-[var(--platform-hover,#1D4ED8)] bg-[var(--platform-cobalt,#2563EB)] text-white shadow-[0_1px_2px_rgba(15,23,42,0.08)] hover:bg-[var(--platform-hover,#1D4ED8)]",
+          "rounded-[var(--workspace-action-radius,10px)] border border-[var(--platform-hover,#1D4ED8)] bg-[var(--platform-cobalt,#2563EB)] [font-weight:var(--workspace-action-weight,600)] text-white shadow-[0_1px_2px_rgba(15,23,42,0.08)] hover:bg-[var(--platform-hover,#1D4ED8)]",
         destructive:
           "border border-red-600 bg-red-600 text-white shadow-[0_1px_2px_rgba(15,23,42,0.08)] hover:bg-red-700",
         outline:

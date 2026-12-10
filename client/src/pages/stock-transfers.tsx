@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -110,6 +111,7 @@ export default function StockTransfersPage() {
     }
     return result;
   }, [statusFilter, transfers, searchTerm]);
+  const filteredTransfersPage = useListPagination(filteredTransfers, [companyId, searchTerm, statusFilter]);
 
   return (
     <Layout>
@@ -221,7 +223,7 @@ export default function StockTransfersPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredTransfers.map((transfer) => (
+                  filteredTransfersPage.rows.map((transfer) => (
                     <tr key={transfer.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors">
                       <td className="p-4 pl-6">
                         <p className="font-mono text-sm font-bold text-slate-900">{transfer.transferNumber}</p>
@@ -283,6 +285,7 @@ export default function StockTransfersPage() {
                 )}
               </tbody>
             </table>
+            <ListPagination {...filteredTransfersPage.controls} />
           </CardContent>
         </Card>
       </div>

@@ -2,6 +2,7 @@
 import { QRCodeSVG } from "qrcode.react";
 import { format } from "date-fns";
 import { resolveMediaUrl } from "@/lib/media";
+import { getReceiptIdentity } from "@shared/receipt-identity";
 
 interface Receipt48Props {
     id?: string;
@@ -17,6 +18,7 @@ interface Receipt48Props {
 
 export function Receipt48({ id = "receipt-48", invoice, company, customer, items, originalInvoice, user, paperSize: paperSizeProp, branch }: Receipt48Props) {
     if (!invoice || !company) return null;
+    const identity = getReceiptIdentity(company, branch);
 
     const receiptItems = items || invoice.items || [];
     const paperSize = paperSizeProp || (company.posSettings?.paperSize as string) || '80mm';
@@ -95,7 +97,7 @@ export function Receipt48({ id = "receipt-48", invoice, company, customer, items
             )}
 
             {/* [2] Taxpayer Name */}
-            <h1 className="text-center font-bold uppercase text-xs mb-1">{company.name}</h1>
+            <h1 className="text-center font-bold uppercase text-xs mb-1">{identity.legalName}</h1>
 
             {/* [3] TIN, [4] VAT No */}
             <div className="text-center mb-1">
@@ -105,23 +107,8 @@ export function Receipt48({ id = "receipt-48", invoice, company, customer, items
 
             {/* [5] Branch & [6] Address */}
             <div className="text-center mb-1">
-                {branch ? (
-                    <>
-                        <p className="font-bold">{branch.name}</p>
-                        <p className="whitespace-pre-wrap">
-                            {[branch.address, branch.city, company.province].filter(Boolean).join(", ")}
-                        </p>
-                    </>
-                ) : (
-                    <>
-                        {company.tradingName && company.tradingName !== company.name && (
-                            <p className="font-bold">{company.tradingName}</p>
-                        )}
-                        <p className="whitespace-pre-wrap">
-                            {[company.address, company.city, company.province].filter(Boolean).join(", ")}
-                        </p>
-                    </>
-                )}
+                {identity.displayName && <p className="font-bold">{identity.displayName}</p>}
+                <p className="whitespace-pre-wrap">{identity.addressLines.join(", ")}</p>
             </div>
 
             {/* [7] Email, [8] Phone */}

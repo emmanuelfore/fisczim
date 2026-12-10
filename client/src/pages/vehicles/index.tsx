@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { Fragment, useMemo, useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -68,6 +69,7 @@ export default function VehiclesPage() {
     status: status === "all" ? undefined : status,
     search: search.trim() || undefined,
   });
+  const vehiclesPage = useListPagination(vehicles, [companyId, search, stage, status]);
   const { data: outstanding = [], isLoading: loadingBalances, isError: balancesError, refetch: refetchBalances } = useVehicleReport<any[]>(companyId, "outstanding");
   const { toast } = useToast();
   const action = useVehicleAction(companyId);
@@ -75,6 +77,7 @@ export default function VehiclesPage() {
   const filtered = Boolean(search.trim()) || stage !== "all" || status !== "all";
   const clearFilters = () => { setSearch(""); setStage("all"); setStatus("all"); };
   const balances = outstanding.filter(row => !overdueOnly || row.overdue > 0);
+  const balancesPage = useListPagination(balances, [companyId, overdueOnly]);
 
   const remind = async (r: any) => {
     const due = r.overdue > 0
@@ -184,7 +187,7 @@ export default function VehiclesPage() {
                   ) : vehicles.length === 0 ? (
                     <TableRow><TableCell colSpan={4} className="text-center py-12 text-slate-600">{filtered ? "No vehicles match these filters." : "No vehicles yet."}</TableCell></TableRow>
                   ) : (
-                    vehicles.map((v) => (
+                    vehiclesPage.rows.map((v) => (
                       <TableRow key={v.id}>
                         <TableCell>
                           <Link href={`/vehicles/${v.id}`} className="font-semibold text-blue-700 hover:underline">{v.year} {v.make} {v.model}</Link>
@@ -203,6 +206,7 @@ export default function VehiclesPage() {
                   )}
                 </TableBody>
               </Table>
+              <ListPagination {...vehiclesPage.controls} />
             </Card>
           </TabsContent>
 
@@ -232,7 +236,7 @@ export default function VehiclesPage() {
                   ) : balances.length === 0 ? (
                     <TableRow><TableCell colSpan={9} className="text-center py-12 text-slate-600">{overdueOnly ? "No overdue balances." : "No outstanding balances."}</TableCell></TableRow>
                   ) : (
-                    balances.map((r: any) => {
+                    balancesPage.rows.map((r: any) => {
                       const expanded = expandedBalance === r.vehicleId;
                       return (
                         <Fragment key={r.vehicleId}>
@@ -281,6 +285,7 @@ export default function VehiclesPage() {
                   )}
                 </TableBody>
               </Table>
+              <ListPagination {...balancesPage.controls} />
             </Card>
           </TabsContent>
         </Tabs>

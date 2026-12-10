@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { cn } from "@/lib/utils";
 import { useState, useRef } from "react";
 import { downloadExcel } from "@/lib/export-utils";
@@ -745,6 +746,7 @@ export default function HREmployees() {
       emp.employeeNumber.toLowerCase().includes(term)
     );
   });
+  const filteredEmployeesPage = useListPagination(filteredEmployees, [companyId, search]);
 
   // Compact staff-file verdict for a row, straight from the summary's fileStatus.
   // Severity order: expired first, then missing required, then expiring, then green.
@@ -1421,7 +1423,7 @@ export default function HREmployees() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredEmployees.map((employee: any) => (
+                    filteredEmployeesPage.rows.map((employee: any) => (
                       <TableRow key={employee.id} className="group hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
                         {canManagePayroll && (
                           <TableCell>
@@ -1563,6 +1565,7 @@ export default function HREmployees() {
                 </TableBody>
               </Table>
             </div>
+            <ListPagination {...filteredEmployeesPage.controls} />
           </CardContent>
         </Card>
 

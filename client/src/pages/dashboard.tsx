@@ -13,8 +13,10 @@ import { buildUrl, api } from "@shared/routes";
 import { useToast } from "@/hooks/use-toast";
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowUp,
-  CheckCircle2,
+  BarChart3,
+  Coins,
+  FileText,
+  ShieldCheck,
   Cloud,
   Package,
   AlertTriangle,
@@ -37,14 +39,6 @@ import {
   Pie,
   Cell,
 } from "recharts";
-
-const PAYMENT_COLORS: Record<string, string> = {
-  CASH: "#2563EB",
-  CARD: "#0EA5B7",
-  MOBILE_PAYMENT: "#F59E0B",
-  BANK_TRANSFER: "#84CC16",
-  OTHER: "#8B5CF6",
-};
 
 type CurrencyAmounts = Record<string, number>;
 
@@ -110,7 +104,7 @@ function formatStatus(
 export default function Dashboard() {
   const { activeCompany } = useActiveCompany();
   const { t } = useI18n();
-  const { selectedBranchId, selectedBranch, branches } = useBranchContext();
+  const { selectedBranchId } = useBranchContext();
   const companyId = activeCompany?.id || 0;
 
   const { data: invoicesResult } = useInvoices(companyId, {
@@ -151,6 +145,17 @@ export default function Dashboard() {
   const useFiscalWorkflow = Boolean(
     deviceStatus?.isConfigured && activeCompany?.vatRegistered !== false,
   );
+  const invoiceStatusData = ([
+    ["FISCALIZED", "#0047ff"],
+    ["PENDING", "#75baff"],
+    ["FAILED", "#dc2626"],
+    ["ISSUED", "#1d7492"],
+    ["DRAFT", "#94a3b8"],
+  ] as const).map(([status, color]) => ({
+    name: t(status),
+    color,
+    value: invoices.filter((invoice) => formatStatus(invoice, useFiscalWorkflow) === status).length,
+  })).filter(({ value }) => value > 0);
 
   const { data: operationalMetrics } = useQuery<any>({
     queryKey: [api.reports.operationalMetrics.path, companyId, selectedBranchId],
@@ -176,37 +181,6 @@ export default function Dashboard() {
     enabled: !!companyId && chartsDeferred,
   });
 
-  const { data: paymentDataRaw = [] } = useQuery<any[]>({
-    queryKey: ["sales-by-payment-method-dashboard", companyId, selectedBranchId],
-    queryFn: async () => {
-      const now = new Date();
-      const start = new Date();
-      start.setDate(now.getDate() - 6);
-      const params = new URLSearchParams({
-        startDate: start.toISOString().slice(0, 10),
-        endDate: now.toISOString().slice(0, 10),
-      });
-      const res = await apiFetch(
-        `/api/reports/charts/sales-by-payment-method/${companyId}?${params.toString()}`,
-      );
-      if (!res.ok) return [];
-      return await res.json();
-    },
-    enabled: !!companyId && chartsDeferred,
-  });
-
-  const { data: abcAnalysis = [] } = useQuery<any[]>({
-    queryKey: ["abc-analysis-dashboard", companyId, selectedBranchId],
-    queryFn: async () => {
-      const res = await apiFetch(
-        `/api/companies/${companyId}/reports/abc-analysis`,
-      );
-      if (!res.ok) return [];
-      return await res.json();
-    },
-    enabled: !!companyId && chartsDeferred,
-  });
-
   const { data: stockAlerts = [] } = useQuery<any[]>({
     queryKey: [api.reports.stockAlerts.path, companyId, selectedBranchId],
     queryFn: async () => {
@@ -218,16 +192,6 @@ export default function Dashboard() {
     },
     enabled: !!companyId,
   });
-  const paymentData = paymentDataRaw.map((row: any) => {
-    const rawName = String(row.method || "OTHER").toUpperCase();
-    return {
-      name: rawName.replace(/\s+/g, "_"),
-      label: rawName.replace(/_/g, " "),
-      value: Number(row.count || 0),
-      byCurrency: row.byCurrency || {},
-    };
-  });
-  const paymentTotal = paymentData.reduce((acc, p) => acc + p.value, 0);
   const configuredCurrencyCodes = (currencies || [])
     .filter((c: any) => c.isActive !== false)
     .map((c: any) => String(c.code || "").toUpperCase())
@@ -301,142 +265,38 @@ export default function Dashboard() {
 
   return (
     <Layout>
-      <div className="space-y-5">
-        {branches.length > 1 && (
-          <div className="flex items-center gap-2 text-sm text-[#475569]">
-            <span className="font-semibold text-[var(--platform-navy,#0F172A)]">{t("Dashboard")}</span>
-            <span aria-hidden="true">·</span>
-            <span>
-              {selectedBranch
-                ? t("{branch} branch", { branch: selectedBranch.name })
-                : t("All branches")}
-            </span>
-          </div>
-        )}
-        <div className="-mt-1 space-y-4">
-          <section className="mt-0 mb-0 flex justify-end">
-            <div className="flex flex-wrap justify-end gap-2">
-              <Link href="/invoices/new">
-                <Button className="h-10 w-[148px] rounded-[10px] bg-[var(--platform-cobalt,#2563EB)] hover:bg-[var(--platform-hover,#1D4ED8)] text-white font-semibold ">
-                  {t("Create Invoice")}
-                </Button>
-              </Link>
-            </div>
-          </section>
-
-          <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-            <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
-              <div className="flex items-start justify-between">
-                <p className=" font-semibold text-[#64748B]">{t("Total Sales")}</p>
-                <div className="flex items-center gap-2">
-                  <svg
-                    width="56"
-                    height="20"
-                    viewBox="0 0 56 20"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M1 14L10 10L19 12L28 7L37 9L46 4L55 6"
-                      stroke="#F59E0B"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  <div className="h-9 w-9 rounded-[10px] bg-[var(--platform-tint,#EFF6FF)] border border-[var(--platform-outline,#DBEAFE)] flex items-center justify-center text-[var(--platform-hover,#1D4ED8)]  font-extrabold">
-                    $
-                  </div>
-                </div>
-              </div>
-              <p className="mt-3 text-[23px] leading-tight font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
-                {amountLines(totalSalesByCurrency, t("No sales yet"), visibleCurrencyCodes)}
-              </p>
-              <p className="mt-3  text-[#16A34A] font-semibold inline-flex items-center gap-1">
-                <ArrowUp className="w-3 h-3" /> {t("{pct} vs last week", { pct: "18.7%" })}
-              </p>
-            </div>
-
-            <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
-              <div className="flex items-start justify-between">
-                <p className=" font-semibold text-[#64748B]">{t("Invoices Issued")}</p>
-                <div className="flex items-center gap-2">
-                  <svg
-                    width="56"
-                    height="20"
-                    viewBox="0 0 56 20"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M1 13L10 11L19 8L28 10L37 7L46 5L55 3"
-                      stroke="#F59E0B"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                  <div className="h-9 w-9 rounded-[10px] bg-[var(--platform-tint,#EFF6FF)] border border-[var(--platform-outline,#DBEAFE)] flex items-center justify-center text-[var(--platform-hover,#1D4ED8)]  font-extrabold">
-                    #
-                  </div>
-                </div>
-              </div>
-              <p className="mt-3 text-[26px] leading-none font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
-                {invoicesTotal.toLocaleString()}
-              </p>
-              <p className="mt-3  text-[#16A34A] font-semibold inline-flex items-center gap-1">
-                <ArrowUp className="w-3 h-3" /> {t("{pct} vs last week", { pct: "15.3%" })}
-              </p>
-            </div>
-
-            <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
-              <div className="flex items-start justify-between">
-                <p className=" font-semibold text-[#64748B]">{t("VAT Collected")}</p>
-                <div className="h-9 w-9 rounded-[10px] bg-[var(--platform-tint,#EFF6FF)] border border-[var(--platform-outline,#DBEAFE)] flex items-center justify-center text-[var(--platform-hover,#1D4ED8)]  font-extrabold">
-                  %
-                </div>
-              </div>
-              <p className="mt-3 text-[23px] leading-tight font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
-                {amountLines(vatCollectedByCurrency, t("No VAT yet"), visibleCurrencyCodes)}
-              </p>
-              <p className="mt-3  text-[#16A34A] font-semibold inline-flex items-center gap-1">
-                <ArrowUp className="w-3 h-3" /> {t("{pct} vs last week", { pct: "12.5%" })}
-              </p>
-            </div>
-
-            <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-shadow hover:shadow-[0_8px_24px_rgba(15,23,42,0.06)]">
-              <div className="flex items-start justify-between">
-                <p className=" font-semibold text-[#64748B]">{t("FDMS Status")}</p>
-                <Cloud className="w-5 h-5 text-[var(--platform-cobalt,#2563EB)]" />
-              </div>
-              <p className="mt-3 text-[26px] leading-none font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
+      <div className="mx-auto max-w-[1600px] space-y-5 sm:space-y-6">
+        <section aria-label={t("Key metrics")} className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {[
+            { label: t("Invoices Issued"), icon: FileText, value: invoicesTotal.toLocaleString() },
+            { label: t("Total Sales"), icon: Coins, value: amountLines(totalSalesByCurrency, t("No sales yet"), visibleCurrencyCodes) },
+            { label: t("VAT Collected"), icon: ShieldCheck, value: amountLines(vatCollectedByCurrency, t("No VAT yet"), visibleCurrencyCodes) },
+            { label: t("FDMS Status"), icon: Cloud, value: (
+              <span className={connected ? "rounded-lg bg-emerald-100 px-2.5 py-1 text-sm font-bold text-emerald-800" : "rounded-lg bg-amber-100 px-2.5 py-1 text-sm font-bold text-amber-900"}>
                 {connected ? t("Connected") : t("Offline")}
-              </p>
-              <p
-                className={`mt-3  font-semibold inline-flex items-center gap-1 ${connected ? "text-[#16A34A]" : "text-[#DC2626]"}`}
-              >
-                <CheckCircle2 className="w-3 h-3" />
-                {t("Last sync:")}{" "}
-                {deviceStatus?.lastSync ? t("2 mins ago") : t("Not available")}
-              </p>
+              </span>
+            ) },
+          ].map(({ label, icon: Icon, value }) => (
+            <div key={label} className="dashboard-overview-card flex min-w-0 items-start gap-4 p-4 sm:p-5">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-fs-tint text-fs-cobalt">
+                <Icon className="h-6 w-6" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-fs-navy">{label}</p>
+                <div className="mt-1 break-words text-xl font-extrabold leading-tight tracking-tight text-fs-navy">{value}</div>
+              </div>
             </div>
-          </section>
-        </div>
+          ))}
+        </section>
 
-        <section className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-          <div className="xl:col-span-2 rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <section className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+          <div className="dashboard-overview-card min-w-0 p-5 sm:p-7">
             <div className="flex items-center justify-between mb-5">
-              <h3 className="text-[16px] font-bold text-[var(--platform-navy,#0F172A)]">
-                {t("Sales Overview")}
+              <h3 className="text-xl font-extrabold tracking-tight text-[var(--platform-navy,#0F172A)]">
+                {t("Sales Trend")}
               </h3>
-              <Button
-                variant="outline"
-                className="h-9 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] text-[#334155]"
-              >
-                {t("This Week")}
-              </Button>
             </div>
-            <div className="h-[280px]">
+            <div className="h-56 xl:h-40">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={revenueChartData}>
                   <defs>
@@ -499,7 +359,7 @@ export default function Dashboard() {
                       stroke={SERIES_COLORS[idx % SERIES_COLORS.length]}
                       strokeWidth={2.5}
                       fillOpacity={0.12}
-                      fill={SERIES_COLORS[idx % SERIES_COLORS.length]}
+                      fill={idx === 0 ? "url(#salesAreaBlue)" : SERIES_COLORS[idx % SERIES_COLORS.length]}
                       dot={{
                         r: 4,
                         fill: SERIES_COLORS[idx % SERIES_COLORS.length],
@@ -520,275 +380,103 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <h3 className="mb-3  font-bold text-[var(--platform-navy,#0F172A)]">
-              {t("Sales by Payment Method")}
-            </h3>
-            <div className="grid grid-cols-[minmax(128px,0.9fr)_minmax(0,1.1fr)] items-center gap-3">
-              <div className="h-[190px] min-w-0">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={paymentData}
-                      dataKey="value"
-                      nameKey="name"
-                      innerRadius={42}
-                      outerRadius={70}
-                      paddingAngle={2}
-                    >
-                      {paymentData.map((entry, idx) => (
-                        <Cell
-                          key={`${entry.name}-${idx}`}
-                          fill={PAYMENT_COLORS[entry.name] || "#94A3B8"}
-                        />
-                      ))}
-                    </Pie>
-                  </PieChart>
-                </ResponsiveContainer>
+          <div className="dashboard-overview-card flex flex-col p-5 sm:p-7">
+            <h2 className="text-xl font-extrabold tracking-tight text-fs-navy">{t("Quick Actions")}</h2>
+            <div className="mt-5 grid flex-1 grid-cols-2 place-content-center place-items-center gap-3 sm:grid-cols-4">
+              {([
+                ["/invoices/new", "New Invoice", FileText],
+                ["/customers", "Customers", Users],
+                ["/products", "Products", Package],
+                ["/reports", "View Reports", BarChart3],
+              ] as const).map(([href, label, Icon], index) => (
+                <Link key={href} href={href} className={`flex aspect-square w-full max-w-32 flex-col items-center justify-center gap-2 rounded-2xl px-2 text-center text-sm font-bold leading-tight transition hover:shadow-md motion-safe:hover:-translate-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt ${index === 0 ? "bg-gradient-to-b from-fs-cobalt to-fs-hover text-white" : "bg-fs-tint text-fs-navy hover:bg-blue-100"}`}>
+                  <Icon className={`h-7 w-7 ${index === 0 ? "text-white" : "text-fs-cobalt"}`} aria-hidden="true" />
+                  {t(label)}
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="grid grid-cols-1 gap-5 xl:grid-cols-[1.2fr_1fr]">
+          <div className="dashboard-overview-card overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-fs-outline px-5 py-5">
+              <h2 className="text-xl font-extrabold tracking-tight text-fs-navy">{t("Recent Invoices")}</h2>
+              <Link href="/invoices" className="font-semibold text-fs-cobalt hover:underline">{t("View all")}</Link>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-fs-tint text-fs-navy"><tr>{["Invoice #", "Customer", "Date", "Amount", "Status"].map((label) => <th key={label} scope="col" className="whitespace-nowrap px-4 py-3">{t(label)}</th>)}</tr></thead>
+                <tbody>
+                  {invoices.length === 0 && <tr><td colSpan={5} className="px-4 py-6 text-slate-600">{t("No invoices yet. Create your first invoice to get started.")}</td></tr>}
+                  {invoices.map((invoice) => {
+                    const status = formatStatus(invoice, useFiscalWorkflow);
+                    return (
+                      <tr key={invoice.id} className="border-t border-fs-outline hover:bg-fs-canvas">
+                        <td className="whitespace-nowrap px-4 py-3"><Link href={`/invoices/${invoice.id}`} className="font-bold text-fs-cobalt hover:underline">{invoice.invoiceNumber || `INV-${invoice.id}`}</Link></td>
+                        <td className="px-4 py-3">{invoice.customer?.name || t("Walk In Customer")}</td>
+                        <td className="whitespace-nowrap px-4 py-3 text-slate-600">{invoice.issueDate ? new Date(invoice.issueDate).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "–"}</td>
+                        <td className="whitespace-nowrap px-4 py-3 font-semibold">{currency(Number(invoice.total || 0), invoice.currency || "USD")}</td>
+                        <td className="whitespace-nowrap px-4 py-3"><span className={`rounded-full px-2 py-1 text-xs font-bold ${status === "FISCALIZED" ? "bg-emerald-100 text-emerald-800" : status === "PENDING" ? "bg-amber-100 text-amber-900" : status === "FAILED" ? "bg-red-100 text-red-800" : "bg-fs-tint text-fs-cobalt"}`}>{t(status)}</span></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div className="dashboard-overview-card min-w-0 p-5 sm:p-6">
+            <h2 className="text-xl font-extrabold tracking-tight text-fs-navy">{t("Recent Invoice Status")}</h2>
+            {invoiceStatusData.length === 0 ? (
+              <p className="mt-5 text-sm text-slate-600">{t("No invoices yet.")}</p>
+            ) : (
+              <div className="mt-4 grid items-center gap-4 sm:grid-cols-2">
+                <div className="relative h-44 min-w-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={invoiceStatusData} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="92%" paddingAngle={2} stroke="none" isAnimationActive={false}>
+                        {invoiceStatusData.map(({ name, color }) => <Cell key={name} fill={color} />)}
+                      </Pie>
+                      <Tooltip />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <span className="pointer-events-none absolute inset-0 grid place-items-center text-3xl font-extrabold text-fs-navy">{invoices.length}</span>
+                </div>
+                <ul className="space-y-2.5 text-sm">
+                  {invoiceStatusData.map(({ name, value, color }) => (
+                    <li key={name} className="flex items-center gap-2">
+                      <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: color }} aria-hidden="true" />
+                      <span className="flex-1">{name}</span><span className="font-bold">{value}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <div className="min-w-0 space-y-1.5">
-                {paymentData.map((p) => (
-                  <div
-                    key={p.name}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs"
-                  >
-                    <div className="flex min-w-0 items-center gap-1.5 text-[#334155]">
-                      <span
-                        className="h-2 w-2 shrink-0 rounded-full"
-                        style={{
-                          backgroundColor: PAYMENT_COLORS[p.name] || "#94A3B8",
-                        }}
-                      />
-                      <span className="truncate font-medium">{p.label}</span>
-                    </div>
-                    <div className="text-right leading-tight">
-                      <p className="whitespace-nowrap text-[11px] font-semibold text-[var(--platform-navy,#071437)]">
-                        {amountLines(p.byCurrency)}
-                      </p>
-                      <p className="text-[10px] text-[#64748B]">
-                        {paymentTotal > 0
-                          ? t("{pct} of receipts", { pct: `${((p.value / paymentTotal) * 100).toFixed(1)}%` })
-                          : "0.0%"}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-                <div className="mt-2 flex items-center justify-between border-t border-[var(--platform-outline,#E5E7EB)] pt-2">
-                  <span className="text-xs font-semibold text-[#111827]">
-                    {t("Total")}
-                  </span>
-                  <span className=" font-semibold text-[#111827]">
-                    {paymentTotal.toLocaleString()} {t("receipts")}
-                  </span>
+            )}
+          </div>
+        </section>
+
+        <section aria-label={t("Inventory and customer summary")} className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {([
+            { label: "Inventory Summary", value: products.length, icon: Package, tone: "bg-fs-tint text-fs-cobalt", href: "/products", action: "View inventory" },
+            { label: "Low Stock Items", value: lowStockCount, icon: AlertTriangle, tone: "bg-amber-100 text-amber-800", href: "/reports/inventory", action: "View inventory report" },
+            { label: "Out of Stock Items", value: outOfStockCount, icon: TriangleAlert, tone: "bg-rose-100 text-rose-700", href: "/reports/inventory", action: "View inventory report" },
+            { label: "Active Customers", value: customers.filter((customer) => customer.isActive !== false).length, icon: Users, tone: "bg-emerald-100 text-emerald-800", href: "/customers", action: "View customers" },
+          ] as const).map(({ label, value, icon: Icon, tone, href, action }) => (
+            <div key={label} className="dashboard-overview-card flex min-w-0 flex-col p-4 sm:p-5">
+              <div className="flex items-center gap-3">
+                <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${tone}`}>
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold leading-snug text-fs-navy">{t(label)}</h2>
+                  <p className="mt-1 text-2xl font-extrabold leading-none tracking-tight text-fs-navy">{value.toLocaleString()}</p>
                 </div>
               </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
-            <div className="px-5 py-4 border-b border-[var(--platform-outline,#E5E7EB)] flex items-center justify-between">
-              <h3 className="text-[16px] font-bold text-[var(--platform-navy,#0F172A)]">
-                {t("Recent Invoices")}
-              </h3>
-              <Link href="/invoices" className=" font-semibold text-[var(--platform-cobalt,#2563EB)]">
-                {t("View all")}
+              <Link href={href} aria-label={`${t(action)} · ${t(label)}`} className="group mt-4 inline-flex w-fit items-center gap-1.5 rounded-sm text-sm font-bold text-fs-cobalt hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fs-cobalt">
+                {t(action)} <ArrowRight className="h-4 w-4 motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" aria-hidden="true" />
               </Link>
             </div>
-            <div>
-              <table className="w-full table-fixed">
-                <colgroup>
-                  <col className="w-[19%]" />
-                  <col className="w-[27%]" />
-                  <col className="w-[11%]" />
-                  <col className="w-[17%]" />
-                  <col className="w-[26%]" />
-                </colgroup>
-                <thead>
-                  <tr className="bg-[var(--platform-canvas,#F8FAFC)] text-left text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
-                    <th className="px-3 py-2.5">{t("Invoice #")}</th>
-                    <th className="px-3 py-2.5">{t("Customer")}</th>
-                    <th className="px-2 py-2.5">{t("Date")}</th>
-                    <th className="px-3 py-2.5 text-right">{t("Amount")}</th>
-                    <th className="px-3 py-2.5 pr-5">{t("Status")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {invoices.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="px-3 py-8  text-[#64748B]">
-                        {t("No invoices yet. Create your first invoice to get started.")}
-                      </td>
-                    </tr>
-                  ) : (
-                    invoices.map((inv) => {
-                      const status = formatStatus(inv, useFiscalWorkflow);
-                      return (
-                        <tr
-                          key={inv.id}
-                          className="border-t border-[var(--platform-tint,#F1F5F9)] text-xs transition-colors hover:bg-[var(--platform-tint,#F8FAFC)]"
-                        >
-                          <td className="px-3 py-2.5">
-                            <Link
-                              href={`/invoices/${inv.id}`}
-                              className="block truncate font-mono font-semibold text-[var(--platform-cobalt,#2563EB)]"
-                            >
-                              {inv.invoiceNumber || `INV-${inv.id}`}
-                            </Link>
-                          </td>
-                          <td className="truncate px-3 py-2.5 font-medium text-[#334155]">
-                            {inv.customer?.name || t("Walk In Customer")}
-                          </td>
-                          <td className="whitespace-nowrap px-2 py-2.5 text-[#64748B]">
-                            {inv.issueDate
-                              ? new Date(inv.issueDate).toLocaleDateString(
-                                  undefined,
-                                  { month: "short", day: "numeric" },
-                                )
-                              : "-"}
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold text-[var(--platform-navy,#0F172A)]">
-                            {currency(Number(inv.total || 0), inv.currency || "USD")}
-                          </td>
-                          <td className="px-3 py-2.5 pr-5">
-                            <span
-                              className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${status === "FISCALIZED" ? "bg-[#DCFCE7] text-[#166534] border-emerald-100" : status === "PENDING" ? "bg-[#FEF3C7] text-[#92400E] border-amber-100" : status === "FAILED" ? "bg-[#FEE2E2] text-[#991B1B] border-red-100" : "bg-[#EFF6FF] text-[#1D4ED8] border-blue-100"}`}
-                            >
-                              {t(status)}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
-            <div className="px-5 py-4 border-b border-[var(--platform-outline,#E5E7EB)] flex items-center justify-between">
-              <h3 className="text-[16px] font-bold text-[var(--platform-navy,#0F172A)]">
-                {t("Top Selling Products")}
-              </h3>
-              <Link href="/products" className=" font-semibold text-[var(--platform-cobalt,#2563EB)]">
-                {t("View all")}
-              </Link>
-            </div>
-            <div>
-              <table className="w-full table-fixed">
-                <thead>
-                  <tr className="text-left text-[12px] font-semibold uppercase tracking-wide text-[#64748B] bg-[var(--platform-canvas,#F8FAFC)]">
-                    <th className="px-5 py-3">{t("Product")}</th>
-                    <th className="px-5 py-3">{t("Sold")}</th>
-                    <th className="px-5 py-3">{t("Revenue")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {abcAnalysis.slice(0, 6).map((product: any) => (
-                    <tr
-                      key={product.productId}
-                      className="border-t border-[var(--platform-tint,#F1F5F9)]  transition-colors hover:bg-[var(--platform-tint,#F8FAFC)]"
-                    >
-                      <td className="px-5 py-3 text-[#334155]">
-                        <div className="flex items-center gap-2">
-                          <span className="h-7 w-7 rounded-md bg-[var(--platform-tint,#EEF4FF)] text-[var(--platform-hover,#1D4ED8)] inline-flex items-center justify-center text-xs font-bold">
-                            P
-                          </span>
-                          <span className="font-medium">{product.name}</span>
-                        </div>
-                      </td>
-                      <td className="px-5 py-3 text-[#334155]">
-                        {Math.round(Number(product.share || 0))}
-                      </td>
-                      <td className="px-5 py-3 font-semibold text-[var(--platform-navy,#0F172A)]">
-                        {amountLines(product.byCurrency || { USD: Number(product.revenue || 0) })}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-          <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <div className="h-9 w-9 rounded-[10px] bg-[var(--platform-tint,#EEF4FF)] text-[var(--platform-hover,#1D4ED8)] flex items-center justify-center">
-              <Package className="w-4 h-4" />
-            </div>
-            <p className="mt-4  text-[#64748B] font-semibold">
-              {t("Inventory Summary")}
-            </p>
-            <p className="mt-1 text-[30px] leading-none font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
-              {products.length.toLocaleString()}
-            </p>
-            <p className="mt-2  text-[#64748B]">{t("Total items")}</p>
-            <Link
-              href="/products"
-              className="mt-4 inline-flex items-center gap-1  font-semibold text-[var(--platform-cobalt,#2563EB)]"
-            >
-              {t("View inventory")} <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
-
-          <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <div className="h-9 w-9 rounded-[10px] bg-[#FFEDD5] text-[#F97316] flex items-center justify-center">
-              <AlertTriangle className="w-4 h-4" />
-            </div>
-            <p className="mt-4  text-[#64748B] font-semibold">
-              {t("Low Stock Items")}
-            </p>
-            <p className="mt-1 text-[30px] leading-none font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
-              {lowStockCount}
-            </p>
-            <p className="mt-2  text-[#64748B]">{t("Items running low")}</p>
-            <Link
-              href="/reports/inventory"
-              className="mt-4 inline-flex items-center gap-1  font-semibold text-[var(--platform-cobalt,#2563EB)]"
-            >
-              {t("View low stock")} <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
-
-          <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <div className="h-9 w-9 rounded-[10px] bg-[#FEE2E2] text-[#DC2626] flex items-center justify-center">
-              <TriangleAlert className="w-4 h-4" />
-            </div>
-            <p className="mt-4  text-[#64748B] font-semibold">
-              {t("Out of Stock Items")}
-            </p>
-            <p className="mt-1 text-[30px] leading-none font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
-              {outOfStockCount}
-            </p>
-            <p className="mt-2  text-[#64748B]">{t("Items out of stock")}</p>
-            <Link
-              href="/reports/inventory"
-              className="mt-4 inline-flex items-center gap-1  font-semibold text-[var(--platform-cobalt,#2563EB)]"
-            >
-              {t("View out of stock")} <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
-
-          <div className="rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-            <div className="h-9 w-9 rounded-[10px] bg-[#DCFCE7] text-[#16A34A] flex items-center justify-center">
-              <Users className="w-4 h-4" />
-            </div>
-            <p className="mt-4  text-[#64748B] font-semibold">
-              {t("Active Customers")}
-            </p>
-            <p className="mt-1 text-[30px] leading-none font-bold tracking-[-0.015em] text-[var(--platform-navy,#0F172A)]">
-              {customers.length.toLocaleString()}
-            </p>
-            <p className="mt-2  text-[#64748B]">{t("Total customers")}</p>
-            <Link
-              href="/customers"
-              className="mt-4 inline-flex items-center gap-1  font-semibold text-[var(--platform-cobalt,#2563EB)]"
-            >
-              {t("View customers")} <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
+          ))}
         </section>
       </div>
     </Layout>

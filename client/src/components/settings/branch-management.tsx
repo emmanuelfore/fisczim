@@ -83,6 +83,8 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
       setFormData({
         name: branch.name,
         code: branch.code || "",
+        receiptLegalName: branch.receiptLegalName || "",
+        receiptName: branch.receiptName || "",
         address: branch.address || "",
         city: branch.city || "",
         phone: branch.phone || "",
@@ -340,7 +342,7 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
       </Card>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent className="max-w-2xl rounded-[2.5rem] border-none shadow-2xl p-0 overflow-hidden">
+        <DialogContent className="max-h-[90dvh] max-w-2xl rounded-[2.5rem] border-none shadow-2xl p-0 overflow-y-auto">
           <DialogHeader className="bg-slate-900 text-white px-8 py-10 pb-12">
             <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center mb-4 border border-white/20">
               <Building2 className="w-6 h-6 text-white" />
@@ -349,7 +351,7 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
               {editingBranch ? "Edit Branch" : "Add New Branch"}
             </DialogTitle>
             <p className="text-slate-400  font-medium mt-1">
-              Configure physical location and contact metadata
+              Set this branch’s contact details and printed document names.
             </p>
           </DialogHeader>
 
@@ -379,6 +381,25 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
                   }
                   placeholder="e.g. HRE001"
                   className="rounded-xl border-slate-200 h-11"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-2">
+                <Label htmlFor="branch-receipt-legal-name">Legal name on receipts and invoices</Label>
+                <Input id="branch-receipt-legal-name"
+                  value={formData.receiptLegalName || ""}
+                  onChange={e => setFormData({ ...formData, receiptLegalName: e.target.value })}
+                  placeholder="Use the company legal name"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="branch-receipt-name">Trading name on receipts and invoices</Label>
+                <Input id="branch-receipt-name"
+                  value={formData.receiptName || ""}
+                  onChange={e => setFormData({ ...formData, receiptName: e.target.value })}
+                  placeholder="Use the branch name"
                 />
               </div>
             </div>

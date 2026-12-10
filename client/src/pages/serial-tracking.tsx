@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { currencyLabel } from "@shared/currency";
 import { Link } from "wouter";
@@ -45,7 +46,9 @@ export default function AutoSparesPage() {
   const { data: products = [] } = useProducts(companyId);
   const { data: serials = [] } = useProductSerials(companyId);
   const { data: claims = [] } = useWarrantyClaims(companyId);
+  const claimsPage = useListPagination(claims, [companyId]);
   const { data: laybys = [] } = useLaybys(companyId);
+  const laybysPage = useListPagination(laybys, [companyId]);
   const createSerials = useCreateProductSerials(companyId);
   const { toast } = useToast();
   const [productId, setProductId] = useState("");
@@ -92,6 +95,7 @@ export default function AutoSparesPage() {
       return true;
     });
   }, [serials, products, filterProductId, filterStatus, searchTerm, dateFrom, dateTo]);
+  const filteredSerialsPage = useListPagination(filteredSerials, [companyId, searchTerm, filterProductId, filterStatus, dateFrom, dateTo]);
 
   const exportCsv = () => {
     const headers = ["Serial", "Product", "Status", "Warranty Until", "Sold Invoice", "Sold At", "Created At"];
@@ -286,7 +290,7 @@ export default function AutoSparesPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredSerials.map((serial: any) => {
+                    {filteredSerialsPage.rows.map((serial: any) => {
                       const product = products.find(
                         (p: any) => p.id === serial.productId,
                       );
@@ -332,6 +336,7 @@ export default function AutoSparesPage() {
                     })}
                   </TableBody>
                 </Table>
+                 <ListPagination {...filteredSerialsPage.controls} />
               </CardContent>
             </Card>
           </TabsContent>
@@ -352,7 +357,7 @@ export default function AutoSparesPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {claims.map((claim: any) => {
+                    {claimsPage.rows.map((claim: any) => {
                       const product = products.find(
                         (p: any) => p.id === claim.productId,
                       );
@@ -373,6 +378,7 @@ export default function AutoSparesPage() {
                     })}
                   </TableBody>
                 </Table>
+                <ListPagination {...claimsPage.controls} />
               </CardContent>
             </Card>
           </TabsContent>
@@ -394,7 +400,7 @@ export default function AutoSparesPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {laybys.map((layby: any) => (
+                    {laybysPage.rows.map((layby: any) => (
                       <TableRow key={layby.id}>
                         <TableCell className="font-mono">
                           {layby.laybyNumber}
@@ -418,6 +424,7 @@ export default function AutoSparesPage() {
                     ))}
                   </TableBody>
                 </Table>
+                <ListPagination {...laybysPage.controls} />
               </CardContent>
             </Card>
           </TabsContent>

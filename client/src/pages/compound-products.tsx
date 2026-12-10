@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
 import { useCompoundProducts } from "@/hooks/use-compound-products";
@@ -19,6 +20,7 @@ export default function CompoundProductsPage() {
     b.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
     b.sku?.toLowerCase().includes(searchTerm.toLowerCase())
   );
+  const filteredPage = useListPagination(filtered, [activeCompanyId, searchTerm]);
 
   return (
     <Layout>
@@ -60,7 +62,7 @@ export default function CompoundProductsPage() {
                 <p className="text-sm mt-1">Create bundles to sell multiple products as one</p>
               </div>
             ) : (
-              filtered?.map(bundle => (
+              filteredPage.rows.map(bundle => (
                 <div key={bundle.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                   <div className="flex items-start justify-between mb-3">
                     <div>
@@ -127,7 +129,7 @@ export default function CompoundProductsPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered?.map(bundle => (
+                  filteredPage.rows.map(bundle => (
                     <tr key={bundle.id} className="data-table-row">
                       <td className="data-table-cell">
                         <div className="flex items-center gap-2">
@@ -170,6 +172,7 @@ export default function CompoundProductsPage() {
               </tbody>
             </table>
           </div>
+          <ListPagination {...filteredPage.controls} />
         </CardContent>
       </Card>
     </Layout>

@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { Layout } from "@/components/layout";
@@ -40,6 +41,7 @@ export default function SupplierCreditNotesPage() {
         .toLowerCase()
         .includes(searchTerm.toLowerCase()),
   );
+  const filteredNotesPage = useListPagination(filteredNotes, [companyId, searchTerm]);
 
   return (
     <Layout>
@@ -133,7 +135,7 @@ export default function SupplierCreditNotesPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredNotes.map((invoice) => (
+                  filteredNotesPage.rows.map((invoice) => (
                     <TableRow
                       key={invoice.id}
                       className="hover:bg-slate-50/50 border-slate-50 transition-colors group cursor-pointer"
@@ -204,6 +206,7 @@ export default function SupplierCreditNotesPage() {
                 )}
               </TableBody>
             </Table>
+            <ListPagination {...filteredNotesPage.controls} />
           </CardContent>
         </Card>
       </div>

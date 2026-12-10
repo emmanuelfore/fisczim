@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { PosLayout } from "@/components/pos-layout";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
@@ -190,6 +191,7 @@ export default function MySalesPage() {
       return combined;
     },
   });
+  const transactionsPage = useListPagination(transactions, [companyId]);
 
   if (isLoading) {
     return (
@@ -255,7 +257,7 @@ export default function MySalesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {transactions?.map((tx: any) => (
+                {transactionsPage.rows.map((tx: any) => (
                   <Fragment key={tx.id}>
                     <TableRow
                       className={cn(
@@ -356,6 +358,7 @@ export default function MySalesPage() {
                 )}
               </TableBody>
             </Table>
+            <ListPagination {...transactionsPage.controls} />
           </CardContent>
         </Card>
       </div>

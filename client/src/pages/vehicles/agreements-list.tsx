@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BlobProvider } from "@react-pdf/renderer";
@@ -81,6 +82,7 @@ export default function AgreementsListPage() {
   const rows = data.filter(row => (status === "all" || row.agreement.status === status) && [
     row.agreement.agreementNumber, row.vehicle.stockNumber, row.vehicle.make + " " + row.vehicle.model, row.customer?.name,
   ].some(field => field?.toLowerCase().includes(term))).sort((a, b) => b.agreement.id - a.agreement.id);
+  const rowsPage = useListPagination(rows, [companyId, search, status]);
 
   return <Layout><div className="space-y-5">
     <h1 className="text-2xl font-bold text-slate-900">Sales agreements</h1>
@@ -107,7 +109,7 @@ export default function AgreementsListPage() {
         </TableRow></TableHeader>
         <TableBody>{isLoading ? <TableRow><TableCell colSpan={6}><LoadingRows rows={4} /></TableCell></TableRow>
           : isError ? <TableRow><TableCell colSpan={6} className="py-8 text-center">Could not load agreements. <Button variant="link" onClick={() => refetch()}>Retry</Button></TableCell></TableRow>
-          : rows.length ? rows.map(({ agreement, vehicle, customer, collected, scheduledTotal, scheduledBalance, balance }) => {
+          : rows.length ? rowsPage.rows.map(({ agreement, vehicle, customer, collected, scheduledTotal, scheduledBalance, balance }) => {
             const due = scheduledBalance ?? balance;
             return <TableRow key={agreement.id}>
               <TableCell>
@@ -126,6 +128,7 @@ export default function AgreementsListPage() {
           }) : <TableRow><TableCell colSpan={6} className="py-8 text-center text-slate-600">{data.length ? "No agreements match these filters." : "No sales agreements yet."}</TableCell></TableRow>}
         </TableBody>
       </Table>
+      <ListPagination {...rowsPage.controls} />
     </Card>
     {selected && <AgreementPreview row={selected} companyId={companyId} close={() => setSelected(undefined)} />}
   </div></Layout>;

@@ -1,0 +1,265 @@
+{
+  "version": 1,
+  "historyId": "9ad44f02-d2a7-4ea1-8252-30a2a91ea234",
+  "currentRevision": null,
+  "pendingChanges": false,
+  "files": {
+    "assets/assets.png": {
+      "hash": "0bc1447483b56f785553f096df94e41df139f42a6c25f23206b957f72bdaa5e2",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\0b\\0bc1447483b56f785553f096df94e41df139f42a6c25f23206b957f72bdaa5e2"
+    },
+    "assets/audit.png": {
+      "hash": "ad05d7282ae332846635b9ea7e657d61ad06d185bc538840a8ec7c90eb794bad",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\ad\\ad05d7282ae332846635b9ea7e657d61ad06d185bc538840a8ec7c90eb794bad"
+    },
+    "assets/bank-matched.png": {
+      "hash": "2924d684e1ba19bfd83ff9a8ff5699eed6b1f50d877d5498f00957a6dfa7bb30",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\29\\2924d684e1ba19bfd83ff9a8ff5699eed6b1f50d877d5498f00957a6dfa7bb30"
+    },
+    "assets/bank-pair.png": {
+      "hash": "ff990d3d41db4d916a2163235c40a81d886ad3badc1489e8e68498cee2ae9be3",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\ff\\ff990d3d41db4d916a2163235c40a81d886ad3badc1489e8e68498cee2ae9be3"
+    },
+    "assets/bank-start.png": {
+      "hash": "a5939273406a7556754ebbe005e2cf50d824f2dba710cf00be60973fc9c7fdcd",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\a5\\a5939273406a7556754ebbe005e2cf50d824f2dba710cf00be60973fc9c7fdcd"
+    },
+    "assets/bank.png": {
+      "hash": "3d0bc848cb2f6fc7c9a320c8c556c7b8508beb5263cd5ddf9275bcf8632fa106",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\3d\\3d0bc848cb2f6fc7c9a320c8c556c7b8508beb5263cd5ddf9275bcf8632fa106"
+    },
+    "assets/bills.png": {
+      "hash": "0b835e816a23cd6dc66c4eae819a3802f3f49f44882a2d67be59eabb516046e5",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\0b\\0b835e816a23cd6dc66c4eae819a3802f3f49f44882a2d67be59eabb516046e5"
+    },
+    "assets/bs.png": {
+      "hash": "6d4af5e292489d9ccbf10a09e92844038265005c720ac0d626318bf6ecf48317",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\6d\\6d4af5e292489d9ccbf10a09e92844038265005c720ac0d626318bf6ecf48317"
+    },
+    "assets/cf.png": {
+      "hash": "e3307adb7012a571435c0de34eeb1e885514bfe61efa857533ffbe51232d4882",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\e3\\e3307adb7012a571435c0de34eeb1e885514bfe61efa857533ffbe51232d4882"
+    },
+    "assets/click.ogg": {
+      "hash": "2fa929138bc3a0f432696588f66eac94b8f6d463905ec8808c6461ce4b054292",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\2f\\2fa929138bc3a0f432696588f66eac94b8f6d463905ec8808c6461ce4b054292"
+    },
+    "assets/coa.png": {
+      "hash": "b00f5a1be542a5de1ec620e0c56a1a0e0a57d9067b68985411709b1630a69bb3",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\b0\\b00f5a1be542a5de1ec620e0c56a1a0e0a57d9067b68985411709b1630a69bb3"
+    },
+    "assets/currencies.png": {
+      "hash": "f32beeb913f4e5b9c16cb5d1e70ab5f22bf9edc8260668646905f91e88f1bd48",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\f3\\f32beeb913f4e5b9c16cb5d1e70ab5f22bf9edc8260668646905f91e88f1bd48"
+    },
+    "assets/currency-picker.png": {
+      "hash": "fc5f4dcbbd56d3036c9c57ea501d2b1dafc7296765cf68c271ef74fe945989a8",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\fc\\fc5f4dcbbd56d3036c9c57ea501d2b1dafc7296765cf68c271ef74fe945989a8"
+    },
+    "assets/currency-usd.png": {
+      "hash": "22ffeaebccbf97e5e6baff52724bee65eebe340f163d1b2d180b45a75a89c393",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\22\\22ffeaebccbf97e5e6baff52724bee65eebe340f163d1b2d180b45a75a89c393"
+    },
+    "assets/currency-zig.png": {
+      "hash": "6d20c6a7a474f8b932b9c344dd48adb89fb537eb835b41bd730e65b6d3f25c4f",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\6d\\6d20c6a7a474f8b932b9c344dd48adb89fb537eb835b41bd730e65b6d3f25c4f"
+    },
+    "assets/dashboard.png": {
+      "hash": "4b43e16b714a98c474a237642709df1058e1243441a22b65aa096cfde929aac3",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\4b\\4b43e16b714a98c474a237642709df1058e1243441a22b65aa096cfde929aac3"
+    },
+    "assets/demo-fiscal-invoice.pdf": {
+      "hash": "caececedcb062b4f64721b86e26c129bf5e90c4d6839b7eba68781c3798bbb78",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\ca\\caececedcb062b4f64721b86e26c129bf5e90c4d6839b7eba68781c3798bbb78"
+    },
+    "assets/depreciation.png": {
+      "hash": "c310e923cccedf4e13261d2aa0d934aeee125765a6022a7a0ee9ce2accb87175",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\c3\\c310e923cccedf4e13261d2aa0d934aeee125765a6022a7a0ee9ce2accb87175"
+    },
+    "assets/drill.png": {
+      "hash": "622d3ddbdc5d053568b167608cdfb001249088ab9ad4edac40fe158437743933",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\62\\622d3ddbdc5d053568b167608cdfb001249088ab9ad4edac40fe158437743933"
+    },
+    "assets/financial-reports.png": {
+      "hash": "695e1925ecdc28a07b762668fb75321dae3ede6d0a27a541dd1744554c7e84fd",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\69\\695e1925ecdc28a07b762668fb75321dae3ede6d0a27a541dd1744554c7e84fd"
+    },
+    "assets/fiscal-pdf.png": {
+      "hash": "40c33a2a219b99d15c061c6c53c8becda93560371ad867f4fdc94e6834fbcb2e",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\40\\40c33a2a219b99d15c061c6c53c8becda93560371ad867f4fdc94e6834fbcb2e"
+    },
+    "assets/gsap.min.js": {
+      "hash": "3d1bea374ab1b703cc5c4105358eec63c4465efdc573931dc116e34a0a190c1b",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\3d\\3d1bea374ab1b703cc5c4105358eec63c4465efdc573931dc116e34a0a190c1b"
+    },
+    "assets/inter.woff2": {
+      "hash": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\31\\3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62"
+    },
+    "assets/inventory.png": {
+      "hash": "f546da7fcf416f117acd1f9ff1ec35daa782c2e61ab49840b7e9d2e9a9302776",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\f5\\f546da7fcf416f117acd1f9ff1ec35daa782c2e61ab49840b7e9d2e9a9302776"
+    },
+    "assets/invoice-currency-picker.png": {
+      "hash": "7014bb8fd6381dabc70169c0536a1d03164eca068acb8481533c317cbfbe14df",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\70\\7014bb8fd6381dabc70169c0536a1d03164eca068acb8481533c317cbfbe14df"
+    },
+    "assets/invoice-currency-usd.png": {
+      "hash": "a7716be0c4ab93250aba4a3a1da18679daf7b6a4ce06c8fe16932fdf223fdad1",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\a7\\a7716be0c4ab93250aba4a3a1da18679daf7b6a4ce06c8fe16932fdf223fdad1"
+    },
+    "assets/invoice-currency-zig.png": {
+      "hash": "9e2468c5797661ded8c16e6e0cce035db90ec108bb4b6d4cfd5973a9236a3c0d",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\9e\\9e2468c5797661ded8c16e6e0cce035db90ec108bb4b6d4cfd5973a9236a3c0d"
+    },
+    "assets/invoice-filled.png": {
+      "hash": "9452c7a2219c9a47330e83f6a2d5a6a0f3fa6eae1846b2b3f16fdec8c33dcb34",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\94\\9452c7a2219c9a47330e83f6a2d5a6a0f3fa6eae1846b2b3f16fdec8c33dcb34"
+    },
+    "assets/invoice-form.png": {
+      "hash": "35adf88e545a546f23262f1f11567238b7ff6132e48c79f5cd4fca707a158fa5",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\35\\35adf88e545a546f23262f1f11567238b7ff6132e48c79f5cd4fca707a158fa5"
+    },
+    "assets/invoices.png": {
+      "hash": "567a452b3b602bf0399ef87d995ef9929607ffead56eb9d7e6cd76242f850bbe",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\56\\567a452b3b602bf0399ef87d995ef9929607ffead56eb9d7e6cd76242f850bbe"
+    },
+    "assets/journal.png": {
+      "hash": "2199647fc6d5949820719892f743bf399ca9d823203af0e367cd37b7670b24e9",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\21\\2199647fc6d5949820719892f743bf399ca9d823203af0e367cd37b7670b24e9"
+    },
+    "assets/ledger.png": {
+      "hash": "bfe95af20630530b3d15a416d1f3ba6f6a2777242e7b93f6b72e92bac1adf02d",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\bf\\bfe95af20630530b3d15a416d1f3ba6f6a2777242e7b93f6b72e92bac1adf02d"
+    },
+    "assets/logo.png": {
+      "hash": "c96f87d28b6442a30990611458ef4e3b438ce3e34e077b14b3a07de7809b7fc2",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\c9\\c96f87d28b6442a30990611458ef4e3b438ce3e34e077b14b3a07de7809b7fc2"
+    },
+    "assets/order-detail.png": {
+      "hash": "701e38bc8435b55d1a744d111d576b45b5a06a562168191fcc4f5f6fac07f06a",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\70\\701e38bc8435b55d1a744d111d576b45b5a06a562168191fcc4f5f6fac07f06a"
+    },
+    "assets/payables.png": {
+      "hash": "908ccfe8f471bd4a788c26d26a1591d1560dec21fb0293ecaf19beda3812f103",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\90\\908ccfe8f471bd4a788c26d26a1591d1560dec21fb0293ecaf19beda3812f103"
+    },
+    "assets/payment-recorded.png": {
+      "hash": "7fbecad41ead06d34f91ac42c11bb1cc83e80ac1212d3eae79d7c5c7920bd98c",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\7f\\7fbecad41ead06d34f91ac42c11bb1cc83e80ac1212d3eae79d7c5c7920bd98c"
+    },
+    "assets/payment-start.png": {
+      "hash": "177082ed48a72497b185bd3140dbef09f90192103504c6184f6c3398ba64db43",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\17\\177082ed48a72497b185bd3140dbef09f90192103504c6184f6c3398ba64db43"
+    },
+    "assets/payment.png": {
+      "hash": "e00aeeb91fbab8e42ddf840fe16a0d6e7c01ac5dd07c24f38ba1df9f021f8e90",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\e0\\e00aeeb91fbab8e42ddf840fe16a0d6e7c01ac5dd07c24f38ba1df9f021f8e90"
+    },
+    "assets/pl-chart.png": {
+      "hash": "ba8f2806190205c9eaa34524524bbc35f41cd14e03b45ac84d223d7692e93078",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\ba\\ba8f2806190205c9eaa34524524bbc35f41cd14e03b45ac84d223d7692e93078"
+    },
+    "assets/pl.png": {
+      "hash": "22ffeaebccbf97e5e6baff52724bee65eebe340f163d1b2d180b45a75a89c393",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\22\\22ffeaebccbf97e5e6baff52724bee65eebe340f163d1b2d180b45a75a89c393"
+    },
+    "assets/purchasing.png": {
+      "hash": "be19e76fcaf1813a36d9ebb9e22c46918bb3b79c6ec0f04f002d7be8aedbc1d0",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\be\\be19e76fcaf1813a36d9ebb9e22c46918bb3b79c6ec0f04f002d7be8aedbc1d0"
+    },
+    "assets/receivables-after.png": {
+      "hash": "8e45fb81656a8250d1e53fc47b93998f2b58305217b6818de78a20fc2994c778",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\8e\\8e45fb81656a8250d1e53fc47b93998f2b58305217b6818de78a20fc2994c778"
+    },
+    "assets/receivables.png": {
+      "hash": "cced60506dd9ccbd0f50c6ccb21888e54a6dcc9dc26add0853bde67268eeb5b4",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\cc\\cced60506dd9ccbd0f50c6ccb21888e54a6dcc9dc26add0853bde67268eeb5b4"
+    },
+    "assets/trial-drill.png": {
+      "hash": "622d3ddbdc5d053568b167608cdfb001249088ab9ad4edac40fe158437743933",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\62\\622d3ddbdc5d053568b167608cdfb001249088ab9ad4edac40fe158437743933"
+    },
+    "assets/trial-total.png": {
+      "hash": "ba74202270e2b45944b051fbff18ea78281204a61079e5ef908851f0f775007e",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\ba\\ba74202270e2b45944b051fbff18ea78281204a61079e5ef908851f0f775007e"
+    },
+    "assets/trial.png": {
+      "hash": "ba74202270e2b45944b051fbff18ea78281204a61079e5ef908851f0f775007e",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\ba\\ba74202270e2b45944b051fbff18ea78281204a61079e5ef908851f0f775007e"
+    },
+    "assets/vat.png": {
+      "hash": "02520448533c4c5d3a237dc398dd14429940ab7263e61cdec81ca31339f90a77",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\02\\02520448533c4c5d3a237dc398dd14429940ab7263e61cdec81ca31339f90a77"
+    },
+    "index.html": {
+      "hash": "05ec9745e86ef3488c6f25eab2b129fb80ff32d0693efc3f90f1f3b4816b06d7",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\05\\05ec9745e86ef3488c6f25eab2b129fb80ff32d0693efc3f90f1f3b4816b06d7"
+    },
+    "assets/music.mp3": {
+      "hash": "d4b6c775e60ef9943f1a996e02e723d1e73e7011e27364daf18f669dd3b68797",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\9ad44f02-d2a7-4ea1-8252-30a2a91ea234\\blobs\\d4\\d4b6c775e60ef9943f1a996e02e723d1e73e7011e27364daf18f669dd3b68797"
+    }
+  },
+  "revisions": {},
+  "checks": {
+    "latest": {
+      "revision": null,
+      "id": "f7b8dee0-a777-4597-aa3f-77e0ea841997"
+    },
+    "revisions": {},
+    "unversioned": [
+      {
+        "id": "f7b8dee0-a777-4597-aa3f-77e0ea841997",
+        "scope": "project",
+        "report": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output-120\\composition\\.hyperframes\\artifacts\\checks\\f7b8dee0-a777-4597-aa3f-77e0ea841997.json",
+        "metadata": {
+          "ok": true,
+          "browserSkipped": false,
+          "options": {
+            "samples": 9,
+            "atTransitions": false,
+            "maxIssues": 80,
+            "collapseStatic": true,
+            "tolerance": 2,
+            "timeout": 45000,
+            "cache": true,
+            "contrast": true,
+            "craft": true,
+            "strict": false,
+            "snapshots": false,
+            "safeZones": [
+              "tiktok",
+              "reels",
+              "shorts"
+            ],
+            "browserGpuMode": "auto",
+            "includeUnmounted": false
+          }
+        },
+        "createdAt": 1796831254894,
+        "contentHash": "3444471ba0cfa34df4fd363a62b4604d334b3b21618e088be188cc21fb4d1403",
+        "revision": null,
+        "inputFingerprint": "a86efd7d0274cd907f011c60c5c213ea552b8faf9e5f55281af5ae18acbd34e9",
+        "inputScope": "local-project-files",
+        "attribution": "unversioned"
+      }
+    ]
+  },
+  "snapshots": {
+    "latest": null,
+    "revisions": {},
+    "unversioned": []
+  },
+  "renders": {
+    "latest": {
+      "id": "2c500a98-44a1-4c86-a237-286f1bdc02b5",
+      "completedAt": 1796831729181,
+      "output": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output-120\\fiscalstack-16x9.mp4",
+      "status": "completed",
+      "revision": null
+    },
+    "retainedRevisions": []
+  },
+  "pendingArtifactCleanup": []
+}

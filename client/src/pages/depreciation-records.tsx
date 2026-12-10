@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
@@ -31,6 +32,7 @@ export default function DepreciationRecordsPage() {
     enabled: !!companyId,
     queryFn: () => fetchAccounting<any[]>("/api/accounting/fixed-assets/depreciation-runs"),
   });
+  const runsPage = useListPagination(runs, [companyId]);
 
   return (
     <Layout hideHeaderTitle>
@@ -95,7 +97,7 @@ export default function DepreciationRecordsPage() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    runs.map((run: any) => (
+                    runsPage.rows.map((run: any) => (
                       <TableRow
                         key={run.id}
                         className="hover:bg-slate-50 border-slate-100"
@@ -135,6 +137,7 @@ export default function DepreciationRecordsPage() {
                   )}
                 </TableBody>
               </Table>
+              <ListPagination {...runsPage.controls} />
             </CardContent>
           </Card>
         </div>

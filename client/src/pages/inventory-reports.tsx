@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useState } from "react";
 import {
   useStockValuation,
@@ -99,6 +100,7 @@ export default function InventoryReportsPage() {
       p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       p.sku?.toLowerCase().includes(searchTerm.toLowerCase()),
   );
+  const filteredProductsPage = useListPagination(filteredProducts, [companyId, searchTerm]);
 
   const handleExportCsv = () => {
     if (!products || products.length === 0) return;
@@ -200,6 +202,7 @@ export default function InventoryReportsPage() {
         adjustmentTypeFilter === "all" || a.type === adjustmentTypeFilter;
       return matchesSearch && matchesType;
     }) || [];
+  const filteredAdjustmentsPage = useListPagination(filteredAdjustments, [companyId, adjustmentSearch, adjustmentTypeFilter, adjustmentStartDate, adjustmentEndDate]);
 
   const adjustmentEvents = filteredAdjustments.length;
   const netAdjustmentQty = filteredAdjustments.reduce(
@@ -443,7 +446,7 @@ export default function InventoryReportsPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredProducts?.map((p: any) => (
+                  filteredProductsPage.rows.map((p: any) => (
                     <TableRow
                       key={p.productId}
                       className="group hover:bg-slate-50/50 transition-colors duration-200"
@@ -491,6 +494,7 @@ export default function InventoryReportsPage() {
                 )}
               </TableBody>
             </Table>
+            <ListPagination {...filteredProductsPage.controls} />
           </CardContent>
         </Card>
 
@@ -629,7 +633,7 @@ export default function InventoryReportsPage() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredAdjustments.map((a: any) => (
+                    filteredAdjustmentsPage.rows.map((a: any) => (
                       <TableRow
                         key={a.transactionId}
                         className="hover:bg-slate-50/50 transition-colors duration-200"
@@ -672,6 +676,7 @@ export default function InventoryReportsPage() {
                   )}
                 </TableBody>
               </Table>
+              <ListPagination {...filteredAdjustmentsPage.controls} />
             </div>
           </CardContent>
         </Card>

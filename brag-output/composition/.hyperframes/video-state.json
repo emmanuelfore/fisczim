@@ -1,0 +1,188 @@
+{
+  "version": 1,
+  "historyId": "6d4df87c-e0ed-4ad7-8a43-1ff2fd6dc1a6",
+  "currentRevision": "126a6b98-c52c-4a11-96ba-801ea7e0e1be",
+  "pendingChanges": false,
+  "files": {
+    "assets/click.ogg": {
+      "hash": "2fa929138bc3a0f432696588f66eac94b8f6d463905ec8808c6461ce4b054292",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\6d4df87c-e0ed-4ad7-8a43-1ff2fd6dc1a6\\blobs\\2f\\2fa929138bc3a0f432696588f66eac94b8f6d463905ec8808c6461ce4b054292"
+    },
+    "assets/fiscalstack-logo.png": {
+      "hash": "7efd7d191a9e40e63cbb7582bc6f3f150493e7145c714c704de577f3cb4c097b",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\6d4df87c-e0ed-4ad7-8a43-1ff2fd6dc1a6\\blobs\\7e\\7efd7d191a9e40e63cbb7582bc6f3f150493e7145c714c704de577f3cb4c097b"
+    },
+    "assets/gsap.min.js": {
+      "hash": "3d1bea374ab1b703cc5c4105358eec63c4465efdc573931dc116e34a0a190c1b",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\6d4df87c-e0ed-4ad7-8a43-1ff2fd6dc1a6\\blobs\\3d\\3d1bea374ab1b703cc5c4105358eec63c4465efdc573931dc116e34a0a190c1b"
+    },
+    "index.html": {
+      "hash": "c681c903d6a5a56e4a5fd162e4c093d70d1c52347305b01eef8330a34a900a5f",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\6d4df87c-e0ed-4ad7-8a43-1ff2fd6dc1a6\\blobs\\c6\\c681c903d6a5a56e4a5fd162e4c093d70d1c52347305b01eef8330a34a900a5f"
+    },
+    "assets/music.mp3": {
+      "hash": "5888d4bd2ba0119b87a94e502ae2cc401c08192945cc5e5c2f8e8a33aa47a0a1",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\6d4df87c-e0ed-4ad7-8a43-1ff2fd6dc1a6\\blobs\\58\\5888d4bd2ba0119b87a94e502ae2cc401c08192945cc5e5c2f8e8a33aa47a0a1"
+    },
+    "assets/bed.mp3": {
+      "hash": "b2746c97befaf7af6af09605434d570ed4890c6892f1526bb709ddcb06c8c61f",
+      "content": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\6d4df87c-e0ed-4ad7-8a43-1ff2fd6dc1a6\\blobs\\b2\\b2746c97befaf7af6af09605434d570ed4890c6892f1526bb709ddcb06c8c61f"
+    }
+  },
+  "revisions": {
+    "126a6b98-c52c-4a11-96ba-801ea7e0e1be": {
+      "actor": {
+        "kind": "outside",
+        "name": "Outside"
+      },
+      "label": "Changed outside the app",
+      "startedAt": 1796824618503,
+      "endedAt": 1796824618510,
+      "files": {
+        "assets/bed.mp3": {
+          "before": null,
+          "after": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\6d4df87c-e0ed-4ad7-8a43-1ff2fd6dc1a6\\blobs\\b2\\b2746c97befaf7af6af09605434d570ed4890c6892f1526bb709ddcb06c8c61f"
+        },
+        "index.html": {
+          "before": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\6d4df87c-e0ed-4ad7-8a43-1ff2fd6dc1a6\\blobs\\68\\68abd72de9f6b1726acd6b3348a3c7be0225d4ff9da5c1fdb696ec8c436a2dfd",
+          "after": "C:\\Users\\HomePC\\.cache\\hyperframes\\history\\6d4df87c-e0ed-4ad7-8a43-1ff2fd6dc1a6\\blobs\\c6\\c681c903d6a5a56e4a5fd162e4c093d70d1c52347305b01eef8330a34a900a5f"
+        }
+      }
+    }
+  },
+  "checks": {
+    "latest": {
+      "revision": "126a6b98-c52c-4a11-96ba-801ea7e0e1be",
+      "id": "b894ff28-e8cc-44fd-957a-70c8d2c11820"
+    },
+    "revisions": {
+      "126a6b98-c52c-4a11-96ba-801ea7e0e1be": [
+        {
+          "id": "ee964ced-388f-49a1-b22e-24af2e09e656",
+          "scope": "project",
+          "report": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output\\composition\\.hyperframes\\artifacts\\checks\\ee964ced-388f-49a1-b22e-24af2e09e656.json",
+          "metadata": {
+            "ok": false,
+            "browserSkipped": false,
+            "options": {
+              "samples": 9,
+              "atTransitions": false,
+              "maxIssues": 80,
+              "collapseStatic": true,
+              "tolerance": 2,
+              "timeout": 45000,
+              "cache": true,
+              "contrast": true,
+              "craft": true,
+              "strict": false,
+              "snapshots": false,
+              "safeZones": [
+                "tiktok",
+                "reels",
+                "shorts"
+              ],
+              "browserGpuMode": "auto",
+              "includeUnmounted": false
+            }
+          },
+          "createdAt": 1796824641540,
+          "contentHash": "e8685a0578173c5970d9bcfc739eb22795a9a8897ed7eb5ab8e827edcc3115c1",
+          "revision": "126a6b98-c52c-4a11-96ba-801ea7e0e1be",
+          "inputFingerprint": "b1d1888b50cb0b97ddb5ebfed177607b51a2648ed8fd86f06d9409211cf3184c",
+          "inputScope": "local-project-files",
+          "attribution": "recorded-revision"
+        },
+        {
+          "id": "b894ff28-e8cc-44fd-957a-70c8d2c11820",
+          "scope": "project",
+          "report": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output\\composition\\.hyperframes\\artifacts\\checks\\b894ff28-e8cc-44fd-957a-70c8d2c11820.json",
+          "metadata": {
+            "ok": true,
+            "browserSkipped": false,
+            "options": {
+              "samples": 9,
+              "atTransitions": false,
+              "maxIssues": 80,
+              "collapseStatic": true,
+              "tolerance": 2,
+              "timeout": 45000,
+              "cache": true,
+              "contrast": true,
+              "craft": true,
+              "strict": false,
+              "snapshots": false,
+              "safeZones": [
+                "tiktok",
+                "reels",
+                "shorts"
+              ],
+              "browserGpuMode": "auto",
+              "includeUnmounted": false
+            }
+          },
+          "createdAt": 1796824697904,
+          "contentHash": "4a010448efd63b1cbfe68c75f4eef148f3a8bf8c1066790a2c7f8606e5f77705",
+          "revision": "126a6b98-c52c-4a11-96ba-801ea7e0e1be",
+          "inputFingerprint": "b1d1888b50cb0b97ddb5ebfed177607b51a2648ed8fd86f06d9409211cf3184c",
+          "inputScope": "local-project-files",
+          "attribution": "recorded-revision"
+        }
+      ]
+    },
+    "unversioned": [
+      {
+        "id": "bb612dd1-bc97-4302-9ae4-b810dd49553a",
+        "scope": "project",
+        "report": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output\\composition\\.hyperframes\\artifacts\\checks\\bb612dd1-bc97-4302-9ae4-b810dd49553a.json",
+        "metadata": {
+          "ok": false,
+          "browserSkipped": false,
+          "options": {
+            "samples": 9,
+            "atTransitions": false,
+            "maxIssues": 80,
+            "collapseStatic": true,
+            "tolerance": 2,
+            "timeout": 45000,
+            "cache": true,
+            "contrast": true,
+            "craft": true,
+            "strict": false,
+            "snapshots": false,
+            "safeZones": [
+              "tiktok",
+              "reels",
+              "shorts"
+            ],
+            "browserGpuMode": "auto",
+            "includeUnmounted": false
+          }
+        },
+        "createdAt": 1796824582557,
+        "contentHash": "184e0e54d1486b5ae5e413fefaded6c067741348ee6298cfde29ba2e0e2ad5d2",
+        "revision": null,
+        "inputFingerprint": "de1403ea026591cc2fcf7b147e708800e00fe2e8af4d1adbfb954c1f05900a98",
+        "inputScope": "local-project-files",
+        "attribution": "inputs-changed"
+      }
+    ]
+  },
+  "snapshots": {
+    "latest": null,
+    "revisions": {},
+    "unversioned": []
+  },
+  "renders": {
+    "latest": {
+      "id": "de617893-395e-4e25-a037-be54009adddc",
+      "completedAt": 1796824811792,
+      "output": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output\\brag.mp4",
+      "status": "completed",
+      "revision": "126a6b98-c52c-4a11-96ba-801ea7e0e1be"
+    },
+    "retainedRevisions": [
+      "126a6b98-c52c-4a11-96ba-801ea7e0e1be"
+    ]
+  },
+  "pendingArtifactCleanup": []
+}

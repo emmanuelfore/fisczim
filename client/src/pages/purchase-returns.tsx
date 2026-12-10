@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -102,6 +103,7 @@ export default function PurchaseReturnsPage() {
     );
     return result;
   }, [returns, search, statusFilter]);
+  const filteredPage = useListPagination(filtered, [companyId, search, statusFilter]);
 
   return (
     <Layout>
@@ -206,7 +208,7 @@ export default function PurchaseReturnsPage() {
                   </td>
                 </tr>
               ) : (
-                filtered.map((ret) => (
+                filteredPage.rows.map((ret) => (
                   <tr
                     key={ret.id}
                     className="border-b border-slate-50 hover:bg-slate-50/60 transition-colors cursor-pointer"
@@ -262,6 +264,7 @@ export default function PurchaseReturnsPage() {
               )}
             </tbody>
           </table>
+          <ListPagination {...filteredPage.controls} />
         </CardContent>
       </Card>
     </Layout>

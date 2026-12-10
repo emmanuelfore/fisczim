@@ -1,4 +1,7 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useState } from "react";
+import { useSearch } from "wouter";
+import { usePermissions } from "@/hooks/use-permissions";
 import { Layout } from "@/components/layout";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
@@ -52,7 +55,10 @@ export default function FixedAssetsPage() {
   const { activeCompany } = useActiveCompany();
   const companyId = activeCompany?.id;
   const companyCurrency = activeCompany?.currency || "USD";
-  const [isRegisterOpen, setIsRegisterOpen] = useState(false);
+  const search = useSearch();
+  const { can } = usePermissions();
+  const canRegisterAsset = can("accounting.fixedassets");
+  const [isRegisterOpen, setIsRegisterOpen] = useState(() => new URLSearchParams(search).get("new") === "1");
   const [runDate, setRunDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -76,6 +82,7 @@ export default function FixedAssetsPage() {
     enabled: !!companyId,
     queryFn: () => fetchAccounting<any[]>("/api/accounting/fixed-assets"),
   });
+  const assetsPage = useListPagination(assets, [companyId]);
 
   const { data: accounts } = useQuery<any[]>({
     queryKey: accountingKey("accounts", companyId),
@@ -200,9 +207,9 @@ export default function FixedAssetsPage() {
               </DialogContent>
             </Dialog>
 
-            <Dialog open={isRegisterOpen} onOpenChange={setIsRegisterOpen}>
+            <Dialog open={canRegisterAsset && isRegisterOpen} onOpenChange={setIsRegisterOpen}>
               <DialogTrigger asChild>
-                <Button className="h-11 px-6 rounded-xl font-bold bg-primary hover:bg-primary/90 text-white flex items-center gap-2">
+                <Button disabled={!canRegisterAsset} className="h-11 px-6 rounded-xl font-bold bg-primary hover:bg-primary/90 text-white flex items-center gap-2">
                   <Plus className="h-4 w-4" />
                   <span>Register Asset</span>
                 </Button>
@@ -481,7 +488,7 @@ export default function FixedAssetsPage() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    assets?.map((asset: any) => (
+                    assetsPage.rows.map((asset: any) => (
                       <TableRow
                         key={asset.id}
                         className="hover:bg-slate-50 border-slate-100"
@@ -523,6 +530,7 @@ export default function FixedAssetsPage() {
                   )}
                 </TableBody>
               </Table>
+              <ListPagination {...assetsPage.controls} />
             </CardContent>
           </Card>
         </div>

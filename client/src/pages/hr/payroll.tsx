@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { downloadExcel } from "@/lib/export-utils";
@@ -118,6 +119,7 @@ export default function HRPayrollRuns() {
     queryKey: [`/api/companies/${companyId}/payroll/runs`],
     enabled: !!companyId,
   });
+  const runsPage = useListPagination(runs, [companyId]);
 
   const { data: activeEmployees = [] as any[] } = useQuery<any[]>({
     queryKey: [`/api/companies/${companyId}/payroll/employees`],
@@ -469,7 +471,7 @@ export default function HRPayrollRuns() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    runs.map((run: any) => (
+                    runsPage.rows.map((run: any) => (
                       <TableRow key={run.id} className="group hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
                         <TableCell className="font-medium text-slate-900 dark:text-slate-100">
                           {format(new Date(run.periodStart), "MMM d")} - {format(new Date(run.periodEnd), "MMM d, yyyy")}
@@ -583,6 +585,7 @@ export default function HRPayrollRuns() {
                 </TableBody>
               </Table>
             </div>
+            <ListPagination {...runsPage.controls} />
           </CardContent>
         </Card>
       </div>

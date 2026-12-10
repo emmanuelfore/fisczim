@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import {
@@ -112,6 +113,7 @@ export default function ApiLogs() {
         (statusFilter === "error" && !isSuccess);
       return matchesSearch && matchesEndpoint && matchesStatus;
     }) || [];
+  const filteredLogsPage = useListPagination(filteredLogs, [companyId, search, endpointFilter, statusFilter]);
 
   if (isLoadingCompanies)
     return (
@@ -237,7 +239,7 @@ export default function ApiLogs() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredLogs.map((log: any) => (
+                    filteredLogsPage.rows.map((log: any) => (
                       <TableRow key={log.id}>
                         <TableCell className="font-mono text-xs">
                           {format(
@@ -403,6 +405,7 @@ export default function ApiLogs() {
                   )}
                 </TableBody>
               </Table>
+              <ListPagination {...filteredLogsPage.controls} />
             </div>
           </CardContent>
         </Card>

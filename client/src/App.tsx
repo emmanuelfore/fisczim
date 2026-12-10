@@ -15,6 +15,9 @@ import ForgotPasswordPage from "@/pages/forgot-password";
 import ResetPasswordPage from "@/pages/reset-password";
 import OnboardingPage from "@/pages/onboarding";
 const Dashboard = lazy(() => import("@/pages/dashboard"));
+const ProductCataloguePage = lazy(() => import("@/pages/landing/ProductPages").then(({ ProductsPage }) => ({ default: ProductsPage })));
+const PointOfSalePage = lazy(() => import("@/pages/landing/ProductPages").then(({ PointOfSalePage }) => ({ default: PointOfSalePage })));
+const HardwarePage = lazy(() => import("@/pages/landing/ProductPages").then(({ HardwarePage }) => ({ default: HardwarePage })));
 const BomList = lazy(() => import("@/pages/manufacturing/bom-list"));
 const BomForm = lazy(() => import("@/pages/manufacturing/bom-form"));
 const ProductionRunList = lazy(() => import("@/pages/manufacturing/production-run-list"));
@@ -1004,6 +1007,9 @@ function Router() {
       <Route path="/hr/reports/remittances">
         {() => <ProtectedRoute component={HRStatutoryRemittances} />}
       </Route>
+      <Route path="/solutions/pos" component={PointOfSalePage} />
+      <Route path="/solutions/hardware" component={HardwarePage} />
+      <Route path="/solutions" component={ProductCataloguePage} />
       <Route path="/" component={LandingPage} />
       <Route component={NotFound} />
     </Switch>

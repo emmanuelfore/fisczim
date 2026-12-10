@@ -1,0 +1,1 @@
+See how FiscalStack handles everyday accounting in 45 seconds. Create a customer invoice, check receivables, follow a purchase order to the supplier bill, and review payables and financial reports.

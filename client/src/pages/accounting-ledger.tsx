@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { useQuery } from "@tanstack/react-query";
 import { type Account } from "@shared/schema";
@@ -72,6 +73,7 @@ export default function GeneralLedgerPage() {
         ...(costCenterId ? { costCenterId } : {}),
       }),
   });
+  const ledgerEntriesPage = useListPagination(ledgerEntries, [companyId, selectedAccountId, fromDate, toDate, selectedCostCenterId]);
 
   const totalDebit =
     ledgerEntries
@@ -277,7 +279,7 @@ export default function GeneralLedgerPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  ledgerEntries?.map((entry) => (
+                  ledgerEntriesPage.rows.map((entry) => (
                     <TableRow
                       key={entry.id}
                       role="button"
@@ -334,6 +336,7 @@ export default function GeneralLedgerPage() {
                 )}
               </TableBody>
             </Table>
+            <ListPagination {...ledgerEntriesPage.controls} />
           </CardContent>
         </Card>
       </div>

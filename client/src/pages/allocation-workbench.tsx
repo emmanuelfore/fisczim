@@ -20,6 +20,9 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useActiveCompany } from "@/hooks/use-active-company";
+import { useCompany } from "@/hooks/use-companies";
+import { PaymentReceipt } from "@/components/invoices/payment-receipt";
+import type { PaymentReceiptData } from "@/components/invoices/payment-receipt-pdf";
 import { useCustomers } from "@/hooks/use-customers";
 import { useInvoices } from "@/hooks/use-invoices";
 import { useSuppliers } from "@/hooks/use-suppliers";
@@ -37,6 +40,7 @@ type Allocation = { documentId: number; amount: string };
 export default function AllocationWorkbenchPage() {
   const { activeCompanyId } = useActiveCompany();
   const companyId = activeCompanyId || 0;
+  const { data: company } = useCompany(companyId);
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { data: customers = [] } = useCustomers(companyId);
@@ -56,7 +60,8 @@ export default function AllocationWorkbenchPage() {
 
   const invoices = Array.isArray(invoicesResult)
     ? invoicesResult
-    : (invoicesResult as any)?.invoices || [];
+    : invoicesResult?.data ?? invoicesResult?.invoices ?? [];
+  const [postedReceipt, setPostedReceipt] = useState<{ payment: PaymentReceiptData; invoice: any; customer: any } | null>(null);
   const [customerId, setCustomerId] = useState("");
   const [supplierId, setSupplierId] = useState("");
   const [receipt, setReceipt] = useState({
@@ -141,6 +146,31 @@ export default function AllocationWorkbenchPage() {
       });
       setCustomerAllocations({});
       queryClient.invalidateQueries({ queryKey: ["/api/invoices"] });
+      const allocations = (data.receiptAllocations || []).flatMap(
+        (allocation: { invoiceId: number; amount: number; previousPayments: number; balanceDue: number }) => {
+          const invoice = invoices.find((row: any) => row.id === allocation.invoiceId);
+          return invoice ? [{ ...allocation, invoice }] : [];
+        },
+      );
+      const first = allocations[0];
+      if (data.receipt && first) {
+        setPostedReceipt({
+          invoice: first.invoice,
+          customer: customers.find((customer) => customer.id === Number(customerId)),
+          payment: {
+            ...data.receipt,
+            allocatedToThisInvoice: first.amount,
+            previousPayments: first.previousPayments,
+            balanceDue: first.balanceDue,
+            allocations: allocations.map(({ invoice, amount }: typeof first) => ({
+              invoiceNumber: invoice.invoiceNumber,
+              issueDate: invoice.issueDate,
+              currency: invoice.currency,
+              amount,
+            })),
+          },
+        });
+      }
     },
     onError: (error: any) =>
       toast({
@@ -372,6 +402,9 @@ export default function AllocationWorkbenchPage() {
             </Card>
           </TabsContent>
         </Tabs>
+        {postedReceipt ? (
+          <PaymentReceipt open onClose={() => setPostedReceipt(null)} company={company} {...postedReceipt} />
+        ) : null}
       </div>
     </Layout>
   );

@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
@@ -39,6 +40,7 @@ export default function AuditLogsPage() {
     },
     enabled: !!selectedCompanyId,
   });
+  const logsPage = useListPagination(logs, [selectedCompanyId]);
 
   return (
     <Layout>
@@ -83,7 +85,7 @@ export default function AuditLogsPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  logs?.map((log: any) => (
+                  logsPage.rows.map((log: any) => (
                     <TableRow key={log.id}>
                       <TableCell className="font-mono text-xs text-slate-500">
                         {format(
@@ -114,6 +116,7 @@ export default function AuditLogsPage() {
                 )}
               </TableBody>
             </Table>
+            <ListPagination {...logsPage.controls} />
           </CardContent>
         </Card>
       </div>

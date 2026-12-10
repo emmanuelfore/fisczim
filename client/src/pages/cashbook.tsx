@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useState } from "react";
 import { Layout } from "@/components/layout";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -147,6 +148,7 @@ export default function CashbookPage() {
           return { ...entry, runningBalance };
         })
       : ledgerEntries;
+  const entriesWithBalancePage = useListPagination(entriesWithBalance, [companyId, selectedAccountId]);
 
   return (
     <Layout hideHeaderTitle>
@@ -406,7 +408,7 @@ export default function CashbookPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  entriesWithBalance?.map((entry, index) => (
+                  entriesWithBalancePage.rows.map((entry, index) => (
                     <TableRow
                       key={index}
                       className="hover:bg-slate-50 border-slate-100"
@@ -440,6 +442,7 @@ export default function CashbookPage() {
                 )}
               </TableBody>
             </Table>
+            <ListPagination {...entriesWithBalancePage.controls} />
           </CardContent>
         </Card>
       </div>

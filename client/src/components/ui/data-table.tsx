@@ -30,7 +30,7 @@ export function DataTable<TData extends { id: number | string }>({
 }: DataTableProps<TData>) {
   if (isLoading) {
     return (
-      <div className="overflow-hidden rounded-md border border-slate-100 p-3" aria-busy="true" aria-label="Loading">
+      <div className="overflow-hidden rounded-[var(--workspace-panel-radius,6px)] border border-[var(--platform-outline,#F1F5F9)] bg-[var(--workspace-panel,transparent)] p-3" aria-busy="true" aria-label="Loading">
         <div className="space-y-2">
           {Array.from({ length: 5 }).map((_, i) => (
             <div
@@ -45,7 +45,7 @@ export function DataTable<TData extends { id: number | string }>({
   }
 
   return (
-    <div className="overflow-hidden rounded-md border border-slate-100">
+    <div className="overflow-hidden rounded-[var(--workspace-panel-radius,6px)] border border-[var(--platform-outline,#F1F5F9)] bg-[var(--workspace-panel,transparent)]">
       <div className="grid gap-3 p-3 sm:hidden">
         {data.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center  font-medium text-slate-400">

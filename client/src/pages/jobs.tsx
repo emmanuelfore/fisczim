@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useQuery } from "@tanstack/react-query";
 import {
   CheckCircle,
@@ -180,7 +181,9 @@ export default function JobsPage() {
   });
 
   const jobs: JobStatus[] = statusData?.jobs || [];
+  const jobsPage = useListPagination(jobs);
   const jobLogs: JobLog[] = logs || [];
+  const jobLogsPage = useListPagination(jobLogs);
 
   return (
     <Layout>
@@ -249,7 +252,7 @@ export default function JobsPage() {
                         </TableCell>
                       </TableRow>
                     ) : (
-                      jobs.map((job) => (
+                      jobsPage.rows.map((job) => (
                         <TableRow key={job.name}>
                           <TableCell>
                             <div className="font-mono text-sm font-medium">{job.name}</div>
@@ -291,6 +294,7 @@ export default function JobsPage() {
                     )}
                   </TableBody>
                 </Table>
+                <ListPagination {...jobsPage.controls} />
               </div>
             )}
           </CardContent>
@@ -327,7 +331,7 @@ export default function JobsPage() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    jobLogs.map((log) => (
+                    jobLogsPage.rows.map((log) => (
                       <TableRow key={log.id} className={log.status === "failed" ? "bg-red-50/40" : ""}>
                         <TableCell className="font-mono text-xs whitespace-nowrap">
                           {format(new Date(log.startedAt), "MMM d, HH:mm:ss")}
@@ -381,6 +385,7 @@ export default function JobsPage() {
                   )}
                 </TableBody>
               </Table>
+              <ListPagination {...jobLogsPage.controls} />
             </div>
           </CardContent>
         </Card>

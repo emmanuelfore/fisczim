@@ -179,6 +179,8 @@ export const branches = pgTable("branches", {
   // of showing the full company catalogue.
   productCatalogEnabled: boolean("product_catalog_enabled").default(false).notNull(),
   posDefaultCurrency: text("pos_default_currency"),
+  receiptName: text("receipt_name"),
+  receiptLegalName: text("receipt_legal_name"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 

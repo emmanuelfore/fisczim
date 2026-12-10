@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { cn } from "@/lib/utils";
 import {
@@ -67,6 +68,7 @@ export default function RecurringInvoicesPage() {
       r.frequency.toLowerCase().includes(searchTerm.toLowerCase());
     return matchesSearch;
   });
+  const filteredRecurringPage = useListPagination(filteredRecurring, [selectedCompanyId, searchTerm]);
 
   return (
     <Layout>
@@ -142,7 +144,7 @@ export default function RecurringInvoicesPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredRecurring?.map((r) => (
+                  filteredRecurringPage.rows.map((r) => (
                     <tr key={r.id} className="data-table-row group">
                       <td className="data-table-cell font-medium text-slate-900">
                         {r.description || "No description"}
@@ -223,6 +225,7 @@ export default function RecurringInvoicesPage() {
               </tbody>
             </table>
           </div>
+          <ListPagination {...filteredRecurringPage.controls} />
         </CardContent>
       </Card>
     </Layout>

@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useState } from "react";
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -113,6 +114,8 @@ export default function PickListsPage() {
       pick.podReference,
     ].some((value) => value?.toLowerCase().includes(term));
   });
+
+  const filteredPage = useListPagination(filtered, [activeCompanyId, searchTerm, statusFilter]);
 
   const countFor = (status: string) =>
     pickLists.filter((pick) => pick.status === status).length;
@@ -239,7 +242,7 @@ export default function PickListsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((pick) => (
+                  {filteredPage.rows.map((pick) => (
                     <tr key={pick.id} className="border-t border-slate-100 hover:bg-slate-50/60">
                       <td className="px-4 py-3 font-mono font-semibold text-slate-800">
                         {pick.pickNumber}
@@ -289,6 +292,7 @@ export default function PickListsPage() {
               </table>
             </div>
           )}
+          <ListPagination {...filteredPage.controls} />
         </CardContent>
       </Card>
     </Layout>

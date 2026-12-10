@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { Layout } from "@/components/layout";
@@ -69,6 +70,7 @@ export default function SupplierInvoicesPage() {
         .toLowerCase()
         .includes(searchTerm.toLowerCase()),
   );
+  const filteredInvoicesPage = useListPagination(filteredInvoices, [companyId, searchTerm]);
 
   return (
     <Layout>
@@ -124,7 +126,7 @@ export default function SupplierInvoicesPage() {
                   No supplier invoices found.
                 </div>
               ) : (
-                filteredInvoices?.map((invoice) => (
+                filteredInvoicesPage.rows.map((invoice) => (
                   <div
                     key={invoice.id}
                     className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm cursor-pointer hover:shadow-md transition-shadow"
@@ -243,7 +245,7 @@ export default function SupplierInvoicesPage() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filteredInvoices?.map((invoice) => (
+                  filteredInvoicesPage.rows.map((invoice) => (
                     <TableRow
                       key={invoice.id}
                       className="hover:bg-slate-50/50 border-slate-50 transition-colors group cursor-pointer"
@@ -317,6 +319,7 @@ export default function SupplierInvoicesPage() {
               </TableBody>
             </Table>
             </div>
+            <ListPagination {...filteredInvoicesPage.controls} />
           </CardContent>
         </Card>
       </div>

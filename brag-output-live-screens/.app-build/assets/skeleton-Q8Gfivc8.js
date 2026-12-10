@@ -1,0 +1,1 @@
+import{j as t,a1 as m}from"./index-Dvlo64Gp.js";function o({className:e,...s}){return t.jsxDEV("div",{className:m("animate-pulse rounded-md bg-muted",e),...s},void 0,!1,{fileName:"C:/Users/HomePC/Projects/fisczim/client/src/components/ui/skeleton.tsx",lineNumber:8,columnNumber:5},this)}export{o as S};

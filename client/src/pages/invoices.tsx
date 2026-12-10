@@ -23,6 +23,7 @@ import {
   FileText,
   Loader2,
   ShieldCheck,
+  Hourglass,
   Send,
   MoreHorizontal,
   Copy,
@@ -45,6 +46,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/status-badge";
@@ -541,15 +543,21 @@ type StatCardProps = {
   value: string;
   trend: string;
   trendTone?: "green" | "red";
+  icon?: LucideIcon;
+  iconTone?: string;
 };
 
-function StatCard({ label, value, trend, trendTone = "green" }: StatCardProps) {
+function StatCard({ label, value, trend, trendTone = "green", icon: Icon = FileText, iconTone = "bg-blue-50 text-blue-700" }: StatCardProps) {
   return (
-    <div className="rounded-xl border bg-card text-card-foreground px-4 py-3 shadow-sm">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-[#64748B]">
+    <div className="flex items-center gap-4 rounded-2xl border border-[var(--platform-outline,#E5E7EB)] bg-white px-5 py-4 shadow-sm">
+      <span className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-xl", iconTone)} aria-hidden="true">
+        <Icon className="h-6 w-6" />
+      </span>
+      <div className="min-w-0">
+      <p className="text-sm font-semibold text-[var(--platform-navy,#0F172A)]">
         {label}
       </p>
-      <p className="mt-1 text-2xl font-black leading-none tracking-tight text-[var(--platform-navy,#0F172A)]">
+      <p className="mt-2 text-3xl font-extrabold leading-none tracking-tight text-[var(--platform-navy,#0F172A)]">
         {value}
       </p>
       <p
@@ -560,6 +568,7 @@ function StatCard({ label, value, trend, trendTone = "green" }: StatCardProps) {
       >
         {trend}
       </p>
+      </div>
     </div>
   );
 }
@@ -583,7 +592,7 @@ function BillingPageActions({ onExport }: { onExport: () => void }) {
         <ClipboardList className="h-4 w-4 text-[#64748B]" /> New Quotation
       </Button>
       <Link href="/invoices/new">
-        <Button className="h-10 w-full rounded-[10px] border border-[var(--platform-navy,#0F172A)] bg-[var(--platform-navy,#0F172A)] px-4  font-semibold text-white shadow-[0_1px_2px_rgba(15,23,42,0.18)] hover:bg-[#1E293B] sm:w-auto">
+        <Button className="h-11 w-full rounded-xl bg-[var(--platform-cobalt,#2563EB)] px-5 font-bold text-white shadow-sm hover:bg-[var(--platform-hover,#1D4ED8)] sm:w-auto">
           <Plus className="h-4 w-4" /> Create Invoice
         </Button>
       </Link>
@@ -1106,13 +1115,13 @@ export default function InvoicesPage() {
         onRetry={() => setSmartError(null)}
       />
 
-      <div className="space-y-4">
+      <div className="space-y-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-end">
           <BillingPageActions onExport={handleExport} />
         </div>
 
         <div className="space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               label="Total Invoices"
               value={totalInvoices.toLocaleString()}
@@ -1122,16 +1131,22 @@ export default function InvoicesPage() {
               <>
                 <StatCard
                   label="Fiscalised"
+                  icon={ShieldCheck}
+                  iconTone="bg-emerald-50 text-emerald-700"
                   value={fiscalisedCount.toLocaleString()}
                   trend={`${percentOf(fiscalisedCount, totalInvoices)} of total`}
                 />
                 <StatCard
                   label="Pending"
+                  icon={Hourglass}
+                  iconTone="bg-amber-50 text-amber-700"
                   value={pendingSyncCount.toLocaleString()}
                   trend={`${percentOf(pendingSyncCount, totalInvoices)} awaiting FDMS`}
                 />
                 <StatCard
                   label="Failed"
+                  icon={AlertCircle}
+                  iconTone="bg-red-50 text-red-700"
                   value={failedFiscalisation.toLocaleString()}
                   trend={`${percentOf(failedFiscalisation, totalInvoices)} require review`}
                   trendTone="red"

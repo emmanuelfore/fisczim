@@ -79,7 +79,7 @@ const TableHeader = React.forwardRef<
   <thead
     ref={ref}
     className={cn(
-      "[&_tr]:border-b [&_tr]:border-[var(--platform-outline,#E5E7EB)] [&_tr]:bg-[var(--platform-canvas,#F8FAFC)]",
+      "[&_tr]:border-b [&_tr]:border-[var(--platform-outline,#E5E7EB)] [&_tr]:bg-[var(--workspace-table-heading,var(--platform-canvas,#F8FAFC))]",
       className,
     )}
     {...props}

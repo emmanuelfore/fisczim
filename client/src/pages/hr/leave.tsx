@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useActiveCompany } from "@/hooks/use-active-company";
@@ -35,6 +36,7 @@ export default function LeaveManagement() {
     queryKey: [`/api/companies/${companyId}/payroll/leave/requests`],
     enabled: !!companyId,
   });
+  const leaveRequestsPage = useListPagination(leaveRequests, [companyId]);
 
   const { data: employees = [] } = useQuery<any[]>({
     queryKey: [`/api/companies/${companyId}/payroll/employees`],
@@ -188,7 +190,7 @@ export default function LeaveManagement() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  leaveRequests.map((req: any) => {
+                  leaveRequestsPage.rows.map((req: any) => {
                     const emp = employees.find((e: any) => e.id === req.employeeId);
                     return (
                       <TableRow key={req.id}>
@@ -244,6 +246,7 @@ export default function LeaveManagement() {
               </TableBody>
             </Table>
           </div>
+          <ListPagination {...leaveRequestsPage.controls} />
         </CardContent>
       </Card>
 

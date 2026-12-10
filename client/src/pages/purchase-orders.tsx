@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -133,6 +134,22 @@ export default function PurchaseOrdersPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [printing, setPrinting] = useState<PurchaseOrder | null>(null);
 
+  const filtered = useMemo(() => {
+    let result = orders;
+    if (statusFilter !== "all") result = result.filter((o) => o.status === statusFilter);
+    const q = search.trim().toLowerCase();
+    if (q) result = result.filter(
+      (o) =>
+        o.poNumber.toLowerCase().includes(q) ||
+        (o.supplierName || "").toLowerCase().includes(q) ||
+        (o.notes || "").toLowerCase().includes(q),
+    );
+    return result;
+  }, [orders, search, statusFilter]);
+  const filteredPage = useListPagination(filtered, [companyId, search, statusFilter]);
+
+  const [processingId, setProcessingId] = useState<number | null>(null);
+
   if (!can("stock.view") && !can("grn.view")) {
     return (
       <Layout>
@@ -151,21 +168,6 @@ export default function PurchaseOrdersPage() {
       </Layout>
     );
   }
-
-  const filtered = useMemo(() => {
-    let result = orders;
-    if (statusFilter !== "all") result = result.filter((o) => o.status === statusFilter);
-    const q = search.trim().toLowerCase();
-    if (q) result = result.filter(
-      (o) =>
-        o.poNumber.toLowerCase().includes(q) ||
-        (o.supplierName || "").toLowerCase().includes(q) ||
-        (o.notes || "").toLowerCase().includes(q),
-    );
-    return result;
-  }, [orders, search, statusFilter]);
-
-  const [processingId, setProcessingId] = useState<number | null>(null);
 
   const handleCreateGdn = (order: PurchaseOrder) => {
     setProcessingId(order.id);
@@ -285,7 +287,7 @@ export default function PurchaseOrdersPage() {
                 <p className="text-sm">Create a PO to start tracking supplier orders.</p>
               </div>
             ) : (
-              filtered.map((order) => {
+              filteredPage.rows.map((order) => {
                 const totalOrdered = order.items?.reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 0;
                 const totalReceived = order.items?.reduce((sum, item) => sum + Number(item.quantityReceived || 0), 0) || 0;
                 const fulfillmentRatio = totalOrdered > 0 ? totalReceived / totalOrdered : 0;
@@ -435,7 +437,7 @@ export default function PurchaseOrdersPage() {
                   </td>
                 </tr>
               ) : (
-                filtered.map((order) => {
+                filteredPage.rows.map((order) => {
                   const totalOrdered = order.items?.reduce((sum, item) => sum + Number(item.quantity || 0), 0) || 0;
                   const totalReceived = order.items?.reduce((sum, item) => sum + Number(item.quantityReceived || 0), 0) || 0;
                   const fulfillmentRatio = totalOrdered > 0 ? totalReceived / totalOrdered : 0;
@@ -629,6 +631,7 @@ export default function PurchaseOrdersPage() {
             </tbody>
             </table>
           </div>
+          <ListPagination {...filteredPage.controls} />
         </CardContent>
       </Card>
 

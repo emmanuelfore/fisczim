@@ -1,0 +1,561 @@
+{
+  "ok": true,
+  "strict": false,
+  "browserSkipped": false,
+  "lint": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 11,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "timeline_track_too_dense",
+        "severity": "warning",
+        "message": "This HTML file has 10 timed elements. Smaller sub-compositions keep timelines easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output-live-screens\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move coherent scene groups into separate .html files under compositions/ and mount them from the parent with data-composition-src so the timeline stays easier to inspect, revise, and validate."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"shot-0\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#shot-0",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output-live-screens\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"shot-0\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"shot-1\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#shot-1",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output-live-screens\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"shot-1\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"shot-2\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#shot-2",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output-live-screens\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"shot-2\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"shot-3\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#shot-3",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output-live-screens\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"shot-3\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"shot-4\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#shot-4",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output-live-screens\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"shot-4\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"shot-5\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#shot-5",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output-live-screens\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"shot-5\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"shot-6\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#shot-6",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output-live-screens\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"shot-6\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"shot-7\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#shot-7",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output-live-screens\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"shot-7\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"shot-8\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#shot-8",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output-live-screens\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"shot-8\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<section id=\"shot-9\"> is a timeline element that contains nested <div>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#shot-9",
+        "dataAttributes": {},
+        "sourceFile": "C:\\Users\\HomePC\\Projects\\fisczim\\brag-output-live-screens\\composition\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <section id=\"shot-9\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      }
+    ],
+    "filesScanned": 1
+  },
+  "runtime": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": []
+  },
+  "layout": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "duration": 45,
+    "samples": [
+      2.5,
+      7.5,
+      12.5,
+      17.5,
+      22.5,
+      27.5,
+      32.5,
+      37.5,
+      42.5
+    ],
+    "transitionSamples": [],
+    "transitionSamplesDropped": 0,
+    "tolerance": 2,
+    "totalIssueCount": 0,
+    "truncated": false,
+    "faceCheck": {
+      "ran": true,
+      "candidates": 0,
+      "faces": 0
+    }
+  },
+  "motion": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": false,
+    "samples": 0
+  },
+  "contrast": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": true,
+    "samples": [
+      2.5,
+      12.5,
+      22.5,
+      32.5,
+      42.5
+    ],
+    "checked": 25,
+    "passed": 25
+  },
+  "craft": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 6,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "text_below_floor",
+        "severity": "warning",
+        "message": "Type floor is 28 px (2.6% of the 1080 px short side, what a phone can read) and 21 text elements stay under it for 0.5 s or more, the smallest \"Sales\" at 21 px: set reading text to at least 28 px, or put data-layout-ignore on text that is texture rather than reading; see references/look.md.",
+        "text": "Sales",
+        "selector": "#shot-0 > div:nth-of-type(2) > div:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 1530,
+          "y": 360,
+          "width": 70.66,
+          "height": 25
+        },
+        "time": 0,
+        "times": [
+          0,
+          0,
+          0,
+          4.5,
+          4.5,
+          8.25,
+          8.25,
+          13.625,
+          13.625,
+          18.625,
+          18.625,
+          23,
+          23,
+          26.875,
+          26.875,
+          31,
+          31,
+          35.5,
+          35.5,
+          40,
+          40
+        ],
+        "fontPx": 21,
+        "floorPx": 28,
+        "seconds": 4.5,
+        "elements": [
+          {
+            "selector": "#shot-0 > div:nth-of-type(2) > div:nth-of-type(1)",
+            "text": "Sales",
+            "fontPx": 21,
+            "time": 0,
+            "seconds": 4.5
+          },
+          {
+            "selector": "#shot-1 > div:nth-of-type(2) > div:nth-of-type(1)",
+            "text": "Invoicing",
+            "fontPx": 21,
+            "time": 4.5,
+            "seconds": 3.75
+          },
+          {
+            "selector": "#shot-2 > div:nth-of-type(2) > div:nth-of-type(1)",
+            "text": "Invoicing",
+            "fontPx": 21,
+            "time": 8.25,
+            "seconds": 5.375
+          },
+          {
+            "selector": "#shot-3 > div:nth-of-type(2) > div:nth-of-type(1)",
+            "text": "Accounts receivable",
+            "fontPx": 21,
+            "time": 13.625,
+            "seconds": 5
+          },
+          {
+            "selector": "#shot-4 > div:nth-of-type(2) > div:nth-of-type(1)",
+            "text": "Purchasing",
+            "fontPx": 21,
+            "time": 18.625,
+            "seconds": 4.375
+          },
+          {
+            "selector": "#shot-5 > div:nth-of-type(2) > div:nth-of-type(1)",
+            "text": "Purchasing",
+            "fontPx": 21,
+            "time": 23,
+            "seconds": 3.875
+          },
+          {
+            "selector": "#shot-6 > div:nth-of-type(2) > div:nth-of-type(1)",
+            "text": "Supplier bills",
+            "fontPx": 21,
+            "time": 26.875,
+            "seconds": 4.125
+          },
+          {
+            "selector": "#shot-7 > div:nth-of-type(2) > div:nth-of-type(1)",
+            "text": "Accounts payable",
+            "fontPx": 21,
+            "time": 31,
+            "seconds": 4.5
+          },
+          {
+            "selector": "#shot-8 > div:nth-of-type(2) > div:nth-of-type(1)",
+            "text": "Accounting",
+            "fontPx": 21,
+            "time": 35.5,
+            "seconds": 4.5
+          },
+          {
+            "selector": "#shot-9 > div:nth-of-type(2) > div:nth-of-type(1)",
+            "text": "Financial reports",
+            "fontPx": 21,
+            "time": 40,
+            "seconds": 5
+          },
+          {
+            "selector": "div.mast > span:nth-of-type(1)",
+            "text": "Product walkthrough · Demo workspace",
+            "fontPx": 25,
+            "time": 0,
+            "seconds": 45
+          },
+          {
+            "selector": "#shot-0 > div:nth-of-type(2) > p:nth-of-type(1)",
+            "text": "Start from your invoice list.",
+            "fontPx": 27,
+            "time": 0,
+            "seconds": 4.5
+          },
+          {
+            "selector": "#shot-1 > div:nth-of-type(2) > p:nth-of-type(1)",
+            "text": "Open the customer selector right on the invoice.",
+            "fontPx": 27,
+            "time": 4.5,
+            "seconds": 3.75
+          },
+          {
+            "selector": "#shot-2 > div:nth-of-type(2) > p:nth-of-type(1)",
+            "text": "Check the live total and invoice readiness.",
+            "fontPx": 27,
+            "time": 8.25,
+            "seconds": 5.375
+          },
+          {
+            "selector": "#shot-3 > div:nth-of-type(2) > p:nth-of-type(1)",
+            "text": "Review open customer balances and how long they’ve been due.",
+            "fontPx": 27,
+            "time": 13.625,
+            "seconds": 5
+          },
+          {
+            "selector": "#shot-4 > div:nth-of-type(2) > p:nth-of-type(1)",
+            "text": "See the supplier, delivery status, and linked bill.",
+            "fontPx": 27,
+            "time": 18.625,
+            "seconds": 4.375
+          },
+          {
+            "selector": "#shot-5 > div:nth-of-type(2) > p:nth-of-type(1)",
+            "text": "Open a purchase order to review the items received and the order total.",
+            "fontPx": 27,
+            "time": 23,
+            "seconds": 3.875
+          },
+          {
+            "selector": "#shot-6 > div:nth-of-type(2) > p:nth-of-type(1)",
+            "text": "See the purchase order reference on the supplier bill.",
+            "fontPx": 27,
+            "time": 26.875,
+            "seconds": 4.125
+          },
+          {
+            "selector": "#shot-7 > div:nth-of-type(2) > p:nth-of-type(1)",
+            "text": "Review unpaid supplier balances and overdue amounts.",
+            "fontPx": 27,
+            "time": 31,
+            "seconds": 4.5
+          },
+          {
+            "selector": "#shot-8 > div:nth-of-type(2) > p:nth-of-type(1)",
+            "text": "Check cash, receivables, and payables together.",
+            "fontPx": 27,
+            "time": 35.5,
+            "seconds": 4.5
+          },
+          {
+            "selector": "#shot-9 > div:nth-of-type(2) > p:nth-of-type(1)",
+            "text": "Find Profit & Loss, Balance Sheet, Cash Flow, Trial Balance, and General Ledger.",
+            "fontPx": 27,
+            "time": 40,
+            "seconds": 5
+          }
+        ]
+      },
+      {
+        "code": "dead_stretch",
+        "severity": "warning",
+        "message": "Nothing on screen changes for 4.25 s (9.25–13.50 s): start the next move within 3 s, or put data-hold on the element whose stillness is deliberate; see references/motion.md.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 9.25,
+        "seconds": 4.25,
+        "floorSeconds": 3,
+        "until": 13.5
+      },
+      {
+        "code": "dead_stretch",
+        "severity": "warning",
+        "message": "Nothing on screen changes for 4.63 s (13.88–18.50 s): start the next move within 3 s, or put data-hold on the element whose stillness is deliberate; see references/motion.md.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 13.875,
+        "seconds": 4.625,
+        "floorSeconds": 3,
+        "until": 18.5
+      },
+      {
+        "code": "dead_stretch",
+        "severity": "warning",
+        "message": "Nothing on screen changes for 3.50 s (23.25–26.75 s): start the next move within 3 s, or put data-hold on the element whose stillness is deliberate; see references/motion.md.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 23.25,
+        "seconds": 3.5,
+        "floorSeconds": 3,
+        "until": 26.75
+      },
+      {
+        "code": "dead_stretch",
+        "severity": "warning",
+        "message": "Nothing on screen changes for 4.13 s (31.25–35.38 s): start the next move within 3 s, or put data-hold on the element whose stillness is deliberate; see references/motion.md.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 31.25,
+        "seconds": 4.125,
+        "floorSeconds": 3,
+        "until": 35.375
+      },
+      {
+        "code": "dead_stretch",
+        "severity": "warning",
+        "message": "Nothing on screen changes for 4.13 s (35.75–39.88 s): start the next move within 3 s, or put data-hold on the element whose stillness is deliberate; see references/motion.md.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 35.75,
+        "seconds": 4.125,
+        "floorSeconds": 3,
+        "until": 39.875
+      }
+    ],
+    "enabled": true,
+    "step": 0.125,
+    "samples": 360
+  },
+  "audio": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": []
+  },
+  "hdr": {
+    "autoPromotion": null,
+    "inspection": "available"
+  },
+  "snapshots": {
+    "enabled": false,
+    "files": [],
+    "times": [],
+    "findingFiles": []
+  }
+}

@@ -46,31 +46,29 @@ export function SummaryStatCard({
   return (
     <Card
       className={cn(
-        "bg-white border-none shadow-sm rounded-3xl p-6 ring-1 ring-slate-100",
+        "p-4 sm:p-5",
         onClick &&
           "cursor-pointer transition-all duration-200 hover:shadow-md hover:ring-slate-200",
         className,
       )}
       onClick={onClick}
     >
-      <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">
-        {label}
-      </p>
-      <div className="flex items-center gap-3">
+      <div className="flex min-w-0 items-center gap-3">
         <div
           className={cn(
-            "w-10 h-10 rounded-2xl flex items-center justify-center",
+            "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl",
             style.iconBg,
             style.iconText,
           )}
         >
-          <Icon className="w-5 h-5" />
+          <Icon className="h-5 w-5" aria-hidden="true" />
         </div>
-        <span
-          className={cn("text-2xl font-black text-slate-900", valueClassName)}
-        >
-          {value}
-        </span>
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-[var(--platform-navy,#0F172A)]">{label}</p>
+          <div className={cn("mt-1 break-words text-2xl font-extrabold leading-tight tracking-tight text-[var(--platform-navy,#0F172A)]", valueClassName)}>
+            {value}
+          </div>
+        </div>
       </div>
     </Card>
   );

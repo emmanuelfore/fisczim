@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -17,6 +18,7 @@ export default function ProductionRunList() {
     queryKey: [`/api/companies/${companyId}/manufacturing/production-runs`],
     enabled: !!companyId,
   });
+  const productionRunsPage = useListPagination(productionRuns as any[] | undefined, [companyId]);
 
   return (
     <Layout>
@@ -61,7 +63,7 @@ export default function ProductionRunList() {
                 </TableCell>
               </TableRow>
             ) : (
-              (productionRuns as any[])?.map((pr: any) => (
+              productionRunsPage.rows.map((pr: any) => (
                 <TableRow key={pr.id}>
                   <TableCell className="font-medium">PR-{pr.id}</TableCell>
                   <TableCell>
@@ -87,6 +89,7 @@ export default function ProductionRunList() {
             )}
           </TableBody>
         </Table>
+        <ListPagination {...productionRunsPage.controls} />
       </div>
     </div>
   

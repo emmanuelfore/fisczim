@@ -1,0 +1,1 @@
+import{b as t,z as a}from"./index-Dvlo64Gp.js";function s(e){return t({queryKey:["payroll-departments",e],queryFn:async()=>{if(!e)return[];const r=await a(`/api/v1/payroll/departments?companyId=${e}`);if(!r.ok)throw new Error("Failed to fetch departments");return r.json()},enabled:!!e})}export{s as u};

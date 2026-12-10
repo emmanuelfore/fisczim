@@ -1,4 +1,5 @@
 import { Layout } from "@/components/layout";
+import { useLocation, useSearch } from "wouter";
 import { useActiveCompanyDetails } from "@/hooks/use-active-company";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
@@ -69,10 +70,15 @@ export default function SettingsPage() {
   const updateCompany = useUpdateCompany(activeCompany?.id || 0);
 
   // Deep-linking support via URL query params
-  const queryParams = new URLSearchParams(window.location.search);
-  const legacyTab = queryParams.get("tab");
-  const initialTab = legacyTab || "profile";
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const [location, navigate] = useLocation();
+  const search = useSearch();
+  const activeTab = new URLSearchParams(search).get("tab") || "profile";
+  const setActiveTab = (tab: string) => {
+    const params = new URLSearchParams(search);
+    params.set("tab", tab);
+    if (tab !== "accounting") params.delete("finance");
+    navigate(`${location}?${params}`, { replace: true });
+  };
 
   // Form State for global fields
   const [formData, setFormData] = useState<any>({});
@@ -146,12 +152,6 @@ export default function SettingsPage() {
     }
   }, [activeCompany]);
 
-  // Update URL when tabs change.
-  useEffect(() => {
-    const newUrl = `${window.location.pathname}?tab=${activeTab}`;
-    window.history.replaceState({ ...window.history.state, as: newUrl, url: newUrl }, '', newUrl);
-  }, [activeTab]);
-
   const handleGlobalSave = async () => {
     if (activeTab === "accounting" && !canManageAccounting) return;
     try {
@@ -188,26 +188,26 @@ export default function SettingsPage() {
       ]
     },
     {
-      title: t("Financial"),
+      title: t("Finance"),
       items: [
         { id: "banking", label: t("Banking") },
         ...(canManageAccounting ? [{ id: "accounting", label: t("Accounting") }] : []),
-        { id: "sales-orders", label: t("Sales Orders") },
         { id: "cost-centers", label: t("Cost Centers") },
-        { id: "inventory", label: t("Inventory") },
         { id: "currencies", label: t("Currencies") },
       ]
     },
     {
-      title: t("Fiscal (Tax)"),
+      title: t("Tax & Compliance"),
       items: [
         { id: "zimra", label: t(`${fa.deviceLabel}`) },
         { id: "tax", label: t("Tax Config") },
       ]
     },
     {
-      title: t("Point of Sale"),
+      title: t("Operations"),
       items: [
+        { id: "sales-orders", label: t("Sales Orders") },
+        { id: "inventory", label: t("Inventory") },
         { id: "app-mode", label: t("App Mode") },
         { id: "pos", label: t("POS Terminal") },
         { id: "restaurant", label: t("Restaurant") },
@@ -236,9 +236,9 @@ export default function SettingsPage() {
   ];
 
   const menuGroups = isBusOnlyMode ? busOnlyMenuGroups : standardMenuGroups;
-  const settingsTabs = menuGroups.flatMap((group) => group.items);
-  const activeTabAllowed = settingsTabs.some((item) => item.id === activeTab);
-  const visibleActiveTab = activeTabAllowed ? activeTab : "bus-ticketing";
+  const activeGroup = menuGroups.find((group) => group.items.some((item) => item.id === activeTab));
+  const visibleActiveTab = activeGroup ? activeTab : isBusOnlyMode ? "bus-ticketing" : "profile";
+  const visibleGroup = activeGroup ?? menuGroups[0];
 
   const renderContent = () => {
     switch (visibleActiveTab) {
@@ -339,66 +339,50 @@ const getTabMeta = (id: string) => {
   };
 
   const activeTabMeta = getTabMeta(visibleActiveTab);
+  const isFinancePostingSetup = visibleActiveTab === "accounting" && new URLSearchParams(search).get("finance") === "setup";
 
   return (
-    <Layout>
-      <div className="flex flex-col lg:flex-row gap-8 items-start mt-4">
-        {/* Left Column: Sidebar Settings Navigation */}
-        <aside className="w-full lg:w-[260px] shrink-0 bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
-          {/* Mobile Select Navigation */}
-          <div className="lg:hidden">
-            <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 py-1 mb-2">{t("Settings Menu")}</h4>
-            <select 
-              value={activeTab} 
-              onChange={(e) => setActiveTab(e.target.value)}
-              className="w-full h-12 bg-slate-50 border border-slate-200 rounded-xl px-4 font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
-            >
-              {menuGroups.map((group) => (
-                <optgroup key={group.title} label={group.title}>
-                  {group.items.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+    <Layout headerTitle={isFinancePostingSetup ? "Accounting Setup" : undefined}>
+      <div className="mt-4 min-w-0 space-y-5">
+        {!isFinancePostingSetup && (
+          <div className="rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+            {menuGroups.length > 1 && (
+              <nav aria-label={t("Settings categories")} className="flex gap-2 overflow-x-auto border-b border-slate-100 px-3 py-2 sm:px-5">
+                {menuGroups.map((group) => (
+                  <button
+                    key={group.title}
+                    type="button"
+                    aria-current={group === visibleGroup ? "true" : undefined}
+                    onClick={() => {
+                      if (group !== visibleGroup) setActiveTab(group.items[0].id);
+                    }}
+                    className="shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 aria-[current=true]:bg-blue-600 aria-[current=true]:text-white"
+                  >
+                    {group.title}
+                  </button>
+                ))}
+              </nav>
+            )}
+            <nav aria-label={visibleGroup.title} className="flex flex-wrap gap-2 px-3 py-3 sm:px-5">
+              {visibleGroup.items.map((item) => {
+                const Icon = getItemIcon(item.id);
+                const isActive = visibleActiveTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={() => setActiveTab(item.id)}
+                    className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900 aria-[current=page]:bg-blue-50 aria-[current=page]:text-blue-700"
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {item.label}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
-          
-          {/* Desktop Navigation */}
-          <div className="hidden lg:block space-y-6">
-            {menuGroups.map((group) => (
-              <div key={group.title} className="space-y-1.5">
-                <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3 py-1">{group.title}</h4>
-                <nav className="space-y-0.5">
-                  {group.items.map((item) => {
-                    const Icon = getItemIcon(item.id);
-                    const isActive = visibleActiveTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        onClick={() => setActiveTab(item.id)}
-                        className={`w-full flex items-center justify-between px-3 py-2.5 text-[16px] font-semibold rounded-xl transition-all ${
-                          isActive 
-                            ? "bg-blue-50 text-blue-600 font-bold"
-                            : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                        }`}
-                      >
-                        <div className="flex items-center gap-3">
-                          <Icon className={`w-[18px] h-[18px] ${isActive ? 'text-blue-600' : 'text-slate-400'}`} />
-                          <span className="font-display tracking-tight">{item.label}</span>
-                        </div>
-                        {isActive && <div className="w-1.5 h-1.5 rounded-full bg-blue-600" />}
-                      </button>
-                    );
-                  })}
-                </nav>
-              </div>
-            ))}
-          </div>
-        </aside>
-
-        {/* Right Column: Settings Content Container */}
+        )}
         <div className="flex-1 w-full bg-white border border-slate-200/80 rounded-2xl p-6 md:p-8 shadow-sm min-h-[600px] flex flex-col justify-between">
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100">

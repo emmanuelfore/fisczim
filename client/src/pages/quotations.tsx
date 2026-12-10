@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { useQuotations, useDeleteQuotation } from "@/hooks/use-quotations";
 import { Button } from "@/components/ui/button";
@@ -41,6 +42,7 @@ export default function QuotationsPage() {
       quote.quotationNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
       quote.total.toString().includes(searchTerm),
   );
+  const filteredQuotationsPage = useListPagination(filteredQuotations, [selectedCompanyId, searchTerm]);
 
   return (
     <Layout>
@@ -90,7 +92,7 @@ export default function QuotationsPage() {
                 </div>
               </div>
             ) : (
-              filteredQuotations?.map((quote) => (
+              filteredQuotationsPage.rows.map((quote) => (
                 <div
                   key={quote.id}
                   className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
@@ -178,7 +180,7 @@ export default function QuotationsPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredQuotations?.map((quote) => (
+                  filteredQuotationsPage.rows.map((quote) => (
                     <tr key={quote.id} className="data-table-row group">
                       <td className="data-table-cell">
                         <div className="flex flex-col gap-1">
@@ -228,6 +230,7 @@ export default function QuotationsPage() {
               </tbody>
             </table>
           </div>
+          <ListPagination {...filteredQuotationsPage.controls} />
         </CardContent>
       </Card>
     </Layout>

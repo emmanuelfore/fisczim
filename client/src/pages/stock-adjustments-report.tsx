@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useMemo, useState } from "react";
 import { format } from "date-fns";
 import { Link } from "wouter";
@@ -55,6 +56,7 @@ export default function StockAdjustmentsReportPage() {
       return matchesSearch && matchesType;
     });
   }, [adjustments, searchTerm, typeFilter]);
+  const filteredAdjustmentsPage = useListPagination(filteredAdjustments, [companyId, searchTerm, typeFilter, startDate, endDate]);
 
   const adjustmentEvents = filteredAdjustments.length;
   const netAdjustmentQty = filteredAdjustments.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
@@ -182,7 +184,7 @@ export default function StockAdjustmentsReportPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredAdjustments.map((adjustment) => {
+                filteredAdjustmentsPage.rows.map((adjustment) => {
                   const quantity = Number(adjustment.quantity || 0);
                   return (
                     <TableRow key={adjustment.transactionId} className="hover:bg-slate-50/50 border-b border-slate-50">
@@ -211,6 +213,7 @@ export default function StockAdjustmentsReportPage() {
               )}
             </TableBody>
           </Table>
+          <ListPagination {...filteredAdjustmentsPage.controls} />
         </CardContent>
       </Card>
     </Layout>

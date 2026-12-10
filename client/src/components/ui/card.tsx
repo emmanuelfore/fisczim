@@ -9,7 +9,7 @@ const Card = React.forwardRef<
   <div
     ref={ref}
     className={cn(
-      "shadcn-card rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white text-[var(--platform-navy,#0F172A)] shadow-[0_1px_2px_rgba(15,23,42,0.04)]",
+      "shadcn-card rounded-[var(--workspace-panel-radius,14px)] border border-[var(--platform-outline,#E5E7EB)] bg-white text-[var(--platform-navy,#0F172A)] shadow-[0_1px_2px_rgba(15,23,42,0.04)]",
       className,
     )}
     {...props}
@@ -36,7 +36,7 @@ const CardTitle = React.forwardRef<
   <div
     ref={ref}
     className={cn(
-      "text-[16px] font-semibold leading-none tracking-tight text-[var(--platform-navy,#0F172A)]",
+      "text-[16px] [font-weight:var(--workspace-heading-weight,600)] leading-tight tracking-tight text-[var(--platform-navy,#0F172A)]",
       className,
     )}
     {...props}

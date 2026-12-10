@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -114,6 +115,7 @@ export default function RecentSalesPage() {
     },
     enabled: !!companyId,
   });
+  const salesPage = useListPagination(sales, [companyId, dateRange.from, dateRange.to, statusFilter, cashierFilter, searchTerm]);
 
   const totalRevenue =
     sales?.reduce((sum: number, s: any) => sum + Number(s.total), 0) || 0;
@@ -420,7 +422,7 @@ export default function RecentSalesPage() {
                   </TableCell>
                 </TableRow>
               ) : (
-                sales?.map((s: any) => (
+                salesPage.rows.map((s: any) => (
                   <TableRow
                     key={s.id}
                     className="hover:bg-slate-50/50 transition-colors border-slate-50 group"
@@ -531,6 +533,7 @@ export default function RecentSalesPage() {
               )}
             </TableBody>
           </Table>
+          <ListPagination {...salesPage.controls} />
         </Card>
       </div>
     </Layout>

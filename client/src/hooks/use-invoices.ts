@@ -340,6 +340,42 @@ export function usePayments(invoiceId: number) {
   });
 }
 
+export function useInvoiceReceiptHistory(invoiceId: number) {
+  return useQuery({
+    queryKey: ["/api/invoices", invoiceId, "payment-summary"],
+    queryFn: async () => {
+      const response = await apiFetch(`/api/invoices/${invoiceId}/payment-summary`);
+      if (!response.ok) throw new Error("Failed to fetch invoice receipt history");
+      return response.json();
+    },
+    select: (summary) => {
+      const history = new Map<number, {
+        id: number;
+        amount: number;
+        paymentAmount: number;
+        allocatedToThisInvoice: number;
+        paymentDate: string;
+        paymentMethod: string;
+      }>();
+      for (const row of summary.receiptHistory ?? []) {
+        const amount = Number(row.allocatedToThisInvoice ?? row.amount);
+        const existing = history.get(row.paymentId);
+        if (existing) {
+          existing.allocatedToThisInvoice += amount;
+        } else {
+          history.set(row.paymentId, {
+            ...row,
+            id: row.paymentId,
+            allocatedToThisInvoice: amount,
+          });
+        }
+      }
+      return Array.from(history.values());
+    },
+    enabled: !!invoiceId,
+  });
+}
+
 export function useAddPayment() {
   const queryClient = useQueryClient();
   const { toast } = useToast();

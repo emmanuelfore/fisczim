@@ -1,7 +1,6 @@
 import { useRoute, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { useInvoice } from "@/hooks/use-invoices";
-import { useTaxConfig } from "@/hooks/use-tax-config";
+import { useInvoice, useInvoiceReceiptHistory } from "@/hooks/use-invoices";
 import { apiFetch } from "@/lib/api";
 import { PaymentReceiptPDF } from "@/components/invoices/payment-receipt-pdf";
 import { pdf } from "@react-pdf/renderer";
@@ -30,13 +29,13 @@ export default function PaymentPreviewPage() {
   const { data: invoice, isLoading: isLoadingInvoice } = useInvoice(
     payment?.invoiceId || 0,
   );
-  const { taxTypes } = useTaxConfig(payment?.companyId || 0);
+  const { data: receiptHistory, isLoading: isLoadingHistory } = useInvoiceReceiptHistory(payment?.invoiceId || 0);
 
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [pdfGenerating, setPdfGenerating] = useState(false);
 
   useEffect(() => {
-    if (!payment || !payment.company || isLoadingInvoice) return;
+    if (!payment || !payment.company || isLoadingInvoice || isLoadingHistory) return;
 
     let revoked = false;
     setPdfGenerating(true);
@@ -50,11 +49,12 @@ export default function PaymentPreviewPage() {
               invoiceNumber: payment.invoice?.invoiceNumber || "N/A",
               customerName: payment.customer?.name,
               customerEmail: payment.customer?.email,
-              paymentDate: payment.paymentDate || new Date(),
+              allocatedToThisInvoice: receiptHistory?.find((entry) => entry.id === payment.id)?.allocatedToThisInvoice,
             }}
             company={payment.company}
             invoice={invoice || payment.invoice}
-            taxTypes={taxTypes?.data || []}
+            customer={payment.customer}
+            allPayments={receiptHistory}
           />,
         ).toBlob();
 
@@ -75,9 +75,9 @@ export default function PaymentPreviewPage() {
       revoked = true;
       if (pdfBlobUrl) URL.revokeObjectURL(pdfBlobUrl);
     };
-  }, [payment, invoice, taxTypes, isLoadingInvoice]);
+  }, [payment, invoice, receiptHistory, isLoadingInvoice, isLoadingHistory]);
 
-  const isLoading = isLoadingPayment || isLoadingInvoice || !payment?.company;
+  const isLoading = isLoadingPayment || isLoadingInvoice || isLoadingHistory || !payment?.company;
 
   return (
     <Layout>

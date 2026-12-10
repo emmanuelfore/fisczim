@@ -1,0 +1,274 @@
+{
+  "groups": [
+    {
+      "t": 0,
+      "title": "Complete accounting. Complete control.",
+      "sub": "Cloud accounting built for modern businesses.",
+      "shots": [
+        [
+          0,
+          2.6,
+          "opening"
+        ],
+        [
+          2.6,
+          6,
+          "dashboard"
+        ]
+      ]
+    },
+    {
+      "t": 6,
+      "title": "Your business at a glance.",
+      "sub": "Revenue · Expenses · Profitability · Cash flow",
+      "shots": [
+        [
+          6,
+          9.5,
+          "dashboard"
+        ],
+        [
+          9.5,
+          14,
+          "pl-chart"
+        ]
+      ]
+    },
+    {
+      "t": 14,
+      "title": "Powerful double-entry accounting.",
+      "sub": "Chart of accounts · General ledger · Journal entries",
+      "shots": [
+        [
+          14,
+          17.2,
+          "coa"
+        ],
+        [
+          17.2,
+          20.2,
+          "ledger"
+        ],
+        [
+          20.2,
+          24,
+          "journal"
+        ]
+      ]
+    },
+    {
+      "t": 24,
+      "title": "Manage sales. Get paid faster.",
+      "sub": "Quotations · Invoices · Customer statements",
+      "shots": [
+        [
+          24,
+          26,
+          "invoices",
+          [
+            1325,
+            105
+          ]
+        ],
+        [
+          26,
+          29,
+          "invoice-filled"
+        ],
+        [
+          29,
+          31.5,
+          "payment",
+          [
+            821,
+            651
+          ]
+        ],
+        [
+          31.5,
+          34,
+          "receivables-after"
+        ]
+      ]
+    },
+    {
+      "t": 34,
+      "title": "Take control of your expenditure.",
+      "sub": "Purchase orders · Supplier bills · Expenses",
+      "shots": [
+        [
+          34,
+          37.2,
+          "purchasing",
+          [
+            1272,
+            288
+          ]
+        ],
+        [
+          37.2,
+          40.5,
+          "bills"
+        ],
+        [
+          40.5,
+          44,
+          "payables"
+        ]
+      ]
+    },
+    {
+      "t": 44,
+      "title": "Keep your books in balance.",
+      "sub": "Bank accounts · Transfers · Reconciliation",
+      "shots": [
+        [
+          44,
+          47,
+          "bank"
+        ],
+        [
+          47,
+          51.1,
+          "bank-pair",
+          [
+            1330,
+            333
+          ]
+        ],
+        [
+          51.1,
+          54,
+          "bank-matched"
+        ]
+      ]
+    },
+    {
+      "t": 54,
+      "title": "Built for a multi-currency economy.",
+      "sub": "USD · ZiG · Exchange rates",
+      "shots": [
+        [
+          54,
+          56.6,
+          "currencies"
+        ],
+        [
+          56.6,
+          59.1,
+          "invoice-currency-picker"
+        ],
+        [
+          59.1,
+          61.2,
+          "invoice-currency-zig"
+        ],
+        [
+          61.2,
+          64,
+          "currency-zig"
+        ]
+      ]
+    },
+    {
+      "t": 64,
+      "title": "More than just stock management.",
+      "sub": "Stock valuation · Cost of sales · Stock movements",
+      "shots": [
+        [
+          64,
+          69.5,
+          "inventory"
+        ],
+        [
+          69.5,
+          74,
+          "pl"
+        ]
+      ]
+    },
+    {
+      "t": 74,
+      "title": "Manage the value of your business.",
+      "sub": "Asset register · Depreciation · Net book value",
+      "shots": [
+        [
+          74,
+          78.4,
+          "assets"
+        ],
+        [
+          78.4,
+          82,
+          "depreciation"
+        ]
+      ]
+    },
+    {
+      "t": 82,
+      "title": "Turn financial data into business intelligence.",
+      "sub": "Profit & Loss · Balance Sheet · Trial Balance · Cash Flow",
+      "shots": [
+        [
+          82,
+          86.1,
+          "pl"
+        ],
+        [
+          86.1,
+          89.8,
+          "bs"
+        ],
+        [
+          89.8,
+          93.2,
+          "cf"
+        ],
+        [
+          93.2,
+          96.9,
+          "trial-total"
+        ],
+        [
+          96.9,
+          100,
+          "trial-drill"
+        ]
+      ]
+    },
+    {
+      "t": 100,
+      "title": "Stay compliant. Stay in control.",
+      "sub": "VAT reporting · Built-in fiscalisation · Audit trails",
+      "shots": [
+        [
+          100,
+          103.4,
+          "vat"
+        ],
+        [
+          103.4,
+          106.4,
+          "audit"
+        ],
+        [
+          106.4,
+          110,
+          "fiscal-pdf"
+        ]
+      ]
+    },
+    {
+      "t": 110,
+      "title": "Every transaction. Every account. One platform.",
+      "sub": "FiscalStack | fiscalstack.co.zw",
+      "shots": [
+        [
+          110,
+          120,
+          "closing"
+        ]
+      ]
+    }
+  ]
+}

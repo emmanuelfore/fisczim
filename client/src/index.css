@@ -82,8 +82,11 @@
   --platform-field: rgb(var(--fs-field));
   --platform-field-border: rgb(var(--fs-field-border));
   --platform-sidebar-selected: rgb(var(--fs-cobalt) / 0.15);
-  --sidebar-menu-hover: #172554;
-  --sidebar-menu-current: #1d3270;
+  --dashboard-sidebar-surface: #081e50;
+  --dashboard-sidebar-text: #f1f6ff;
+  --dashboard-sidebar-border: #294577;
+  --sidebar-menu-hover: #15356a;
+  --sidebar-menu-current: #0062eb;
   --platform-primary-hsl: 223.2941176471 100% 50%;
   --primary: var(--platform-primary-hsl);
   --ring: var(--primary);
@@ -113,33 +116,76 @@
 }
 
 .fiscalstack-theme .sidebar-menu-flyout {
-  background-color: var(--platform-navy);
-  border-color: var(--sidebar-menu-hover);
+  background-color: var(--dashboard-sidebar-surface);
+  border-color: var(--dashboard-sidebar-border);
+}
+
+.fiscalstack-theme .admin-blueprint {
+  --workspace-surface: #eef4ff;
+  --workspace-panel: #fff;
+  --workspace-panel-shadow: 0 8px 20px rgb(31 75 153 / 0.07);
+  --workspace-panel-radius: 1.25rem;
+  --workspace-heading-weight: 800;
+  --workspace-action-radius: 0.875rem;
+  --workspace-action-weight: 700;
+  --workspace-table-heading: var(--platform-tint);
+}
+
+.dashboard-overview-card {
+  background-color: var(--workspace-panel, white);
+  border: 1px solid var(--platform-outline, #dce8ff);
+  border-radius: 1.25rem;
+  box-shadow: var(--workspace-panel-shadow, 0 8px 20px rgb(31 75 153 / 0.07));
+}
+
+.fiscalstack-theme .sidebar-menu-flyout p {
+  color: var(--dashboard-sidebar-text);
+  border-color: var(--dashboard-sidebar-border);
+}
+
+.fiscalstack-theme .admin-sidebar :is(.sidebar-control, .sidebar-company-switcher, .sidebar-company-logo) {
+  background-color: var(--dashboard-sidebar-surface);
+  border-color: var(--dashboard-sidebar-border);
+  color: var(--dashboard-sidebar-text);
+}
+
+.fiscalstack-theme .admin-sidebar :is(.sidebar-control, .sidebar-company-switcher):hover {
+  background-color: var(--sidebar-menu-hover);
+  color: white;
+}
+
+.fiscalstack-theme .admin-sidebar .sidebar-company-logo svg {
+  color: inherit;
 }
 
 .fiscalstack-theme .sidebar-menu-default {
-  color: var(--platform-outline);
+  color: var(--dashboard-sidebar-text);
 }
 
 .fiscalstack-theme .sidebar-menu-default:hover,
-.fiscalstack-theme .sidebar-menu-default[data-state="open"] {
+.fiscalstack-theme .sidebar-menu-default[data-state="open"],
+.fiscalstack-theme .sidebar-menu-parent {
   background-color: var(--sidebar-menu-hover);
   color: white;
+}
+
+.fiscalstack-theme .sidebar-menu-parent:hover {
+  background-color: var(--dashboard-sidebar-border);
 }
 
 .fiscalstack-theme .sidebar-menu-current {
   background-color: var(--sidebar-menu-current);
   color: white;
-  box-shadow: inset 3px 0 0 rgb(var(--fs-highlight));
+  box-shadow: none;
 }
 
-.fiscalstack-theme :is(.sidebar-menu-default, .sidebar-menu-current) svg {
+.fiscalstack-theme :is(.sidebar-menu-default, .sidebar-menu-parent, .sidebar-menu-current) svg {
   color: inherit;
 }
 
-.fiscalstack-theme :is(.sidebar-menu-default, .sidebar-menu-current):focus-visible,
+.fiscalstack-theme :is(.sidebar-menu-default, .sidebar-menu-parent, .sidebar-menu-current):focus-visible,
 .fiscalstack-theme a:focus-visible > :is(.sidebar-menu-default, .sidebar-menu-current) {
-  outline: 2px solid rgb(var(--fs-highlight));
+  outline: 2px solid #90c5ff;
   outline-offset: -2px;
 }
 
@@ -457,26 +503,160 @@ html {
   }
 }
 
-/* State-aware sticky header via CSS Scroll-State Container Queries */
 .landing-sticky-header {
   position: sticky;
   top: 0;
   z-index: 50;
-  container-type: scroll-state;
-  container-name: landing-header;
 }
 
 .landing-sticky-surface {
-  border-bottom: 1px solid #e4ecff;
+  border-bottom: 1px solid transparent;
   transition: box-shadow 200ms ease, border-color 200ms ease;
 }
 
-@container landing-header scroll-state(stuck: top) {
-  .landing-sticky-surface {
-    border-bottom-color: #dce8ff;
-    box-shadow: 0 4px 12px -2px rgb(11 19 64 / 0.08);
+.landing-sticky-header[data-scrolled="true"] .landing-sticky-surface {
+  border-bottom-color: #dce8ff;
+  box-shadow: 0 4px 12px -2px rgb(11 19 64 / 0.08);
+}
+
+.landing-hero-backdrop {
+  background:
+    linear-gradient(138deg, transparent 62%, rgb(0 59 255 / 0.88) 62.2%, transparent 96%),
+    linear-gradient(126deg, #e9f5ff 4%, #53b6ff 29%, #008eff 52%, #0455f4 100%);
+  clip-path: polygon(100% 8%, 100% 100%, 0 100%, 7% 86%, 14% 76%, 22% 65%, 32% 55%, 44% 45%, 58% 34%, 75% 23%, 89% 15%);
+  mask-image: linear-gradient(to right, transparent, #000 26%);
+}
+
+.landing-platform {
+  background:
+    radial-gradient(ellipse 75% 11rem at 100% 0%, rgb(227 241 255 / 0.8), transparent),
+    linear-gradient(180deg, white 65%, var(--platform-canvas, #f4f8ff));
+}
+
+.landing-platform-underline {
+  border-top: 4px solid rgb(var(--fs-cobalt));
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+}
+
+.landing-showcase::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: clamp(3.5rem, 7vw, 7rem);
+  background: linear-gradient(100deg, #f4f8ff 35%, #d7ebff 72%, #5da9ff);
+  clip-path: ellipse(76% 100% at 19% 0%);
+  content: "";
+  pointer-events: none;
+}
+
+.landing-showcase-frame {
+  isolation: isolate;
+}
+
+.landing-showcase-frame::before {
+  position: absolute;
+  z-index: -1;
+  inset: -1.25rem -1.5rem -1.25rem 20%;
+  border-radius: 1.75rem;
+  background: linear-gradient(145deg, #eaf5ff 8%, #a6d6ff 51%, #0865fb 100%);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%, 23% 60%);
+  content: "";
+}
+
+.landing-platform::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 48%;
+  height: clamp(1rem, 3vw, 3rem);
+  background: linear-gradient(96deg, transparent, #b9e0ff 52%, #0878ff);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 87% 72%, 74% 49%, 60% 30%, 45% 15%, 28% 5%);
+  content: "";
+  pointer-events: none;
+}
+
+.landing-platform-card::before {
+  position: absolute;
+  z-index: -1;
+  right: 0;
+  bottom: 0;
+  width: 44%;
+  height: 34%;
+  background: linear-gradient(to top right, #f4f8ff, #e7f2ff);
+  border-top-left-radius: 100%;
+  content: "";
+  pointer-events: none;
+}
+
+.landing-platform-card,
+.landing-platform-card::before,
+.landing-platform-icon {
+  transition: background-color 240ms ease, border-color 240ms ease, box-shadow 240ms ease, color 240ms ease, scale 240ms ease, translate 240ms ease;
+}
+
+@media (hover: hover) {
+  .landing-platform-card:hover {
+    border-color: rgb(var(--fs-cobalt) / 0.55);
+    box-shadow: 0 16px 36px rgb(0 71 255 / 0.12);
+    translate: 0 -8px;
+  }
+
+  .landing-platform-card:hover::before {
+    scale: 1.25;
+    transform-origin: bottom right;
+  }
+
+  .landing-platform-card:hover .landing-platform-icon {
+    color: white;
+    background: linear-gradient(140deg, #167bff, #0047ff);
+    box-shadow: 0 8px 20px rgb(0 71 255 / 0.23);
+    scale: 1.06;
   }
 }
+
+.landing-final-cta {
+  background-color: #0034c9;
+  background-image:
+    radial-gradient(ellipse at 16% 0%, #1685ff, transparent 56%),
+    linear-gradient(120deg, #0057ed, #0034c9 80%);
+}
+
+.landing-final-cta::before,
+.landing-final-cta::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: "";
+  pointer-events: none;
+}
+
+.landing-final-cta::before {
+  background: linear-gradient(138deg, transparent, rgb(113 199 255 / 0.4));
+  clip-path: polygon(100% 0, 100% 100%, 58% 100%);
+}
+
+.landing-final-cta::after {
+  background: linear-gradient(120deg, rgb(122 207 255 / 0.35), transparent 72%);
+  clip-path: polygon(0 0, 35% 0, 0 82%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-platform-card,
+  .landing-platform-card::before,
+  .landing-platform-icon {
+    transition: none;
+  }
+
+  .landing-platform-card:hover {
+    translate: none;
+  }
+
+  .landing-platform-card:hover::before,
+  .landing-platform-card:hover .landing-platform-icon {
+    scale: none;
+  }
+}
+
 
 /* Native <details> FAQ accordion with smooth intrinsic-size animation */
 .landing-faq-summary {
@@ -492,9 +672,6 @@ html {
   rotate: 180deg;
 }
 
-.landing-faq-item[open] > .landing-faq-summary .landing-faq-index {
-  color: #0047ff;
-}
 
 @media (prefers-reduced-motion: no-preference) {
   .landing-faq-chevron {

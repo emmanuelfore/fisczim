@@ -1,3 +1,4 @@
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
@@ -32,8 +33,7 @@ import {
 import { useState, useEffect, useMemo } from "react";
 import { format, startOfMonth, endOfMonth, subMonths, isValid } from "date-fns";
 import { PaymentReceiptPDF } from "@/components/invoices/payment-receipt-pdf";
-import { useInvoice } from "@/hooks/use-invoices";
-import { useTaxConfig } from "@/hooks/use-tax-config";
+import { useInvoice, useInvoiceReceiptHistory } from "@/hooks/use-invoices";
 import { usePaymentThankYou, useLogPaymentThankYou } from "@/hooks/use-payment-thankyou";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -85,7 +85,7 @@ function ReceiptDownloader({
   const { data: invoice, isLoading: isLoadingInvoice } = useInvoice(
     p.invoiceId || 0,
   );
-  const { taxTypes } = useTaxConfig(company?.id || 0);
+  const { data: receiptHistory, isLoading: isLoadingHistory } = useInvoiceReceiptHistory(p.invoiceId || 0);
 
   const invoiceWithTotals = invoice
     ? {
@@ -121,11 +121,11 @@ function ReceiptDownloader({
             invoiceNumber: p.invoiceNumber || invoice?.invoiceNumber || "N/A",
             customerName: p.customerName || invoice?.customer?.name,
             customerEmail: p.customerEmail || invoice?.customer?.email,
+            allocatedToThisInvoice: receiptHistory?.find((entry) => entry.id === p.id)?.allocatedToThisInvoice,
           }}
-          allPayments={[p]}
+          allPayments={receiptHistory}
           company={company}
           invoice={invoiceWithTotals}
-          taxTypes={taxTypes.data}
         />
       }
       fileName={`Receipt-${p.invoiceNumber || p.id}-${format(safeDate(p.paymentDate), "yyyyMMdd")}.pdf`}
@@ -135,10 +135,10 @@ function ReceiptDownloader({
           variant={label ? "default" : "ghost"}
           size={label ? "sm" : "icon"}
           className={label ? "w-full rounded-xl font-bold h-11" : "h-7 w-7"}
-          disabled={loading || isLoadingInvoice}
+          disabled={loading || isLoadingInvoice || isLoadingHistory}
           title={error ? `PDF error: ${error}` : "Download Receipt PDF"}
         >
-          {loading || isLoadingInvoice ? (
+          {loading || isLoadingInvoice || isLoadingHistory ? (
             <Loader2
               className={`w-3 h-3 animate-spin ${label ? "mr-2" : ""}`}
             />
@@ -390,6 +390,7 @@ export default function PaymentsReceivedPage() {
         p.paymentMethod?.toLowerCase().includes(q)
       );
     }) ?? [];
+  const filteredPage = useListPagination(filtered, [companyId, search, dateRange.from, dateRange.to]);
 
   const totalReceived = filtered.reduce(
     (sum, payment) => sum + Number(payment.amount || 0),
@@ -558,7 +559,7 @@ export default function PaymentsReceivedPage() {
               <>
               {/* Mobile Card View */}
               <div className="grid grid-cols-1 gap-4 p-4 md:hidden bg-slate-50/50">
-                {filtered.map((payment) => {
+                {filteredPage.rows.map((payment) => {
                   const date = new Date(payment.paymentDate);
                   return (
                     <div key={payment.id} className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm cursor-pointer" onClick={() => setLocation(`/payments-received/${payment.id}`)}>
@@ -649,7 +650,7 @@ export default function PaymentsReceivedPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filtered.map((payment) => {
+                  {filteredPage.rows.map((payment) => {
                     const date = new Date(payment.paymentDate);
                     return (
                       <TableRow
@@ -730,6 +731,7 @@ export default function PaymentsReceivedPage() {
                 </TableBody>
               </Table>
               </div>
+              <ListPagination {...filteredPage.controls} />
               </>
             )}
           </CardContent>
@@ -761,37 +763,8 @@ function PaymentDetailView({
   const { data: invoice, isLoading: isLoadingInvoice } = useInvoice(
     payment?.invoiceId || 0,
   );
-  const { data: allInvoicePayments, isLoading: isLoadingAllPayments } =
-    useQuery<any[]>({
-      queryKey: ["/api/invoices", payment?.invoiceId, "payments"],
-      queryFn: async () => {
-        const res = await apiFetch(
-          `/api/invoices/${payment.invoiceId}/payments`,
-        );
-        if (!res.ok) throw new Error("Failed to fetch invoice payments");
-        return res.json();
-      },
-      enabled: !!payment?.invoiceId,
-    });
-
-  const { data: statement, isLoading: isLoadingStatement } = useQuery<any>({
-    queryKey: ["/api/customers", invoice?.customerId, "statement"],
-    queryFn: async () => {
-      const start = "2000-01-01";
-      const end = format(new Date(), "yyyy-MM-dd");
-      if (!invoice?.customerId)
-        throw new Error("Invoice customer is not available");
-      const res = await apiFetch(
-        `/api/customers/${invoice.customerId}/statement?startDate=${start}&endDate=${end}&currency=${payment.currency || "USD"}`,
-      );
-      if (!res.ok) throw new Error("Failed to fetch customer statement");
-      return res.json();
-    },
-    enabled: !!invoice?.id && !!invoice?.customerId,
-  });
-
-  const taxConfig = useTaxConfig(company?.id || 0);
-  const taxTypesData = taxConfig.taxTypes.data;
+  const { data: receiptHistory, isLoading: isLoadingHistory } =
+    useInvoiceReceiptHistory(payment?.invoiceId || 0);
 
   const { toast } = useToast();
   const tyInvoiceId = invoice?.id ?? null;
@@ -826,46 +799,28 @@ function PaymentDetailView({
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [pdfGenerating, setPdfGenerating] = useState(false);
 
-  const resolvedInvoicePayments = payment?.invoiceId ? allInvoicePayments : (payment ? [payment] : undefined);
-
   const pdfDocument = useMemo(() => {
-    if (!payment || !company || !taxTypesData || !resolvedInvoicePayments)
-      return null;
+    if (!payment || !(payment.company || company) || isLoadingInvoice || isLoadingHistory) return null;
     return (
       <PaymentReceiptPDF
         payment={{
           ...payment,
-          paymentDate: payment.paymentDate
-            ? new Date(payment.paymentDate)
-            : new Date(),
           invoiceNumber:
             payment.invoiceNumber || invoice?.invoiceNumber || "N/A",
           reference: payment.reference,
           customerName: payment?.customerName || payment?.customer?.name || invoice?.customer?.name,
           customerEmail: payment?.customerEmail || payment?.customer?.email || invoice?.customer?.email,
+          allocatedToThisInvoice: receiptHistory?.find((entry) => entry.id === payment.id)?.allocatedToThisInvoice,
         }}
-        allPayments={resolvedInvoicePayments}
-        company={company}
-        invoice={invoice}
-        taxTypes={taxTypesData}
+        allPayments={receiptHistory}
+        company={payment.company || company}
+        customer={payment.customer}
+        invoice={invoice || payment.invoice}
       />
     );
-  }, [payment, company, invoice, taxTypesData, resolvedInvoicePayments, statement]);
+  }, [payment, company, invoice, receiptHistory, isLoadingInvoice, isLoadingHistory]);
 
   useEffect(() => {
-    const hasCustomer = !!invoice?.customerId;
-    const isStatementReady =
-      !hasCustomer || (!!statement && !isLoadingStatement);
-
-    if (
-      !payment ||
-      !company ||
-      !taxTypesData ||
-      !resolvedInvoicePayments ||
-      !isStatementReady ||
-      (payment?.invoiceId && isLoadingInvoice)
-    )
-      return;
     if (!pdfDocument) return;
 
     let revoked = false;
@@ -892,16 +847,7 @@ function PaymentDetailView({
     return () => {
       revoked = true;
     };
-  }, [
-    pdfDocument,
-    isLoadingInvoice,
-    payment,
-    company,
-    taxTypesData,
-    allInvoicePayments,
-    statement,
-    isLoadingStatement,
-  ]);
+  }, [pdfDocument]);
 
   useEffect(() => {
     return () => {
@@ -912,8 +858,7 @@ function PaymentDetailView({
   if (
     isLoadingPayment ||
     isLoadingInvoice ||
-    isLoadingAllPayments ||
-    (!!invoice?.customerId && isLoadingStatement) ||
+    isLoadingHistory ||
     pdfGenerating
   ) {
     return (

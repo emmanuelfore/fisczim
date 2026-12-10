@@ -9725,11 +9725,13 @@ export async function registerRoutes(
           createdBy: req.user?.id,
         } as any).returning();
 
-        for (const allocation of normalizedAllocations) {
+        const receiptAllocations: Array<{ invoiceId: number; amount: number; previousPayments: number; balanceDue: number }> = [];
+        for (const allocation of [...normalizedAllocations].sort((a, b) => a.invoiceId - b.invoiceId)) {
           const invoiceId = allocation.invoiceId;
           const allocAmount = allocation.amount;
           const [invoice] = await tx.select().from(invoices)
-            .where(and(eq(invoices.id, invoiceId), eq(invoices.companyId, companyId), eq(invoices.customerId, parsedCustomerId)));
+            .where(and(eq(invoices.id, invoiceId), eq(invoices.companyId, companyId), eq(invoices.customerId, parsedCustomerId)))
+            .for("update");
           if (!invoice) throw new Error(`Invoice ${invoiceId} was not found for this customer`);
           const invStatus = String(invoice.status || "").toLowerCase();
           if (["cancelled", "void", "draft", "quote"].includes(invStatus)) {
@@ -9752,6 +9754,12 @@ export async function registerRoutes(
             paidAmount: newPaidAmount,
             status: Number(newPaidAmount) >= Number(invoice.total) ? "paid" : "partial",
           } as any).where(and(eq(invoices.id, invoiceId), eq(invoices.companyId, companyId)));
+          receiptAllocations.push({
+            invoiceId,
+            amount: Number(allocAmount.toFixed(2)),
+            previousPayments: Number(invoice.paidAmount || 0),
+            balanceDue: Math.max(0, Number((Number(invoice.total) - Number(newPaidAmount)).toFixed(2))),
+          });
         }
 
         const cashAccountCode = await storage.getSystemAccountCode(companyId, "cashAccountCode", tx);
@@ -9776,7 +9784,7 @@ export async function registerRoutes(
           .set({ journalEntryId: je.id })
           .where(and(eq(payments.id, receipt.id), eq(payments.companyId, companyId)));
 
-        return { receipt: { ...receipt, journalEntryId: je.id }, allocatedTotal, unallocatedAmount: receiptAmount - allocatedTotal };
+        return { receipt: { ...receipt, journalEntryId: je.id }, receiptAllocations, allocatedTotal, unallocatedAmount: receiptAmount - allocatedTotal };
       });
 
       res.status(201).json(result);
@@ -14908,7 +14916,24 @@ export async function registerRoutes(
       // A payment names a customer, an amount and a method: reading it is the
       // same disclosure the delete path already refuses.
       if (!(await assertRowCompanyAccess(req, res, (payment as any).companyId))) return;
-      res.json(payment);
+      const allocations = await db.select({
+        invoiceNumber: invoices.invoiceNumber,
+        issueDate: invoices.issueDate,
+        currency: invoices.currency,
+        amount: sql<string>`sum(${paymentAllocations.amount})`,
+      }).from(paymentAllocations)
+        .innerJoin(invoices, and(
+          eq(invoices.id, paymentAllocations.invoiceId),
+          eq(invoices.companyId, paymentAllocations.companyId),
+        ))
+        .where(and(
+          eq(paymentAllocations.paymentId, payment.id),
+          eq(paymentAllocations.companyId, payment.companyId),
+          isNull(paymentAllocations.reversedAt),
+        ))
+        .groupBy(invoices.id, invoices.invoiceNumber, invoices.issueDate, invoices.currency)
+        .orderBy(invoices.id);
+      res.json({ ...payment, allocations });
     } catch (err: any) {
       console.error(err);
       res.status(500).json({ message: "Failed to fetch payment" });

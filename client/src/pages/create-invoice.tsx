@@ -253,7 +253,7 @@ export default function CreateInvoicePage() {
       setPoNumber((existingInvoice as any).poNumber || "");
       setInvoiceTemplate(
         (existingInvoice.invoiceTemplate as InvoiceTemplateId) ||
-          getStoredInvoiceTemplateSettings(companyId).defaultTemplateId,
+          getStoredInvoiceTemplateSettings(companyId, company?.invoiceTemplate).defaultTemplateId,
       );
       setTaxInclusive(existingInvoice.taxInclusive || false);
       setCurrencyCode(existingInvoice.currency || "USD");
@@ -303,9 +303,9 @@ export default function CreateInvoicePage() {
   const [departmentId, setDepartmentId] = useState<string>("");
   const [costCenterId, setCostCenterId] = useState<string>("");
   const [poNumber, setPoNumber] = useState<string>("");
-  const [invoiceTemplate, setInvoiceTemplate] = useState<InvoiceTemplateId>(
-    () => getStoredInvoiceTemplateSettings(companyId).defaultTemplateId,
-  );
+  const [selectedInvoiceTemplate, setInvoiceTemplate] = useState<InvoiceTemplateId>();
+  const invoiceTemplate = selectedInvoiceTemplate ??
+    getStoredInvoiceTemplateSettings(companyId, company?.invoiceTemplate).defaultTemplateId;
   const [taxInclusive, setTaxInclusive] = useState<boolean>(false);
 
   // Helper to get default tax rate based on company registration

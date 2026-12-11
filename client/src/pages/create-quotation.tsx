@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/dialog";
 import { PDFViewer, PDFDownloadLink } from "@react-pdf/renderer";
 import { InvoicePDF } from "@/components/invoices/pdf-document";
+import { getStoredInvoiceTemplateSettings, invoiceTemplates } from "@/lib/invoice-templates";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useState, useEffect } from "react";
@@ -115,6 +116,9 @@ export default function CreateQuotationPage() {
   );
   const [expiryDate, setExpiryDate] = useState<string>("");
   const [notes, setNotes] = useState<string>("");
+  const [selectedInvoiceTemplate, setInvoiceTemplate] = useState<string>();
+  const invoiceTemplate = selectedInvoiceTemplate ?? existingQuotation?.invoiceTemplate ??
+    getStoredInvoiceTemplateSettings(companyId, company?.invoiceTemplate).defaultTemplateId;
   const [taxInclusive, setTaxInclusive] = useState<boolean>(false);
   const [departmentId, setDepartmentId] = useState<string>("");
   const [costCenterId, setCostCenterId] = useState<string>("");
@@ -325,6 +329,7 @@ export default function CreateQuotationPage() {
       issueDate: new Date(issueDate),
       expiryDate: expiryDate ? new Date(expiryDate) : undefined,
       notes,
+      invoiceTemplate,
       departmentId: departmentId ? parseInt(departmentId) : null,
       costCenterId: costCenterId ? parseInt(costCenterId) : null,
       currency: currencyCode,
@@ -407,6 +412,7 @@ export default function CreateQuotationPage() {
                     currency: currencyCode,
                     taxInclusive,
                     notes,
+                    invoiceTemplate,
                   }}
                   company={company}
                   customer={customers?.find(
@@ -474,6 +480,7 @@ export default function CreateQuotationPage() {
                   currency: currencyCode,
                   taxInclusive,
                   notes,
+                  invoiceTemplate,
                 }}
                 company={company}
                 customer={customers?.find(
@@ -532,6 +539,19 @@ export default function CreateQuotationPage() {
                       <SelectItem key={c.id} value={c.code}>
                         {c.code}
                       </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="quotation-template">PDF Template</Label>
+                <Select value={invoiceTemplate} onValueChange={setInvoiceTemplate}>
+                  <SelectTrigger id="quotation-template">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {invoiceTemplates.map((template) => (
+                      <SelectItem key={template.id} value={template.id}>{template.name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

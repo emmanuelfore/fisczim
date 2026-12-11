@@ -16,6 +16,9 @@ export type InvoiceTemplateId =
   | "royal"
   | "clean"
   | "compact"
+  | "compact-trade"
+  | "compact-mono"
+  | "compact-slate"
   | "premium"
   | "retail"
   | "service";
@@ -64,6 +67,9 @@ export const invoiceTemplates: InvoiceTemplate[] = [
   { id: "royal", name: "Royal Indigo", description: "Polished indigo identity for professional services.", accent: "#4f46e5", secondary: "#e0e7ff", page: "#ffffff", surface: "#eef2ff", text: "#111827", muted: "#64748b", border: "#c7d2fe", headerMode: "block", radius: 6, density: "comfortable" },
   { id: "clean", name: "Clean Gray", description: "Neutral, simple, and easy for customers to scan.", accent: "#64748b", secondary: "#f1f5f9", page: "#ffffff", surface: "#f8fafc", text: "#0f172a", muted: "#64748b", border: "#e2e8f0", headerMode: "line", radius: 4, density: "comfortable" },
   { id: "compact", name: "Compact Pro", description: "Dense information display for long invoices.", accent: "#0f172a", secondary: "#e2e8f0", page: "#ffffff", surface: "#f8fafc", text: "#0f172a", muted: "#475569", border: "#cbd5e1", headerMode: "line", radius: 2, density: "compact" },
+  { id: "compact-trade", name: "Compact Trade", description: "Tight item rows with green accents for trade invoices and quotes.", accent: "#047857", secondary: "#ecfdf5", page: "#ffffff", surface: "#f0fdf4", text: "#0f172a", muted: "#475569", border: "#bbd7ca", headerMode: "line", radius: 2, density: "compact" },
+  { id: "compact-mono", name: "Compact Monochrome", description: "A dense black-and-white layout for long printed invoices.", accent: "#242424", secondary: "#f4f4f4", page: "#ffffff", surface: "#f8f8f8", text: "#111111", muted: "#555555", border: "#d4d4d4", headerMode: "line", radius: 0, density: "compact" },
+  { id: "compact-slate", name: "Compact Slate", description: "A short slate masthead with tightly spaced item rows.", accent: "#334155", secondary: "#e2e8f0", page: "#ffffff", surface: "#f8fafc", text: "#0f172a", muted: "#475569", border: "#cbd5e1", headerMode: "band", radius: 0, density: "compact" },
   { id: "premium", name: "Premium Carbon", description: "Dark premium masthead with crisp body sections.", accent: "#18181b", secondary: "#f4f4f5", page: "#ffffff", surface: "#fafafa", text: "#18181b", muted: "#71717a", border: "#d4d4d8", headerMode: "band", radius: 4, density: "comfortable" },
   { id: "retail", name: "Retail Fresh", description: "Bright, approachable retail layout with visible payment details.", accent: "#16a34a", secondary: "#dcfce7", page: "#ffffff", surface: "#f7fee7", text: "#14532d", muted: "#5f6f64", border: "#bbf7d0", headerMode: "block", radius: 6, density: "comfortable" },
   { id: "service", name: "Service Navy", description: "Trustworthy navy treatment for service teams and contractors.", accent: "#1e40af", secondary: "#dbeafe", page: "#ffffff", surface: "#eff6ff", text: "#172554", muted: "#64748b", border: "#bfdbfe", headerMode: "band", radius: 5, density: "comfortable" },
@@ -82,12 +88,13 @@ export function getInvoiceTemplate(id?: string | null) {
   return invoiceTemplates.find(template => template.id === id) || invoiceTemplates[0];
 }
 
-export function getStoredInvoiceTemplateSettings(companyId?: number | string | null): InvoiceTemplateDesignerSettings {
-  if (typeof window === "undefined" || !companyId) return defaultInvoiceTemplateSettings;
+export function getStoredInvoiceTemplateSettings(companyId?: number | string | null, companyTemplate?: string | null): InvoiceTemplateDesignerSettings {
+  const defaults = { ...defaultInvoiceTemplateSettings, defaultTemplateId: getInvoiceTemplate(companyTemplate).id };
+  if (typeof window === "undefined" || !companyId) return defaults;
   try {
     const stored = window.localStorage.getItem(`invoice_template_designer_${companyId}`);
-    return stored ? { ...defaultInvoiceTemplateSettings, ...JSON.parse(stored) } : defaultInvoiceTemplateSettings;
+    return stored ? { ...defaults, ...JSON.parse(stored) } : defaults;
   } catch {
-    return defaultInvoiceTemplateSettings;
+    return defaults;
   }
 }

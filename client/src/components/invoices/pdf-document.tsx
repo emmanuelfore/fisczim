@@ -247,10 +247,12 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
     })();
 
     const pageFont = pdfFontFamily('Helvetica');
-    const designerSettings = templateSettings || getStoredInvoiceTemplateSettings(company?.id || invoice?.companyId);
-    const template = getInvoiceTemplate(designerSettings.defaultTemplateId || company?.invoiceTemplate || invoice.invoiceTemplate);
+    const designerSettings = templateSettings || getStoredInvoiceTemplateSettings(company?.id || invoice?.companyId, company?.invoiceTemplate);
+    const template = getInvoiceTemplate(templateSettings?.defaultTemplateId || invoice.invoiceTemplate || designerSettings.defaultTemplateId);
     const accentColor = designerSettings.accentColor || company?.primaryColor || template.accent || '#2563eb';
     const compact = designerSettings.density === 'compact' || template.density === 'compact';
+    const radius = `${template.radius}pt`;
+    const rowSpacing = compact ? { paddingVertical: 2, fontSize: 8 } : {};
     const sectionBg = template.surface || '#f8fafc';
     const borderColor = template.border || '#e5e7eb';
     const showHeaderQr = qrCodeUrl && designerSettings.qrPlacement !== "footer";
@@ -286,6 +288,25 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
     const partnershipSettings = normalizePartnershipSettings(company?.partnershipSettings);
     const showDualLogo = !!partner?.logoUrl && (hasDesignerPartnership || partnershipSettings.dualLogoEnabled !== false);
     const partnerLogoPlacement = designerSettings.partnerLogoPlacement || partnershipSettings.dualLogoLayout || "side_by_side";
+    const logoPlacement = designerSettings.logoPlacement;
+    const companyLogo = company?.logoUrl
+        ? pdfResolveMediaUrl(company.logoUrl)
+        : hasDesignerPartnership ? "https://placehold.co/200x100/png?text=Company+Logo" : null;
+    const groupedPartnerLogo = showDualLogo && partner?.logoUrl && partnerLogoPlacement !== 'right_header'
+        ? pdfResolveMediaUrl(partner.logoUrl)
+        : null;
+    const logoGroup = (companyLogo || groupedPartnerLogo) ? (
+        <View style={{ flexDirection: partnerLogoPlacement === 'stacked' ? 'column' : 'row', alignItems: 'center', gap: 4 }}>
+            {companyLogo && (
+                <Image src={companyLogo} style={{ width: groupedPartnerLogo ? 72 : compact ? 92 : 108, height: compact ? 34 : 50, objectFit: 'contain' }} />
+            )}
+            {groupedPartnerLogo && (
+                <Image src={groupedPartnerLogo} style={{ width: partnerLogoPlacement === 'primary_secondary' ? 56 : 72, height: compact ? 30 : 44, objectFit: 'contain' }} />
+            )}
+        </View>
+    ) : null;
+    const showQuoteHeader = invoice.status === 'quote' && !compact;
+    const showHeader = !compact || logoGroup || showDualLogo || showHeaderQr || (invoice.fiscalCode && invoice.status !== 'quote');
 
     const documentTitle = invoice.status === 'quote'
         ? "OFFICIAL QUOTATION"
@@ -300,24 +321,15 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
     return (
         <Document>
             <Page size="A4" style={[styles.page, { fontFamily: pageFont, backgroundColor: template.page, color: template.text, padding: compact ? 18 : 24 }]}>
-                {/* 0. Header: Logo (Left) - Verification (Center) - QR (Right) */}
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: compact ? 7 : 10, padding: template.headerMode === 'band' ? 10 : 0, paddingBottom: template.headerMode === 'band' ? 10 : 10, borderBottomWidth: 1, borderBottomColor: borderColor, backgroundColor: template.headerMode === 'band' ? template.secondary : 'transparent' }}>
-                    {/* Left: Logo(s) */}
-                    <View style={{ width: '28%', flexDirection: showDualLogo && partnerLogoPlacement === 'stacked' ? 'column' : 'row', alignItems: 'center', gap: 4 }}>
-                        {company?.logoUrl ? (
-                            <Image src={pdfResolveMediaUrl(company.logoUrl)} style={{ width: showDualLogo && partnerLogoPlacement !== 'right_header' ? 72 : 108, height: 50, objectFit: 'contain' }} />
-                        ) : (
-                            hasDesignerPartnership ? (
-                                <Image src="https://placehold.co/200x100/png?text=Company+Logo" style={{ width: showDualLogo && partnerLogoPlacement !== 'right_header' ? 72 : 108, height: 50, objectFit: 'contain' }} />
-                            ) : null
-                        )}
-                        {showDualLogo && partner?.logoUrl && partnerLogoPlacement !== 'right_header' ? (
-                            <Image src={pdfResolveMediaUrl(partner.logoUrl)} style={{ width: partnerLogoPlacement === 'primary_secondary' ? 56 : 72, height: 44, objectFit: 'contain' }} />
-                        ) : null}
+                {showHeader ? (
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: compact ? 4 : 10, padding: template.headerMode === 'band' ? compact ? 5 : 10 : 0, paddingBottom: compact ? 5 : 10, borderBottomWidth: 1, borderBottomColor: borderColor, backgroundColor: template.headerMode === 'band' ? template.secondary : 'transparent' }}>
+                    <View style={{ width: '28%', alignItems: 'flex-start' }}>
+                        {logoPlacement === 'left' ? logoGroup : null}
                     </View>
 
                     {/* Center: Verification Text */}
                     <View style={{ width: '44%', alignItems: 'center' }}>
+                        {logoPlacement === 'center' ? logoGroup : null}
                         {showHeaderQr && designerSettings.qrPlacement === "header-center" ? (
                             <Image style={{ width: 62, height: 62, marginBottom: 3 }} src={qrCodeUrl} />
                         ) : null}
@@ -335,12 +347,13 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
 
                     {/* Right: QR Code / Partner Logo */}
                     <View style={{ width: '28%', alignItems: 'flex-end', gap: 4 }}>
+                        {logoPlacement === 'right' ? logoGroup : null}
                         {showDualLogo && partner?.logoUrl && partnerLogoPlacement === 'right_header' ? (
                             <Image src={pdfResolveMediaUrl(partner.logoUrl)} style={{ width: 72, height: 44, objectFit: 'contain', marginBottom: 4 }} />
                         ) : null}
                         {showHeaderQr && designerSettings.qrPlacement === "header-right" ? (
                             <Image style={{ width: 68, height: 68 }} src={qrCodeUrl} />
-                        ) : invoice.status === 'quote' ? (
+                        ) : showQuoteHeader ? (
                             <View style={{ alignItems: 'flex-end' }}>
                                 <Text style={{ fontSize: 8, color: '#64748b', textTransform: 'uppercase', marginBottom: 2 }}>Quote No.</Text>
                                 <Text style={{ fontSize: 11, fontWeight: 700, color: '#1e293b', marginBottom: 4 }}>{invoice.invoiceNumber}</Text>
@@ -352,16 +365,17 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                         ) : null}
                     </View>
                 </View>
+                ) : null}
 
                 {/* Title */}
-                <View style={{ alignItems: 'center', marginBottom: 12 }}>
+                <View style={{ alignItems: 'center', marginBottom: compact ? 6 : 12 }}>
                     <Text style={{ textAlign: 'center', fontSize: compact ? 14 : 16, fontWeight: 'bold', textTransform: 'uppercase', color: template.text }}>
                         {documentTitle}
                     </Text>
                     <View style={{ width: 60, height: 2, backgroundColor: accentColor, marginTop: 5, marginBottom: 3 }} />
-                    <Text style={{ fontSize: 8, color: '#64748b' }}>
+                    {!compact && <Text style={{ fontSize: 8, color: '#64748b' }}>
                         {invoice.status === 'quote' ? "Prepared quotation" : (invoice.fiscalCode ? `${fa.authorityShortName} fiscal document` : "Customer document")}
-                    </Text>
+                    </Text>}
                 </View>
                 
                 {invoice.status === 'paid' && (
@@ -370,9 +384,9 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
 
 
                 {/* 2. Header (Seller & Buyer) */}
-                <View style={styles.columns}>
-                    <View style={[styles.column, { borderColor, backgroundColor: sectionBg, borderRadius: template.radius }]}>
-                        <View style={{ marginBottom: 10 }}>
+                <View style={[styles.columns, compact ? { marginBottom: 6 } : {}]}>
+                    <View style={[styles.column, { borderColor, backgroundColor: sectionBg, borderRadius: radius, padding: compact ? 5 : 9 }]}>
+                        <View style={{ marginBottom: compact ? 2 : 10 }}>
                             {/* Logo removed (moved to header) */}
                             <View>
                                 <Text style={[styles.sectionTitle, { color: accentColor }]}>SELLER</Text>
@@ -391,7 +405,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                             {company?.email ? <Text>Email: {company?.email}</Text> : null}
                         </View>
                     </View>
-                    <View style={[styles.column, { borderColor, backgroundColor: sectionBg, borderRadius: template.radius }]}>
+                    <View style={[styles.column, { borderColor, backgroundColor: sectionBg, borderRadius: radius, padding: compact ? 5 : 9 }]}>
                         <Text style={[styles.sectionTitle, { color: accentColor }]}>BUYER</Text>
                         <View style={styles.infoText}>
                             {customer ? (
@@ -412,7 +426,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                 </View>
 
                 {/* 3. Fiscal Info Grid */}
-                <View style={[styles.fiscalBox, { borderLeftWidth: 3, borderLeftColor: accentColor, borderColor, backgroundColor: sectionBg, borderRadius: template.radius }]}>
+                <View style={[styles.fiscalBox, { borderLeftWidth: 3, borderLeftColor: accentColor, borderColor, backgroundColor: sectionBg, borderRadius: radius }, compact ? { padding: 5, marginBottom: 7 } : {}]}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                         <View style={{ width: '48%' }}>
                             <View style={styles.fiscalRow}>
@@ -514,8 +528,8 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                 ) : null}
 
                 {/* 4. Items Table */}
-                <View style={styles.table}>
-                    <View style={[styles.tableHeader, { backgroundColor: accentColor, borderRadius: template.radius }]}>
+                <View style={[styles.table, compact ? { marginBottom: 5 } : {}]}>
+                    <View minPresenceAhead={compact ? 14 : 22} style={[styles.tableHeader, { backgroundColor: accentColor, borderRadius: radius }, compact ? { paddingVertical: 3 } : {}]}>
                         {isExclusive ? (
                                 <>
                                     <Text style={[styles.colExCode, styles.headerText]}>Code</Text>
@@ -578,7 +592,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                         const isZeroRated = matchingTax?.zimraTaxId == 2 || matchingTax?.zimraTaxId == "2" || matchingTax?.name?.toLowerCase().includes('zero rated') || (!isExempt && taxRate === 0);
 
                         return (
-                            <View key={i} style={[styles.tableRow, { borderBottomColor: borderColor }, i % 2 === 1 ? { backgroundColor: sectionBg } : {}]}>
+                            <View key={i} style={[styles.tableRow, rowSpacing, { borderBottomColor: borderColor }, i % 2 === 1 ? { backgroundColor: sectionBg } : {}]}>
                                 {isExclusive ? (
                                         <>
                                             <Text style={styles.colExCode}>{item.product?.hsCode || "0000"}</Text>
@@ -632,7 +646,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                         const amount = Number(cost.baseAmount ?? cost.amount ?? 0);
                         const description = [label, cost.description].filter(Boolean).join(" — ");
                         return (
-                            <View key={`cost-${cost.id ?? i}`} style={[styles.tableRow, { borderBottomColor: borderColor, backgroundColor: sectionBg }]}>
+                            <View key={`cost-${cost.id ?? i}`} style={[styles.tableRow, rowSpacing, { borderBottomColor: borderColor, backgroundColor: sectionBg }]}>
                                 {isExclusive ? (
                                     <>
                                         <Text style={[styles.colExCode, { color: "#64748b" }]}>COST</Text>
@@ -667,7 +681,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                 {/* 5. Summary & Totals */}
                 <View style={styles.summarySection}>
                     {/* Tax Analysis */}
-                    <View style={[styles.taxTable, { borderColor, borderRadius: template.radius }]}>
+                    <View style={[styles.taxTable, { borderColor, borderRadius: radius }]}>
                         <Text style={[styles.sectionTitle, { marginBottom: 6, color: accentColor }]}>Tax Analysis</Text>
                         <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: '#e2e8f0', paddingBottom: 2 }}>
                                 <Text style={{ fontSize: 8, width: '25%', color: '#64748b' }}>VAT %</Text>
@@ -732,7 +746,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                         </View>
 
                     {/* Totals */}
-                    <View style={[styles.totalsBox, { borderColor, backgroundColor: sectionBg, borderRadius: template.radius }]}>
+                    <View style={[styles.totalsBox, { borderColor, backgroundColor: sectionBg, borderRadius: radius }]}>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 2, paddingBottom: 2, borderBottomWidth: 1, borderBottomColor: '#f1f5f9' }}>
                             <Text style={{ color: '#64748b' }}>Number of Items</Text>
                             <Text style={{ fontWeight: 700, color: '#1e293b' }}>
@@ -771,7 +785,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                 </View>
 
                 {isAgencyFeeInvoice && !itemizedAgencyInvoice && (disbursements.length > 0 || invoice.vehicle?.dealSummary) ? (
-                    <View style={{ marginTop: 14, padding: 9, borderWidth: 1, borderColor, borderRadius: template.radius, backgroundColor: sectionBg }}>
+                    <View style={{ marginTop: 14, padding: 9, borderWidth: 1, borderColor, borderRadius: radius, backgroundColor: sectionBg }}>
                         <Text style={{ fontSize: 8, fontWeight: 700, color: accentColor, marginBottom: 4, textTransform: "uppercase" }}>Vehicle import cost breakdown</Text>
                         <Text style={{ fontSize: 7, color: "#64748b", lineHeight: 1.5 }}>
                             These customer-funded costs are shown for reference. The invoice total is the processing fee.
@@ -796,7 +810,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
 
                 {!isAgencyFeeInvoice && vehicleCostLines.length ? (() => {
                     const landed = vehicleCostLines.reduce((sum: number, c: any) => sum + Number(c.baseAmount ?? c.amount ?? 0), 0);
-                    return <View style={{ marginTop: 14, padding: 9, borderWidth: 1, borderColor, borderRadius: template.radius, backgroundColor: sectionBg }}>
+                    return <View style={{ marginTop: 14, padding: 9, borderWidth: 1, borderColor, borderRadius: radius, backgroundColor: sectionBg }}>
                         <Text style={{ fontSize: 8, fontWeight: 700, color: accentColor, marginBottom: 4, textTransform: "uppercase" }}>Vehicle costing summary</Text>
                         {invoice.vehicle ? (
                             <Text style={{ fontSize: 7, color: "#64748b", marginBottom: 5 }}>
@@ -810,7 +824,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
 
                 {/* Notes Section */}
                 {invoice.notes ? (
-                    <View style={{ marginTop: 18, padding: 10, borderWidth: 1, borderColor, borderRadius: template.radius, backgroundColor: sectionBg }}>
+                    <View style={{ marginTop: 18, padding: 10, borderWidth: 1, borderColor, borderRadius: radius, backgroundColor: sectionBg }}>
                         <Text style={{ fontSize: 8, fontWeight: 700, color: accentColor, marginBottom: 4, textTransform: 'uppercase' }}>
                             {invoice.transactionType === 'CreditNote' || invoice.transactionType === 'DebitNote' 
                                 ? "REASON" 
@@ -822,7 +836,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
 
                 {/* Banking Details Section (Compact) */}
                 {(company?.bankName || company?.accountNumber) ? (
-                    <View style={{ marginTop: 10, padding: 8, backgroundColor: sectionBg, borderWidth: 1, borderColor, borderRadius: template.radius }}>
+                    <View style={{ marginTop: 10, padding: 8, backgroundColor: sectionBg, borderWidth: 1, borderColor, borderRadius: radius }}>
                         <Text style={{ fontSize: 8, fontWeight: 700, color: accentColor, textAlign: 'center', marginBottom: 3 }}>PAYMENT DETAILS</Text>
                         <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap' }}>
                             {company.bankName ? (
@@ -862,7 +876,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                 ) : null}
 
                 {showFooterQr ? (
-                    <View style={{ marginTop: 12, padding: 9, borderWidth: 1, borderColor, borderRadius: template.radius, backgroundColor: sectionBg, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }}>
+                    <View style={{ marginTop: 12, padding: 9, borderWidth: 1, borderColor, borderRadius: radius, backgroundColor: sectionBg, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }}>
                         <Image style={{ width: 70, height: 70, marginRight: 12 }} src={qrCodeUrl} />
                         <View>
                             <Text style={{ fontSize: 9, fontWeight: 700, color: accentColor, marginBottom: 2 }}>{fa.authorityShortName} Verification QR</Text>
@@ -884,7 +898,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                 ) : null}
 
                 {company?.invoiceTerms ? (
-                    <View wrap={false} style={{ marginTop: 10, padding: 8, borderWidth: 1, borderColor, borderRadius: template.radius }}>
+                    <View wrap={false} style={{ marginTop: 10, padding: 8, borderWidth: 1, borderColor, borderRadius: radius }}>
                         <Text style={{ fontSize: 8, fontWeight: 700, color: accentColor, marginBottom: 3, textTransform: 'uppercase' }}>Terms & Conditions</Text>
                         <Text style={{ fontSize: 7, color: '#475569', lineHeight: 1.4 }}>{company.invoiceTerms}</Text>
                     </View>

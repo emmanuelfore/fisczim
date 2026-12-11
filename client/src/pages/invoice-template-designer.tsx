@@ -50,8 +50,8 @@ export default function InvoiceTemplateDesignerPage() {
   const accent = settings.accentColor || selectedTemplate.accent;
 
   useEffect(() => {
-    setSettings(getStoredInvoiceTemplateSettings(companyId));
-  }, [companyId]);
+    setSettings(getStoredInvoiceTemplateSettings(companyId, company?.invoiceTemplate));
+  }, [companyId, company?.invoiceTemplate]);
 
   const updateSettings = (patch: Partial<InvoiceTemplateDesignerSettings>) => {
     setSettings((current) => {
@@ -93,6 +93,7 @@ export default function InvoiceTemplateDesignerPage() {
         ...(company || {}),
         id: companyId,
         name: company?.name || "Your Company",
+        logoUrl: company?.logoUrl || new URL("/fiscalstack-full-logo.png", window.location.origin).href,
         tradingName: company?.tradingName || company?.name || "Your Company",
         address: company?.address || "12 Samora Machel Avenue",
         city: company?.city || "Harare",

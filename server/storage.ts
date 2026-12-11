@@ -250,7 +250,7 @@ export interface IStorage {
   addLaybyPayment(laybyId: number, companyId: number, data: InsertLaybyPayment & { createdBy?: string | null; branchId?: number | null }): Promise<LaybyPayment>;
 
   // Invoices
-  getInvoicesPaginated(companyId: number, page?: number, limit?: number, search?: string, status?: string, type?: string, dateFrom?: Date, dateTo?: Date, isPos?: boolean, branchId?: number, customerId?: string): Promise<{ data: (Invoice & { customer?: Customer; latestError?: { message: string, color: string }; relatedInvoiceNumber?: string | null; linkedDocuments?: Array<{ id: number; invoiceNumber: string; transactionType: string | null }> })[]; total: number; pages: number; stats: { fiscalizedCount: number; pendingCount: number; failedCount: number; issuedCount: number; draftCount: number; openCount: number } }>;
+  getInvoicesPaginated(companyId: number, page?: number, limit?: number, search?: string, status?: string, type?: string, dateFrom?: Date, dateTo?: Date, isPos?: boolean, branchId?: number, customerId?: string, documentScope?: "invoice" | "quotation"): Promise<{ data: (Invoice & { customer?: Customer; latestError?: { message: string, color: string }; relatedInvoiceNumber?: string | null; linkedDocuments?: Array<{ id: number; invoiceNumber: string; transactionType: string | null }> })[]; total: number; pages: number; stats: { fiscalizedCount: number; pendingCount: number; failedCount: number; issuedCount: number; draftCount: number; openCount: number } }>;
   getInvoices(companyId: number, branchId?: number): Promise<(Invoice & { customer?: Customer })[]>;
   getInvoiceByNumber(companyId: number, invoiceNumber: string): Promise<Invoice | undefined>;
   getInvoice(id: number): Promise<(Invoice & { items: (InvoiceItem & { product?: Product })[]; customer?: Customer; validationErrors?: any[]; relatedInvoiceNumber?: string; relatedInvoiceDate?: Date | null; relatedFiscalCode?: string; relatedReceiptGlobalNo?: number; relatedReceiptCounter?: number; vehicle?: any; vehicleCosts?: any[] }) | undefined>;
@@ -1622,7 +1622,8 @@ export class DatabaseStorage implements IStorage {
     dateTo?: Date,
     isPos?: boolean,
     branchId?: number,
-    customerId?: string
+    customerId?: string,
+    documentScope?: "invoice" | "quotation",
   ): Promise<{ data: (Invoice & { customer?: Customer; latestError?: { message: string, color: string }; relatedInvoiceNumber?: string | null; linkedDocuments?: Array<{ id: number; invoiceNumber: string; transactionType: string | null }> })[]; total: number; pages: number; stats: { fiscalizedCount: number; pendingCount: number; failedCount: number; issuedCount: number; draftCount: number; openCount: number } }> {
     const offset = (page - 1) * limit;
 
@@ -1630,6 +1631,11 @@ export class DatabaseStorage implements IStorage {
 
     if (branchId) {
       filters.push(or(eq(invoices.branchId, branchId), isNull(invoices.branchId)));
+    }
+
+    if (documentScope) {
+      const quotation = sql`(lower(trim(coalesce(${invoices.transactionType}, ''))) in ('quote', 'quotation') or lower(trim(coalesce(${invoices.status}, ''))) in ('quote', 'quotation'))`;
+      filters.push(documentScope === "quotation" ? quotation : sql`not ${quotation}`);
     }
 
     // Add POS filter if specified

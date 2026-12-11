@@ -532,7 +532,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                     <View minPresenceAhead={compact ? 14 : 22} style={[styles.tableHeader, { backgroundColor: accentColor, borderRadius: radius }, compact ? { paddingVertical: 3 } : {}]}>
                         {isExclusive ? (
                                 <>
-                                    <Text style={[styles.colExCode, styles.headerText]}>Code</Text>
+                                    <Text style={[styles.colExCode, styles.headerText]}>HS Code</Text>
                                     <Text style={[styles.colExDesc, styles.headerText]}>Description</Text>
                                     <Text style={[styles.colExQty, styles.headerText]}>Qty</Text>
                                     <Text style={[styles.colExPrice, styles.headerText]}>Price</Text>
@@ -542,7 +542,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                                 </>
                             ) : (
                                 <>
-                                    <Text style={[styles.colCode, styles.headerText]}>Code</Text>
+                                    <Text style={[styles.colCode, styles.headerText]}>HS Code</Text>
                                     <Text style={[styles.colDesc, styles.headerText]}>Description</Text>
                                     <Text style={[styles.colQty, styles.headerText]}>Qty</Text>
                                     <Text style={[styles.colPrice, styles.headerText]}>Price</Text>

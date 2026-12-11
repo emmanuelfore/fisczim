@@ -274,6 +274,7 @@ export function Layout({
         { icon: MonitorCheck, label: "POS Terminal", href: "/pos" },
         ...workspaceSidebar("orders", FileText),
         ...workspaceSidebar("invoices", Receipt),
+        { icon: ClipboardList, label: "Quotations", href: "/quotations" },
         { icon: Users, label: "Customers", href: "/customers" },
         ...workspaceSidebar("salesReports", BarChart3),
       ],
@@ -1273,6 +1274,8 @@ export function Layout({
     const params = new URLSearchParams(href.split("?")[1]);
     if (params.has("finance")) return params.get("finance") === financeSection?.id;
     if (financeSection && !location.startsWith("/accounting/")) return false;
+    if (href === "/quotations") return location === href || location.startsWith(`${href}/`);
+    if (href === "/invoices" && workspacePage?.href === "/quotations") return false;
     if (workspaceTabs?.pages.some(([, path]) => path === href)) return true;
     if (href === "/manufacturing/production-runs" && location.startsWith(`${href}/`)) return true;
     if ((href === "/api-logs" || href === "/jobs") && (location === "/api-logs" || location === "/jobs")) return true;

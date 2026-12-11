@@ -10,6 +10,7 @@ export interface InvoiceFilters {
   search?: string;
   status?: string;
   type?: string;
+  documentScope?: "invoice" | "quotation";
   dateFrom?: Date;
   dateTo?: Date;
   branchId?: number;

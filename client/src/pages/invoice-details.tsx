@@ -1,6 +1,7 @@
 import { Layout } from "@/components/layout";
 import { cn } from "@/lib/utils";
 import { currencyLabel, formatCurrencyAmount } from "@shared/currency";
+import { isQuotationDocument } from "@shared/quotation-document";
 import { vehicleInvoiceDisbursements, vehicleDealTotals } from "@/lib/vehicle-invoice-costs";
 import {
   useInvoices,
@@ -109,6 +110,8 @@ export default function InvoiceDetailsPage() {
   const [, params] = useRoute("/invoices/:id");
   const [, setLocation] = useLocation();
   const invoiceId = parseInt(params?.id || "0");
+  const { data: invoice, isLoading } = useInvoice(invoiceId);
+  const isQuotation = !!invoice && isQuotationDocument(invoice);
 
   // ── List panel state ──────────────────────────────────────────────────────
   const selectedCompanyId = parseInt(
@@ -126,7 +129,8 @@ export default function InvoiceDetailsPage() {
       page,
       limit: pageSize,
       search: searchTerm || undefined,
-      status: statusFilter,
+      status: isQuotation ? undefined : statusFilter,
+      documentScope: isQuotation ? "quotation" : "invoice",
       dateFrom: dateRange?.from,
       dateTo: dateRange?.to,
     },
@@ -139,7 +143,6 @@ export default function InvoiceDetailsPage() {
   const [loadingId, setLoadingId] = useState<number | null>(null);
 
   // ── Selected invoice (right pane) ─────────────────────────────────────────
-  const { data: invoice, isLoading } = useInvoice(invoiceId);
   const { data: company } = useCompany(invoice?.companyId || 0);
   const { taxTypes } = useTaxConfig(invoice?.companyId || 0);
   const fiscalize = useFiscalizeInvoice();
@@ -423,7 +426,7 @@ export default function InvoiceDetailsPage() {
   };
 
   const isCreditNote = invoice?.transactionType === "CreditNote";
-  const canIssueDraft = invoice?.status === "draft";
+  const canIssueDraft = !isQuotation && invoice?.status === "draft";
   const canPreview = !invoice?.fiscalCode || !!qrCodeDataUrl;
 
   return (
@@ -435,12 +438,12 @@ export default function InvoiceDetailsPage() {
           {/* List header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 shrink-0">
             <span className=" font-black text-slate-800 uppercase tracking-tight">
-              Invoices
+              {isQuotation ? "Earlier Quotations" : "Invoices"}
             </span>
             <Button
               size="sm"
               className="h-7 px-2.5 text-xs btn-gradient rounded-lg"
-              onClick={() => setLocation("/invoices/new")}
+              onClick={() => setLocation(isQuotation ? "/quotations/new" : "/invoices/new")}
             >
               + New
             </Button>
@@ -461,7 +464,7 @@ export default function InvoiceDetailsPage() {
               />
             </div>
             <div className="flex gap-2">
-              <Select
+              {!isQuotation && <Select
                 value={statusFilter}
                 onValueChange={(v) => {
                   setStatusFilter(v);
@@ -482,7 +485,7 @@ export default function InvoiceDetailsPage() {
                   <SelectItem value="fiscalized">Fiscalized</SelectItem>
                   <SelectItem value="cancelled">Cancelled</SelectItem>
                 </SelectContent>
-              </Select>
+              </Select>}
               <Popover>
                 <PopoverTrigger asChild>
                   <Button
@@ -741,12 +744,12 @@ export default function InvoiceDetailsPage() {
                     variant="ghost"
                     size="sm"
                     className="h-8 px-2 shrink-0"
-                    onClick={() => setLocation("/invoices")}
+                    onClick={() => setLocation(isQuotation ? "/quotations" : "/invoices")}
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </Button>
                   <span className=" font-bold text-slate-900 truncate">
-                    {invoice.status === "quote"
+                    {isQuotation
                       ? "Quotation"
                       : isCreditNote
                         ? "Credit Note"
@@ -755,14 +758,14 @@ export default function InvoiceDetailsPage() {
                   </span>
                   <StatusBadge
                     status={
-                      canIssueDraft ? "draft" :
+                      isQuotation ? "quote" : canIssueDraft ? "draft" :
                         invoice.fdmsStatus === "failed" || invoice.validationStatus === "red" ? "failed" : invoice.status!
                     }
                   >
                   </StatusBadge>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
-                  {(invoice.hasPostedJournal || ["issued", "partial", "paid"].includes(invoice.status || "")) &&
+                  {!isQuotation && (invoice.hasPostedJournal || ["issued", "partial", "paid"].includes(invoice.status || "")) &&
                     !invoice.fiscalCode && (
                       <Button
                         size="sm"
@@ -793,7 +796,7 @@ export default function InvoiceDetailsPage() {
                           : "Fiscalize"}
                       </Button>
                     )}
-                  {!isPaid &&
+                  {!isQuotation && !isPaid &&
                     ["issued", "fiscalized", "partial"].includes(invoice.status || "") && (
                       <Button
                         variant="outline"
@@ -819,7 +822,7 @@ export default function InvoiceDetailsPage() {
                       Issue
                     </Button>
                   )}
-                  {invoice.status === "quote" && (
+                  {isQuotation && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
@@ -936,16 +939,16 @@ export default function InvoiceDetailsPage() {
                           Edit Draft
                         </DropdownMenuItem>
                       )}
-                      {invoice.status === "quote" && (
+                      {isQuotation && (
                         <DropdownMenuItem
                           onClick={() =>
-                            setLocation(`/quotations/new?edit=${invoiceId}`)
+                            setLocation(`/invoices/new?edit=${invoiceId}`)
                           }
                         >
                           Edit Quotation
                         </DropdownMenuItem>
                       )}
-                      {["issued", "partial", "paid", "fiscalized"].includes(invoice.status || "") && (
+                      {!isQuotation && ["issued", "partial", "paid", "fiscalized"].includes(invoice.status || "") && (
                           <DropdownMenuItem
                             onClick={() =>
                               setLocation(`/invoices/new?edit=${invoiceId}`)
@@ -954,7 +957,7 @@ export default function InvoiceDetailsPage() {
                             Edit Document
                           </DropdownMenuItem>
                         )}
-                      {["issued", "paid", "fiscalized"].includes(
+                      {!isQuotation && ["issued", "paid", "fiscalized"].includes(
                         invoice.status || "",
                       ) && (
                         <>
@@ -985,7 +988,7 @@ export default function InvoiceDetailsPage() {
               </div>
 
               {/* Validation banners */}
-              {(invoice as any)?.validationErrors?.length > 0 && (
+              {!isQuotation && (invoice as any)?.validationErrors?.length > 0 && (
                 <div className="px-4 pt-2 shrink-0">
                   <ValidationErrorsDisplay
                     errors={(invoice as any).validationErrors}
@@ -1000,7 +1003,7 @@ export default function InvoiceDetailsPage() {
                   />
                 </div>
               )}
-              {invoice?.validationStatus &&
+              {!isQuotation && invoice?.validationStatus &&
                 invoice.validationStatus !== "valid" && (
                   <div
                     className={cn(

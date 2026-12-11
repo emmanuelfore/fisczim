@@ -3,6 +3,7 @@ import { ZimraDevice, ReceiptData, ZimraConfigResponse, ZimraApiError, ZimraLogg
 import { LekukaDevice, LekukaConfig, LekukaReceipt, LekukaReceiptLine, LekukaReceiptPayment, LekukaTaxType, prepareLekukaReceipt, getLekukaReceiptSignatureInput, calculateLekukaVerificationCode } from "../lekuka.js";
 import { Invoice, journalEntries, products, productTaxLevies, taxTypes } from "../../shared/schema.js";
 import { LEKUKA_DEFAULT_GATEWAY, getLekukaGatewayUrl } from "../../shared/lekuka.js";
+import { isQuotationDocument } from "../../shared/quotation-document.js";
 import fs from "fs";
 import path from "path";
 import { logAction } from "../audit.js";
@@ -394,6 +395,7 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
     // Retrieve full invoice with line items
     let invoice = await storage.getInvoice(invoiceId);
     if (!invoice) throw new Error("Invoice not found");
+    if (isQuotationDocument(invoice)) throw new Error("Convert the quotation to an invoice before fiscalising.");
     if (invoice.fiscalCode) {
         throw new Error(`Invoice ${invoice.invoiceNumber} is already fiscalized and cannot be submitted again.`);
     }
@@ -481,6 +483,7 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
     try {
         invoice = await storage.getInvoice(invoiceId);
         if (!invoice) throw new Error("Invoice not found");
+        if (isQuotationDocument(invoice)) throw new Error("Convert the quotation to an invoice before fiscalising.");
         if (invoice.fiscalCode) {
             throw new Error(`Invoice ${invoice.invoiceNumber} is already fiscalized and cannot be submitted again.`);
         }
@@ -1637,6 +1640,7 @@ export const processInvoiceFiscalizationLEKUKA = async (
 ) => {
     const invoice = await storage.getInvoice(invoiceId);
     if (!invoice) throw new Error("Invoice not found");
+    if (isQuotationDocument(invoice)) throw new Error("Convert the quotation to an invoice before fiscalising.");
     if (invoice.fiscalCode) {
         throw new Error(`Invoice ${invoice.invoiceNumber} is already fiscalized and cannot be submitted again.`);
     }

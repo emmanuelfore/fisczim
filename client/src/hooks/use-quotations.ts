@@ -18,7 +18,7 @@ export function useQuotations(companyId: number) {
 
 export function useQuotation(id: number) {
     return useQuery<Quotation & { items: any[]; customer: any }>({
-        queryKey: ["quotations", id],
+        queryKey: ["quotations", "detail", id],
         queryFn: async () => {
             const res = await apiFetch(`/api/quotations/${id}`);
             if (!res.ok) throw new Error("Failed to fetch quotation");
@@ -82,6 +82,31 @@ export function useUpdateQuotation() {
         },
         onError: (error: Error) => {
             toast({ title: "Error", description: error.message, variant: "destructive" });
+        },
+    });
+}
+
+export function useIssueQuotation() {
+    const queryClient = useQueryClient();
+    const { toast } = useToast();
+
+    return useMutation({
+        mutationFn: async (id: number) => {
+            const res = await apiFetch(`/api/quotations/${id}/authorize`, { method: "POST" });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.message || "Failed to issue quotation");
+            return data;
+        },
+        onSuccess: (data) => {
+            queryClient.invalidateQueries({ queryKey: ["quotations"] });
+            if (data.approval) queryClient.invalidateQueries({ queryKey: ["/api/approvals"] });
+            toast({
+                title: data.approval ? "Quotation submitted for approval" : "Quotation issued",
+                description: data.approval ? data.message : data.quotationNumber,
+            });
+        },
+        onError: (error: Error) => {
+            toast({ title: "Could not issue quotation", description: error.message, variant: "destructive" });
         },
     });
 }

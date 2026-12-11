@@ -18,6 +18,7 @@ export const workspaceSections = {
   ] },
   invoices: { label: "Invoices", pages: [
     ["Invoices", "/invoices"],
+    ["Quotations", "/quotations"],
     ["Recurring Invoices", "/recurring"],
     ["Payments Received", "/payments-received"],
     ["Invoice Settings", "/invoice-templates"],

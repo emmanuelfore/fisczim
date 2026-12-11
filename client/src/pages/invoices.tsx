@@ -1,4 +1,3 @@
-import { useConvertToSalesOrder } from "@/hooks/use-sales-orders";
 import { Layout } from "@/components/layout";
 import { cn } from "@/lib/utils";
 import { formatCurrencyAmount, currencyLabel } from "@shared/currency";
@@ -11,7 +10,6 @@ import {
   useCreateCreditNote,
   useCreateDebitNote,
   usePayments,
-  useConvertQuotation,
 } from "@/hooks/use-invoices";
 import { useCreateRecurringInvoice } from "@/hooks/use-recurring";
 import { useCustomers } from "@/hooks/use-customers";
@@ -39,7 +37,6 @@ import {
   Undo2,
   MoreVertical,
   Printer,
-  ClipboardList,
   ArrowLeft,
   UploadCloud,
   RefreshCw,
@@ -574,7 +571,6 @@ function StatCard({ label, value, trend, trendTone = "green", icon: Icon = FileT
 }
 
 function BillingPageActions({ onExport }: { onExport: () => void }) {
-  const [, setLocation] = useLocation();
   return (
     <div className="flex w-full flex-col justify-end gap-2 sm:flex-row sm:flex-wrap">
       <Button
@@ -583,13 +579,6 @@ function BillingPageActions({ onExport }: { onExport: () => void }) {
         onClick={onExport}
       >
         <Download className="h-4 w-4 text-[#64748B]" /> Export
-      </Button>
-      <Button
-        variant="outline"
-        className="h-10 w-full rounded-[10px] border-[var(--platform-outline,#E5E7EB)] bg-white px-4  font-semibold text-[var(--platform-navy,#0F172A)] shadow-none hover:bg-[var(--platform-tint,#F8FAFC)] sm:w-auto"
-        onClick={() => setLocation("/invoices/new?type=Quotation")}
-      >
-        <ClipboardList className="h-4 w-4 text-[#64748B]" /> New Quotation
       </Button>
       <Link href="/invoices/new">
         <Button className="h-11 w-full rounded-xl bg-[var(--platform-cobalt,#2563EB)] px-5 font-bold text-white shadow-sm hover:bg-[var(--platform-hover,#1D4ED8)] sm:w-auto">
@@ -811,7 +800,6 @@ function formatCustomerName(name: string | null | undefined): string {
 }
 
 export default function InvoicesPage() {
-  const convertToSalesOrder = useConvertToSalesOrder();
   const { can } = usePermissions();
   const { user } = useAuth();
   const [location, setLocation] = useLocation();
@@ -857,6 +845,7 @@ export default function InvoicesPage() {
     search: searchTerm || undefined,
     status: statusFilter,
     type: typeFilter,
+    documentScope: "invoice",
     dateFrom: dateRange?.from,
     dateTo: dateRange?.to,
     branchId: selectedBranchId || undefined,
@@ -952,7 +941,6 @@ export default function InvoicesPage() {
     else if (filter === "pending") setStatusFilter("issued");
     else if (filter === "failed") setStatusFilter("failed");
     else if (filter === "draft") setStatusFilter("draft");
-    else if (filter === "quotation") setStatusFilter("quote");
     else if (filter === "paid") setStatusFilter("paid");
     else if (filter === "unpaid") setStatusFilter("unpaid");
     else if (filter === "today") {
@@ -973,7 +961,7 @@ export default function InvoicesPage() {
   };
   const handleExport = async () => {
     if (!selectedCompanyId) return;
-    const params = new URLSearchParams({ page: "1", limit: "10000" });
+    const params = new URLSearchParams({ page: "1", limit: "10000", documentScope: "invoice" });
     if (searchTerm) params.set("search", searchTerm);
     if (statusFilter !== "all") params.set("status", statusFilter);
     if (typeFilter !== "all") params.set("type", typeFilter);
@@ -1215,7 +1203,6 @@ export default function InvoicesPage() {
                     <SelectContent>
                       <SelectItem value="all">All Types</SelectItem>
                       <SelectItem value="FiscalInvoice">Invoices</SelectItem>
-                      <SelectItem value="Quotation">Quotations</SelectItem>
                       <SelectItem value="CreditNote">Credit Notes</SelectItem>
                       <SelectItem value="DebitNote">Debit Notes</SelectItem>
                     </SelectContent>
@@ -1312,12 +1299,6 @@ export default function InvoicesPage() {
                   label="Draft"
                   active={quickFilter === "draft"}
                   onClick={() => applyQuickFilter("draft")}
-                />
-                <QuickChip
-                  label="Quotations"
-                  active={quickFilter === "quotation"}
-                  tone="default"
-                  onClick={() => applyQuickFilter("quotation")}
                 />
                 <QuickChip
                   label="Paid"
@@ -1775,22 +1756,6 @@ export default function InvoicesPage() {
                                       >
                                         <User className="h-3.5 w-3.5 mr-2" />{" "}
                                         Customer
-                                      </DropdownMenuItem>
-                                    )}
-                                    {/* Convert to Sales Order – only for quotation-type documents */}
-                                    {(String(invoice.transactionType || "").toLowerCase().includes("quot") ||
-                                      String(invoice.documentType || "").toLowerCase().includes("quot") ||
-                                      String(invoice.status || "").toLowerCase() === "quote" ||
-                                      String(invoice.invoiceNumber || "").startsWith("QT-")) && (
-                                      <DropdownMenuItem
-                                        onClick={async (e) => {
-                                          e.stopPropagation();
-                                          try { const order = await convertToSalesOrder.mutateAsync(invoice.id); setLocation(`/sales-orders/${order.id}`); toast({ title: "Success", description: "Converted to Sales Order" }); } catch (e: any) { toast({ title: "Error", description: e.message, variant: "destructive" }); }
-                                        }}
-                                        className="rounded-[10px] text-xs text-violet-700 focus:bg-violet-50"
-                                      >
-                                        <ClipboardList className="h-3.5 w-3.5 mr-2" />
-                                        Convert to Sales Order
                                       </DropdownMenuItem>
                                     )}
                                     <DropdownMenuSeparator />

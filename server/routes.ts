@@ -215,6 +215,7 @@ import {
 import { threeWayMatchStatus } from "./lib/three-way-match.js";
 import { baseCurrencyOf } from "@shared/currency";
 import { resolveProductScope } from "@shared/product-scope";
+import { isQuotationDocument } from "@shared/quotation-document";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -1723,6 +1724,13 @@ export async function registerRoutes(
         total: computed.total.toFixed(2),
         items: computed.items,
       };
+      if (data.status === "draft") {
+        const actor = req.user as any;
+        if (!await userHasPermission(actor.id, data.companyId, "crm.quotation.create", !!actor.isSuperAdmin)) {
+          return res.status(403).json({ message: "You do not have permission to create quotations" });
+        }
+        return res.status(201).json(await storage.createQuotation(enrichedData));
+      }
       const { items, ...quotationData } = enrichedData as any;
       const gate = await requireApprovalOrContinue({
         userId: (req.user as any).id,
@@ -1831,11 +1839,13 @@ export async function registerRoutes(
         request => request.type === "quotation" && request.referenceId === String(id),
       );
       if (pending) return res.status(202).json({ message: "Quotation already awaits approval", approval: pending });
+      const computed = await computeQuotationAmountsServer(quote.companyId, quote, quote.items);
       const gate = await requireApprovalOrContinue({
         userId: actor.id,
         companyId: quote.companyId,
         isSuperAdmin: !!actor.isSuperAdmin,
         type: APPROVAL_TYPES.QUOTATION,
+        amount: computed.total,
         title: "Authorize " + quote.quotationNumber,
         payload: { referenceId: String(id) },
         referenceType: "quotation",
@@ -13029,7 +13039,8 @@ export async function registerRoutes(
       dateTo,
       isPos,
       branchId,
-      customerId
+      customerId,
+      req.query.documentScope === "invoice" || req.query.documentScope === "quotation" ? req.query.documentScope : undefined,
     );
     res.json(result);
   });
@@ -14205,6 +14216,9 @@ export async function registerRoutes(
         }
       }
 
+      if (isQuotationDocument(invoice)) {
+        return res.status(400).json({ message: "Convert the quotation to an invoice before fiscalising." });
+      }
       console.log(`[Fiscalize] Processing Invoice ${invoiceId} for Company ${invoice.companyId}`);
 
       // Call the centralized fiscalization logic

@@ -32,7 +32,9 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useState, useEffect, useRef } from "react";
-import { useLocation } from "wouter";
+import { Redirect, useLocation } from "wouter";
+import { isQuotationDocument } from "@shared/quotation-document";
+import { useCreateQuotation, useIssueQuotation, useQuotation, useUpdateQuotation } from "@/hooks/use-quotations";
 import {
   Plus,
   Trash2,
@@ -110,7 +112,7 @@ type LineItem = {
 // is UI-only, so retained invoice lines are also recognised by their price.
 const isDiscountLine = (item: LineItem) => item.isDiscount === true || Number(item.unitPrice) < 0;
 
-export default function CreateInvoicePage() {
+export default function CreateInvoicePage({ quotation = false }: { quotation?: boolean }) {
   const [location, setLocation] = useLocation();
   const companyId = parseInt(localStorage.getItem("selectedCompanyId") || "0");
 
@@ -133,8 +135,19 @@ export default function CreateInvoicePage() {
   // Fetch existing invoice if we are editing OR duplicating
   const sourceId = editId || duplicateId;
   const { data: existingInvoice } = useInvoice(
-    sourceId ? parseInt(sourceId) : 0,
+    !quotation && sourceId ? parseInt(sourceId) : 0,
   );
+  const { data: existingQuotation, isError: quotationLoadFailed } = useQuotation(
+    quotation && editId ? parseInt(editId) : 0,
+  );
+  const isLegacyQuotation = !!existingInvoice && isQuotationDocument(existingInvoice);
+  const isQuotation = quotation || isLegacyQuotation;
+  const sourceReady = !sourceId || (quotation ? existingQuotation?.companyId === companyId : !!existingInvoice);
+  const canIssueQuotation = !isEditing || existingQuotation?.status === "draft";
+  const documentNumber = existingQuotation?.quotationNumber || existingInvoice?.invoiceNumber;
+  const createQuotation = useCreateQuotation();
+  const updateQuotation = useUpdateQuotation();
+  const issueQuotation = useIssueQuotation();
   const createInvoice = useCreateInvoice(companyId);
   const createCustomer = useCreateCustomer(companyId);
   const { taxTypes } = useTaxConfig(companyId);
@@ -162,7 +175,7 @@ export default function CreateInvoicePage() {
 
   // Lock invoice on mount/edit (ONLY if editing, not if duplicating)
   useEffect(() => {
-    if (!isEditing || !user || !editId) return;
+    if (quotation || !isEditing || !user || !editId) return;
 
     let acquiredLock = false;
     let cancelled = false;
@@ -209,7 +222,29 @@ export default function CreateInvoicePage() {
         );
       }
     };
-  }, [isEditing, user, editId]);
+  }, [quotation, isEditing, user, editId]);
+
+  useEffect(() => {
+    if (!existingQuotation || existingQuotation.companyId !== companyId) return;
+    setCustomerId(String(existingQuotation.customerId));
+    if (existingQuotation.issueDate) setIssueDate(new Date(existingQuotation.issueDate).toISOString().slice(0, 10));
+    setDueDate(existingQuotation.expiryDate ? new Date(existingQuotation.expiryDate).toISOString().slice(0, 10) : "");
+    setNotes(existingQuotation.notes || "");
+    setDepartmentId(existingQuotation.departmentId?.toString() || "");
+    setCostCenterId(existingQuotation.costCenterId?.toString() || "");
+    setInvoiceTemplate((existingQuotation.invoiceTemplate as InvoiceTemplateId) || undefined);
+    setTaxInclusive(Boolean(existingQuotation.taxInclusive));
+    setCurrencyCode(existingQuotation.currency || "USD");
+    setItems(existingQuotation.items.map((item) => ({
+      localId: String(item.id),
+      productId: item.productId,
+      description: item.description,
+      quantity: Number(item.quantity),
+      unitPrice: Number(item.unitPrice),
+      taxRate: Number(item.taxRate),
+      taxTypeId: item.taxTypeId,
+    })));
+  }, [companyId, existingQuotation]);
 
   // Pre-fill form when editing or duplicating
   useEffect(() => {
@@ -326,8 +361,9 @@ export default function CreateInvoicePage() {
   ]);
   const [isRestored, setIsRestored] = useState(false);
 
+  const draftKey = `${quotation ? "quotation" : "invoice"}_draft_${companyId}`;
   const clearAutoSave = () => {
-    localStorage.removeItem(`invoice_draft_${companyId}`);
+    localStorage.removeItem(draftKey);
   };
 
   // Banking State (Defaults)
@@ -357,15 +393,15 @@ export default function CreateInvoicePage() {
   // Effect to load defaults from company once per company for new invoices
   const companyDefaultsAppliedRef = useRef<number | null>(null);
   useEffect(() => {
-    if (!company || isEditing || isDuplicating) return;
+    if (!company || (!quotation && (isEditing || isDuplicating))) return;
     if (companyDefaultsAppliedRef.current === company.id) return;
     companyDefaultsAppliedRef.current = company.id;
     setBankName(company.bankName || "");
     setAccountName(company.accountName || "");
     setAccountNumber(company.accountNumber || "");
     setBranchCode(company.branchCode || "");
-    setTaxInclusive(company.vatEnabled ?? false);
-  }, [company, isEditing, isDuplicating]);
+    if (!isEditing) setTaxInclusive(company.vatEnabled ?? false);
+  }, [company, isEditing, isDuplicating, quotation]);
 
   // Currency State
   const [currencyCode, setCurrencyCode] = useState("USD");
@@ -429,7 +465,7 @@ export default function CreateInvoicePage() {
         taxInclusive,
       };
       localStorage.setItem(
-        `invoice_draft_${companyId}`,
+        draftKey,
         JSON.stringify(draftState),
       );
     }, 1000);
@@ -455,7 +491,7 @@ export default function CreateInvoicePage() {
   useEffect(() => {
     if (isEditing || isDuplicating || isRestored) return;
 
-    const saved = localStorage.getItem(`invoice_draft_${companyId}`);
+    const saved = localStorage.getItem(draftKey);
     if (saved) {
       try {
         const state = JSON.parse(saved);
@@ -475,7 +511,7 @@ export default function CreateInvoicePage() {
         setIsRestored(true);
         toast({
           title: "Draft Restored",
-          description: "We restored your last unsaved invoice.",
+          description: quotation ? "We restored your last unsaved quotation." : "We restored your last unsaved invoice.",
         });
       } catch (e) {
         console.error("Failed to restore draft", e);
@@ -641,7 +677,7 @@ export default function CreateInvoicePage() {
   const hasTaxMethod = typeof taxInclusive === "boolean";
   const hasFiscalDevice = Boolean(company?.fdmsDeviceId);
   const useFiscalWorkflow = Boolean(
-    hasFiscalDevice && company?.vatRegistered !== false,
+    !isQuotation && hasFiscalDevice && company?.vatRegistered !== false,
   );
   const readinessChecks = [
     { label: "Customer selected", complete: hasCustomer },
@@ -653,7 +689,7 @@ export default function CreateInvoicePage() {
   ].filter(Boolean) as Array<{ label: string; complete: boolean }>;
   const readyToIssue = readinessChecks.every((check) => check.complete);
 
-  type InvoiceAction = "draft" | "issue" | "issueAndFiscalize" | "quote";
+  type InvoiceAction = "draft" | "issue" | "issueAndFiscalize" | "quote" | "quoteDraft";
   const [loadingAction, setLoadingAction] = useState<InvoiceAction | null>(
     null,
   );
@@ -757,8 +793,8 @@ export default function CreateInvoicePage() {
     }
   };
 
-  const handleSaveQuotation = async () => {
-    setLoadingAction("quote");
+  const handleSaveQuotation = async (draft = false) => {
+    setLoadingAction(draft ? "quoteDraft" : "quote");
     if (!customerId) {
       toast({
         title: "Validation Error",
@@ -769,14 +805,57 @@ export default function CreateInvoicePage() {
       return;
     }
 
-    const hasInvalidItems = items.some((item) => !item.productId && !isDiscountLine(item));
+    const hasInvalidItems = !hasItems || items.some((item) => !item.productId && !isDiscountLine(item));
     if (hasInvalidItems) {
       toast({
         title: "Validation Error",
-        description: "One or more invoice lines have no item selected.",
+        description: "Select a product on each item line before issuing the quotation.",
         variant: "destructive",
       });
       setLoadingAction(null);
+      return;
+    }
+
+    if (quotation) {
+      try {
+        const data = {
+          companyId,
+          customerId: Number(customerId),
+          issueDate: new Date(issueDate),
+          expiryDate: dueDate ? new Date(dueDate) : null,
+          notes,
+          departmentId: departmentId ? Number(departmentId) : null,
+          costCenterId: costCenterId ? Number(costCenterId) : null,
+          invoiceTemplate,
+          currency: currencyCode,
+          status: draft ? "draft" : undefined,
+          taxInclusive,
+          subtotal: subtotal.toFixed(2),
+          taxAmount: taxAmount.toFixed(2),
+          total: total.toFixed(2),
+          items: items.map((item) => ({
+            productId: item.productId,
+            description: item.description,
+            quantity: String(item.quantity),
+            unitPrice: String(item.unitPrice),
+            taxRate: String(item.taxRate),
+            taxTypeId: item.taxTypeId,
+            lineTotal: (item.quantity * item.unitPrice).toFixed(2),
+          })),
+        };
+        if (existingQuotation) {
+          await updateQuotation.mutateAsync({ id: existingQuotation.id, data });
+          if (!draft) await issueQuotation.mutateAsync(existingQuotation.id);
+        } else {
+          await createQuotation.mutateAsync(data);
+        }
+        clearAutoSave();
+        setLocation("/quotations");
+      } catch {
+        // The quotation mutations report their own errors.
+      } finally {
+        setLoadingAction(null);
+      }
       return;
     }
 
@@ -841,7 +920,7 @@ export default function CreateInvoicePage() {
         });
       }
       clearAutoSave();
-      setLocation("/invoices");
+      setLocation("/quotations");
     } catch (error: any) {
       toast({
         title: "Error",
@@ -998,10 +1077,10 @@ export default function CreateInvoicePage() {
   const validateInvoice = (action: InvoiceAction): string[] => {
     // Drafts are intentionally incomplete working documents. FDMS validation
     // happens when an invoice is issued/fiscalized, not when it is saved.
-    if (action === "draft") return [];
+    if (action === "draft" || action === "quoteDraft") return [];
 
     const warnings: string[] = [];
-    if (items.some((item) => !isDiscountLine(item) && (!item.hsCode || item.hsCode.length < 4))) {
+    if (!isQuotation && items.some((item) => !isDiscountLine(item) && (!item.hsCode || item.hsCode.length < 4))) {
       warnings.push(
         `⚠️ Some items are missing valid HS Codes. ${fa.authorityShortName} requires proper classification.`,
       );
@@ -1015,6 +1094,8 @@ export default function CreateInvoicePage() {
   };
 
   const handleActionClick = (action: InvoiceAction) => {
+    const quotationAction = action === "quote" || action === "quoteDraft";
+    if (!sourceReady || quotationAction !== isQuotation || (quotation && !canIssueQuotation)) return;
     const warnings = validateInvoice(action);
     if (warnings.length > 0) {
       setValidationWarnings(warnings);
@@ -1030,6 +1111,7 @@ export default function CreateInvoicePage() {
     if (action === "issue") handleIssue();
     if (action === "issueAndFiscalize") handleIssue(true);
     if (action === "quote") handleSaveQuotation();
+    if (action === "quoteDraft") handleSaveQuotation(true);
     setShowValidationDialog(false);
   };
 
@@ -1081,9 +1163,7 @@ export default function CreateInvoicePage() {
   );
   const previewInvoice = {
     invoiceNumber:
-      isEditing && existingInvoice?.invoiceNumber
-        ? existingInvoice.invoiceNumber
-        : "DRAFT",
+      isEditing && documentNumber ? documentNumber : "DRAFT",
     issueDate: (() => {
       const d = new Date(issueDate);
       return isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
@@ -1093,11 +1173,12 @@ export default function CreateInvoicePage() {
       const d = new Date(dueDate);
       return isNaN(d.getTime()) ? null : d.toISOString();
     })(),
-    status: "draft",
+    expiryDate: isQuotation && dueDate ? dueDate : undefined,
+    status: isQuotation ? "quote" : "draft",
     items: items.map((item) => ({
       ...item,
       lineTotal: (item.quantity * item.unitPrice).toString(),
-      product: { hsCode: item.hsCode },
+      product: { hsCode: item.hsCode || products?.find((product) => product.id === item.productId)?.hsCode },
     })),
     subtotal: subtotal.toString(),
     taxAmount: taxAmount.toString(),
@@ -1119,6 +1200,10 @@ export default function CreateInvoicePage() {
       }
     : null;
 
+  if (!sourceId && /^(quote|quotation)$/i.test(searchParams.get("type") ?? "")) {
+    return <Redirect to="/quotations/new" />;
+  }
+
   return (
     <Layout>
       <div className="min-h-screen space-y-4 pb-8">
@@ -1139,30 +1224,30 @@ export default function CreateInvoicePage() {
           <div className="flex items-center">
             <Button
               variant="ghost"
-              onClick={() => setLocation("/invoices")}
+              onClick={() => setLocation(isQuotation ? "/quotations" : "/invoices")}
               className="h-9 px-2 text-slate-500 hover:bg-slate-50 hover:text-slate-900"
             >
               <ArrowLeft className="w-4 h-4 mr-2" /> Back
             </Button>
           </div>
           <div className="flex flex-wrap gap-2 md:justify-end">
-            <Button
+            {!isLegacyQuotation && <Button
               variant="outline"
-              onClick={() => handleActionClick("draft")}
-              disabled={loadingAction !== null || isLockedByOther}
+              onClick={() => handleActionClick(quotation ? "quoteDraft" : "draft")}
+              disabled={loadingAction !== null || isLockedByOther || !sourceReady || (quotation && !canIssueQuotation)}
               className="h-9 gap-2"
             >
-              {loadingAction === "draft" ? (
+              {loadingAction === "draft" || loadingAction === "quoteDraft" ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
                 <ShieldCheck className="w-4 h-4" />
               )}
               Save Draft
-            </Button>
-            <Button
-              variant="outline"
+            </Button>}
+            {isQuotation && <Button
+              variant={quotation ? "default" : "outline"}
               onClick={() => handleActionClick("quote")}
-              disabled={loadingAction !== null || isLockedByOther}
+              disabled={loadingAction !== null || isLockedByOther || !sourceReady || (quotation && !canIssueQuotation)}
               className="h-9 gap-2 hover:bg-slate-50"
             >
               {loadingAction === "quote" ? (
@@ -1170,8 +1255,8 @@ export default function CreateInvoicePage() {
               ) : (
                 <ClipboardList className="w-4 h-4" />
               )}
-              Save as Quotation
-            </Button>
+              {quotation ? "Issue Quotation" : "Save Quotation"}
+            </Button>}
             <Button
               variant="outline"
               className="h-9 gap-2"
@@ -1180,9 +1265,9 @@ export default function CreateInvoicePage() {
               <Eye className="w-4 h-4" />
               Preview PDF
             </Button>
-            <Button
+            {!isQuotation && <Button
               onClick={() => handleActionClick("issue")}
-              disabled={loadingAction !== null || isLockedByOther}
+              disabled={loadingAction !== null || isLockedByOther || (!!sourceId && !existingInvoice)}
               className="h-9 gap-2 bg-[var(--platform-cobalt,#2563EB)] text-white shadow-sm hover:bg-[var(--platform-hover,#1D4ED8)]"
             >
               {loadingAction === "issue" ? (
@@ -1193,12 +1278,12 @@ export default function CreateInvoicePage() {
               {existingInvoice && ["issued", "partial", "paid", "fiscalized"].includes(existingInvoice.status || "")
                 ? "Save Changes"
                 : hasDirectAccess ? "Issue Invoice" : "Request Approval"}
-            </Button>
-            {(hasDirectAccess || canFiscalizeSavedDocument) && (
+            </Button>}
+            {!isQuotation && (hasDirectAccess || canFiscalizeSavedDocument) && (
               <Button
                 onClick={() => handleActionClick("issueAndFiscalize")}
                 disabled={
-                  loadingAction !== null || (!canFiscalizeSavedDocument && isLockedByOther) || !hasFiscalDevice
+                  loadingAction !== null || (!canFiscalizeSavedDocument && isLockedByOther) || !hasFiscalDevice || (!!sourceId && !existingInvoice)
                 }
                 className="h-9 gap-2 bg-emerald-600 text-white shadow-sm hover:bg-emerald-700 disabled:bg-slate-300"
                 title={
@@ -1217,6 +1302,11 @@ export default function CreateInvoicePage() {
             )}
           </div>
         </div>
+        {quotation && !sourceReady && (
+          <p role="status" className="px-4 text-sm text-slate-600">
+            {quotationLoadFailed ? "Could not load this quotation." : existingQuotation ? "Select the company that owns this quotation." : "Loading quotation…"}
+          </p>
+        )}
 
         <div className="mx-auto max-w-[1600px]">
           <div className="space-y-4">
@@ -1228,11 +1318,10 @@ export default function CreateInvoicePage() {
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-base font-semibold text-[var(--platform-navy,#0F172A)]">
-                        Invoice Setup
+                        {isQuotation ? "Quotation Setup" : "Invoice Setup"}
                       </h3>
                       <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-[#64748B]">
-                        {searchParams.get("type") === "quote" ||
-                        existingInvoice?.status === "quote"
+                        {isQuotation
                           ? "Official quotation"
                           : existingInvoice?.fiscalCode
                             ? existingInvoice?.transactionType === "CreditNote"
@@ -1287,7 +1376,7 @@ export default function CreateInvoicePage() {
 
                     <div className="space-y-1.5">
                       <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
-                        Due Date
+                        {isQuotation ? "Valid Until" : "Due Date"}
                       </Label>
                       <Input
                         type="date"
@@ -1321,7 +1410,7 @@ export default function CreateInvoicePage() {
 
                   </div>
                   <details className="mt-3 border-t border-slate-100 pt-2">
-                    <summary className="cursor-pointer text-sm font-medium text-slate-700">More invoice details</summary>
+                    <summary className="cursor-pointer text-sm font-medium text-slate-700">{isQuotation ? "More quotation details" : "More invoice details"}</summary>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                     <div className="space-y-1.5">
                       <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
@@ -1361,7 +1450,7 @@ export default function CreateInvoicePage() {
                       </Select>
                     </div>
 
-                    <div className="space-y-1.5">
+                    {!quotation && <div className="space-y-1.5">
                       <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
                         Payment Method
                       </Label>
@@ -1380,9 +1469,9 @@ export default function CreateInvoicePage() {
                           <SelectItem value="OTHER">Other</SelectItem>
                         </SelectContent>
                       </Select>
-                    </div>
+                    </div>}
 
-                    <div className="space-y-1.5">
+                    {!quotation && <div className="space-y-1.5">
                       <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
                         PO Number
                       </Label>
@@ -1392,7 +1481,7 @@ export default function CreateInvoicePage() {
                         placeholder="Optional purchase order no."
                         className="h-11 rounded-xl bg-white px-3 py-0 font-mono "
                       />
-                    </div>
+                    </div>}
 
                     <div className="space-y-1.5">
                       <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
@@ -1417,7 +1506,7 @@ export default function CreateInvoicePage() {
                       </Select>
                     </div>
 
-                    <div className="space-y-1.5">
+                    {!quotation && <div className="space-y-1.5">
                       <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
                         Partner
                       </Label>
@@ -1445,28 +1534,26 @@ export default function CreateInvoicePage() {
                           ))}
                         </SelectContent>
                       </Select>
-                    </div>
+                    </div>}
 
-                    <div className="space-y-1.5">
+                    {!isQuotation && <div className="space-y-1.5">
                       <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
                         Fiscal Device ID
                       </Label>
                       <div className="h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 font-mono text-xs font-medium text-slate-900">
                         {company?.fdmsDeviceId || "Not Registered"}
                       </div>
-                    </div>
+                    </div>}
                     <div className="space-y-1.5">
                       <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
-                        Invoice No
+                        {isQuotation ? "Quotation No" : "Invoice No"}
                       </Label>
                       <div className="h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 font-mono text-xs font-bold text-slate-700">
-                        {isEditing && existingInvoice
-                          ? existingInvoice.invoiceNumber
-                          : "[Auto-Generated]"}
+                        {documentNumber || "[Auto-Generated]"}
                       </div>
                     </div>
 
-                    <div className="space-y-1.5">
+                    {!isQuotation && <div className="space-y-1.5">
                       <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
                         Fiscal Day
                       </Label>
@@ -1475,7 +1562,7 @@ export default function CreateInvoicePage() {
                           ? existingInvoice.fiscalDayNo || "-"
                           : "[Auto-Generated]"}
                       </div>
-                    </div>
+                    </div>}
 
                     </div>
                   </details>
@@ -2089,7 +2176,7 @@ export default function CreateInvoicePage() {
                                       }
                                       className="h-8 w-full rounded-xl border-slate-100 bg-slate-50/50 px-2 text-[12px] text-slate-700 placeholder:text-slate-400 transition-all hover:border-slate-200 focus:border-primary focus:bg-white"
                                     />
-                                    {products?.find(p => p.id === item.productId)?.serialTrackingEnabled && (
+                                    {!quotation && products?.find(p => p.id === item.productId)?.serialTrackingEnabled && (
                                       <Select
                                         value={item.serialNumber || ""}
                                         onValueChange={(val) => updateItem(item.localId, "serialNumber", val)}
@@ -2270,7 +2357,7 @@ export default function CreateInvoicePage() {
                       onChange={(e) => setNotes(e.target.value)}
                     />
                     <p className="text-xs text-slate-500 mt-2">
-                      These notes will appear on the invoice
+                      These notes will appear on the {isQuotation ? "quotation" : "invoice"}
                     </p>
                   </div>
 
@@ -2387,7 +2474,7 @@ export default function CreateInvoicePage() {
                         Invoice Summary
                       </h3>
                       <p className=" text-muted-foreground">
-                        Live totals and invoice readiness.
+                        Live totals and {isQuotation ? "quotation" : "invoice"} readiness.
                       </p>
                     </div>
                   </div>
@@ -2512,7 +2599,7 @@ export default function CreateInvoicePage() {
                         <h4 className=" font-semibold text-slate-800">
                           {useFiscalWorkflow
                             ? "Fiscal Readiness"
-                            : "Invoice Readiness"}
+                            : isQuotation ? "Quotation Readiness" : "Invoice Readiness"}
                         </h4>
                         <p className="text-xs text-slate-500">
                           {readyToIssue
@@ -2549,13 +2636,13 @@ export default function CreateInvoicePage() {
                       ))}
                     </div>
 
-                    <div className="mt-4 rounded-xl bg-slate-50 p-3">
+                    {!isQuotation && <div className="mt-4 rounded-xl bg-slate-50 p-3">
                       <p className="text-xs leading-relaxed text-slate-600">
                         {useFiscalWorkflow
                           ? "QR code and fiscal signature will be generated after fiscal submission."
                           : "This invoice can be issued without fiscal submission because no fiscal device is configured for this company."}
                       </p>
-                    </div>
+                    </div>}
                   </div>
 
                   <div className="mt-5 grid gap-2 sticky bottom-0 z-30 bg-white/90 backdrop-blur-md p-4 border-t border-slate-200 -mx-5 px-5 pb-6 xl:relative xl:p-0 xl:border-0 xl:bg-transparent xl:pb-0 xl:mx-0">
@@ -2566,7 +2653,15 @@ export default function CreateInvoicePage() {
                     >
                       <Eye className="h-4 w-4" /> Preview PDF
                     </Button>
-                    <Button
+                    {quotation && <Button
+                      className="h-11 rounded-xl gap-2"
+                      onClick={() => handleActionClick("quote")}
+                      disabled={loadingAction !== null || !sourceReady || !canIssueQuotation}
+                    >
+                      {loadingAction === "quote" ? <Loader2 className="w-4 h-4 animate-spin" /> : <ClipboardList className="w-4 h-4" />}
+                      Issue Quotation
+                    </Button>}
+                    {!isQuotation && <Button
                       variant="outline"
                       className="h-11 rounded-xl gap-2 border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 hover:text-blue-800"
                       onClick={() => handleActionClick("issue")}
@@ -2580,8 +2675,8 @@ export default function CreateInvoicePage() {
                       {existingInvoice && ["issued", "partial", "paid", "fiscalized"].includes(existingInvoice.status || "")
                         ? "Review & Save Changes"
                         : hasDirectAccess ? "Review & Issue Invoice" : "Review & Request Approval"}
-                    </Button>
-                    {(hasDirectAccess || canFiscalizeSavedDocument) && (
+                    </Button>}
+                    {!isQuotation && (hasDirectAccess || canFiscalizeSavedDocument) && (
                       <Button
                         className="h-11 rounded-xl gap-2 bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-slate-300"
                         onClick={() => handleActionClick("issueAndFiscalize")}
@@ -2618,7 +2713,7 @@ export default function CreateInvoicePage() {
           <DialogHeader>
             <DialogTitle>Create customer</DialogTitle>
             <div className=" text-slate-500">
-              Add a customer without leaving this invoice.
+              Add a customer without leaving this {isQuotation ? "quotation" : "invoice"}.
             </div>
           </DialogHeader>
           <div className="grid gap-3 py-2">

@@ -1,6 +1,8 @@
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { useQuotations, useDeleteQuotation } from "@/hooks/use-quotations";
+import { useInvoices } from "@/hooks/use-invoices";
+import type { Customer, Invoice } from "@shared/schema";
 import { Button } from "@/components/ui/button";
 import { Plus, Search, ClipboardList } from "lucide-react";
 import { DeleteButton } from "@/components/delete-button";
@@ -19,7 +21,15 @@ export default function QuotationsPage() {
   const { data: quotations, isLoading } = useQuotations(selectedCompanyId);
   const deleteQuotation = useDeleteQuotation();
   const [searchTerm, setSearchTerm] = useState("");
+  const [earlierPage, setEarlierPage] = useState(1);
   const [, setLocation] = useLocation();
+  const { data: earlierQuotations } = useInvoices(selectedCompanyId, {
+    documentScope: "quotation",
+    search: searchTerm || undefined,
+    page: earlierPage,
+    limit: 20,
+  });
+  const earlierRows: (Invoice & { customer?: Customer })[] = earlierQuotations?.data ?? [];
 
   const handleConvertToOrder = async (id: number, status: string | null) => {
     try {
@@ -67,7 +77,10 @@ export default function QuotationsPage() {
               placeholder="Search by quote number..."
               className="pl-9 border-slate-200 bg-slate-50 focus:bg-white transition-colors"
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setEarlierPage(1);
+              }}
             />
           </div>
         </div>
@@ -233,6 +246,33 @@ export default function QuotationsPage() {
           <ListPagination {...filteredQuotationsPage.controls} />
         </CardContent>
       </Card>
+      {earlierQuotations?.total > 0 && (
+        <Card className="mt-4">
+          <CardContent className="p-4">
+            <h2 className="text-sm font-semibold">Earlier quotations</h2>
+            <ul className="divide-y">
+              {earlierRows.map((quote) => (
+                <li key={quote.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                  <div className="min-w-0 break-words text-sm">
+                    <div className="font-medium">{quote.invoiceNumber}</div>
+                    {quote.customer?.name && <div className="text-muted-foreground">{quote.customer.name}</div>}
+                  </div>
+                  <Button asChild variant="outline" size="sm">
+                    <Link href={`/invoices/${quote.id}`}>View Quotation</Link>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            <ListPagination
+              page={earlierPage}
+              pageCount={earlierQuotations.pages}
+              start={(earlierPage - 1) * 20}
+              total={earlierQuotations.total}
+              onPageChange={setEarlierPage}
+            />
+          </CardContent>
+        </Card>
+      )}
     </Layout>
   );
 }

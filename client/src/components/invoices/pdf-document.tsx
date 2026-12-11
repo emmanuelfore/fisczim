@@ -384,6 +384,9 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                             <Text>{company?.city}, {company?.country}</Text>
                             <Text style={{ marginTop: 4 }}>TIN: {company?.tin}</Text>
                             <Text>VAT No: {company?.vatNumber || "N/A"}</Text>
+                            {company?.vendorNumber?.trim() ? (
+                                <Text>Vendor Number: {company.vendorNumber.trim()}</Text>
+                            ) : null}
                             {company?.phone ? <Text>Phone: {company?.phone}</Text> : null}
                             {company?.email ? <Text>Email: {company?.email}</Text> : null}
                         </View>

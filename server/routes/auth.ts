@@ -1,10 +1,10 @@
 import { Router, Request, Response } from 'express';
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
-import { sql, eq, lt } from 'drizzle-orm';
+import { and, sql, eq, gt, lt } from 'drizzle-orm';
 import { db } from '../db.js';
 import { storage } from '../storage.js';
-import { generateTokens, verifyAccessToken, verifyRefreshToken, TokenPayload } from '../lib/jwt.js';
+import { decodeToken, generateTokens, verifyAccessToken, verifyRefreshToken, TokenPayload } from '../lib/jwt.js';
 import { refreshTokens as refreshTokensTable } from '../../shared/schema.js';
 import rateLimit from 'express-rate-limit';
 
@@ -19,9 +19,14 @@ const authLimiter = rateLimit({
 });
 
 // ── DB-backed refresh token helpers ──────────────────────────────────────────
+function refreshTokenExpiry(token: string): Date {
+  const expiry = decodeToken(token)?.exp;
+  if (!expiry) throw new Error("Refresh token expiry missing");
+  return new Date(expiry * 1000);
+}
+
 async function storeRefreshToken(token: string, userId: string): Promise<void> {
-  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
-  await db.insert(refreshTokensTable).values({ token, userId, expiresAt });
+  await db.insert(refreshTokensTable).values({ token, userId, expiresAt: refreshTokenExpiry(token) });
   // Opportunistically purge expired tokens (non-blocking, best-effort)
   db.delete(refreshTokensTable)
     .where(lt(refreshTokensTable.expiresAt, new Date()))
@@ -325,9 +330,15 @@ router.post('/refresh', async (req: Request, res: Response) => {
 
     const tokens = generateTokens(newPayload);
 
-    // Remove old refresh token and store new one
-    await deleteRefreshToken(refreshToken);
-    await storeRefreshToken(tokens.refreshToken, user.id);
+    const [rotated] = await db.update(refreshTokensTable)
+      .set({ token: tokens.refreshToken, expiresAt: refreshTokenExpiry(tokens.refreshToken) })
+      .where(and(
+        eq(refreshTokensTable.token, refreshToken),
+        eq(refreshTokensTable.userId, user.id),
+        gt(refreshTokensTable.expiresAt, new Date()),
+      ))
+      .returning({ userId: refreshTokensTable.userId });
+    if (!rotated) return res.status(401).json({ message: 'Invalid refresh token' });
 
     // Return user data and tokens (exclude password)
     const { password: _, ...userWithoutPassword } = user;

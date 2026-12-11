@@ -305,12 +305,6 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
     },
   });
 
-  useEffect(() => {
-    if (isRegistered) {
-      testConnectivityMutation.mutate();
-    }
-  }, []);
-
   const { data: subscriptions = [] } = useQuery({
     queryKey: [`/api/companies/${company.id}/subscriptions`],
     queryFn: async () => {
@@ -323,6 +317,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
 
   const isOnline = testConnectivityMutation.data?.overallStatus === "Online";
   const isPinging = testConnectivityMutation.isPending;
+  const hasConnectivityResult = !!testConnectivityMutation.data || testConnectivityMutation.isError;
   const hasActiveSub =
     (Array.isArray(subscriptions) ? subscriptions : []).some(
       (s: any) => s.status === "paid" && new Date(s.endDate) > new Date(),
@@ -560,11 +555,11 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
             <div className="p-3 sm:p-4 rounded-2xl border border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3 group transition-all">
               <div className="flex min-w-0 items-center gap-3">
                 <div
-                  className={`w-12 h-12 shrink-0 rounded-2xl flex items-center justify-center shadow-inner ${isOnline ? "bg-green-100 text-green-600" : "bg-red-100 text-red-600"}`}
+                  className={`w-12 h-12 shrink-0 rounded-2xl flex items-center justify-center shadow-inner ${!hasConnectivityResult ? "bg-slate-100 text-slate-500" : isOnline ? "bg-green-100 text-green-600" : "bg-red-100 text-red-600"}`}
                 >
                   {isPinging ? (
                     <RefreshCw className="w-6 h-6 animate-spin opacity-50" />
-                  ) : isOnline ? (
+                  ) : isOnline || !hasConnectivityResult ? (
                     <Wifi className="w-6 h-6" />
                   ) : (
                     <WifiOff className="w-6 h-6" />
@@ -573,8 +568,10 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
                 <div className="min-w-0">
                   <h4 className="font-bold text-slate-900 leading-none mb-1">
                     {isPinging
-                      ? "Syncing..."
-                      : isOnline
+                      ? "Checking connection..."
+                      : !hasConnectivityResult
+                        ? "Device Registered"
+                        : isOnline
                         ? "Device Online"
                         : "Connection Failed"}
                   </h4>
@@ -598,7 +595,10 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setShowConnectivityDialog(true)}
+                  onClick={() => {
+                    setShowConnectivityDialog(true);
+                    if (!hasConnectivityResult && !isPinging) testConnectivityMutation.mutate();
+                  }}
                   className="h-11 flex-1 px-3 rounded-xl gap-2 font-bold text-xs sm:flex-none"
                 >
                   <Activity className="w-3.5 h-3.5" /> Diagnostics
@@ -740,6 +740,10 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
               Physical device & Gateway link assessment
             </DialogDescription>
           </DialogHeader>
+          {isPinging && <p role="status" className="text-sm text-muted-foreground">Checking the device and gateway…</p>}
+          {testConnectivityMutation.isError && !isPinging && (
+            <Button variant="outline" onClick={() => testConnectivityMutation.mutate()}>Retry diagnostics</Button>
+          )}
           {connectivityResult && (
             <div className="space-y-6 pt-4">
               <div

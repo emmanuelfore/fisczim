@@ -146,7 +146,7 @@ export function useAuth() {
           return null;
         }
         if (res.status === 401) {
-          return null;
+          return auth.isAuthenticated() ? auth.getUser() : null;
         }
         if (!res.ok) {
           throw new Error("Network response was not ok");
@@ -155,10 +155,10 @@ export function useAuth() {
         const user = typeof data === "object" && data !== null && "user" in data ? data.user : data;
         return user;
       } catch (err) {
-        console.warn("[Auth] User fetch failed; continuing to the sign-in screen", err);
+        console.warn("[Auth] User fetch failed; checking the stored session", err);
         const cachedFromQuery = queryClient.getQueryData(["/api/user"]);
         if (cachedFromQuery) return cachedFromQuery;
-        return null;
+        return auth.isAuthenticated() ? auth.getUser() : null;
       }
     },
     enabled: !isAuthLoading,

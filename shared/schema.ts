@@ -79,6 +79,7 @@ export const companies = pgTable("companies", {
   tin: text("tin").unique(),
   vatNumber: text("vat_number"),
   bpNumber: text("bp_number"),
+  vendorNumber: text("vendor_number"),
   nssaEmployerNumber: text("nssa_employer_number"),
   vatEnabled: boolean("vat_enabled").default(true),
   defaultPaymentTerms: text("default_payment_terms"),

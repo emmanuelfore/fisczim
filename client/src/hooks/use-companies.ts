@@ -94,7 +94,9 @@ export function useCompany(id: number, repairQrUrl = true) {
         }
         if (!res.ok) throw new Error("Failed to fetch company");
         const company = api.companies.get.responses[200].parse(await res.json());
-        if (id) await cacheCompanySettings(id, company);
+        void cacheCompanySettings(id, company).catch((error) =>
+          console.warn("Could not update offline company settings:", error),
+        );
         return company;
       } catch (err) {
         console.warn("Company fetch failed, trying offline cache...", err);

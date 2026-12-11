@@ -120,6 +120,18 @@ export function OrganizationProfile({
               </div>
             </div>
 
+            <div className="space-y-2">
+              <Label htmlFor="organization-vendor-number" className="text-xs font-medium text-[#64748B]">
+                Vendor Number
+              </Label>
+              <Input
+                id="organization-vendor-number"
+                value={formData.vendorNumber || ""}
+                onChange={(e) => setFormData({ ...formData, vendorNumber: e.target.value })}
+                className="h-10 rounded-[10px] border-[var(--platform-outline,#E5E7EB)] font-medium"
+              />
+            </div>
+
             {/* Row 2: Contact Info */}
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <div className="space-y-2">

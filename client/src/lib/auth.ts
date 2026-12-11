@@ -228,6 +228,10 @@ class AuthClient {
     }
   }
 
+  async waitForPendingRefresh(): Promise<void> {
+    if (this.refreshInFlight) await this.refreshInFlight;
+  }
+
   async refreshTokens(): Promise<AuthResponse | null> {
     if (!this.refreshToken) {
       console.warn('[Auth] No refresh token available');
@@ -241,7 +245,24 @@ class AuthClient {
     if (this.accessToken && this.user && Date.now() - this.lastRefreshAt < 10_000) {
       return { user: this.user, accessToken: this.accessToken, refreshToken: this.refreshToken };
     }
-    this.refreshInFlight = this.doRefresh();
+    const refresh = async () => {
+      const savedRefreshToken = localStorage.getItem('refresh_token');
+      if (!savedRefreshToken) return null;
+      // Another tab may have completed rotation while this tab was idle or
+      // waiting for the browser-wide lock.
+      if (savedRefreshToken !== this.refreshToken) {
+        this.loadFromStorage();
+        if (this.user && this.accessToken && this.getAccessTokenExpiresIn() > 30) {
+          this.lastRefreshAt = Date.now();
+          this.notifyListeners();
+          return { user: this.user, accessToken: this.accessToken, refreshToken: savedRefreshToken };
+        }
+      }
+      return this.doRefresh();
+    };
+    this.refreshInFlight = typeof navigator !== 'undefined' && navigator.locks
+      ? navigator.locks.request('fiscalstack-session-refresh', refresh)
+      : refresh();
     try {
       return await this.refreshInFlight;
     } finally {

@@ -43,7 +43,8 @@ export async function createZimraProductionApplication(
     company.tin, company.name, company.vatNumber, company.email,
     company.tradingName || company.name, company.phone, company.email,
     null, addressParts?.[2] ?? address, addressParts?.[1], company.city,
-    null, null, device.fdmsDeviceSerialNo, "Server", "Self (Server to Server)",
+    "Region 1 Small Clients Office", "SCO Kurima",
+    device.fdmsDeviceSerialNo, "Server", "Self (Server to Server)",
     device.fdmsDeviceSerialNo, device.fdmsDeviceId,
   ];
   const registrationCells = fields.map((value, index) =>

@@ -30,7 +30,7 @@ import {
   Languages,
   Settings2
 } from "lucide-react";
-import { useState, useEffect } from "react";
+import { lazy, Suspense, useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useI18n } from "@/lib/i18n";
 import { LanguageSwitcher } from "@/components/language-switcher";
@@ -46,11 +46,7 @@ import { TaxComplianceSettings } from "@/components/settings/tax-compliance-sett
 import { ZimraDeviceSettings } from "@/components/settings/zimra-device-settings";
 import { PosTerminalSettings } from "@/components/settings/pos-terminal-settings";
 import { CommunicationSettings } from "@/components/settings/communication-settings";
-import { MaintenanceSettings } from "@/components/settings/maintenance-settings";
-import { RestaurantSettings } from "@/components/settings/restaurant-settings";
-import { BranchManagement } from "@/components/settings/branch-management";
 import { CostCenterManagement } from "@/components/settings/cost-center-management";
-import { AccountingSystemSettings } from "@/components/settings/accounting-system-settings";
 import { InventorySettings } from "@/components/settings/inventory-settings";
 import { BusTicketingSettings } from "@/components/settings/bus-ticketing-settings";
 import { DEFAULT_BUS_SETTINGS, normalizeBusSettings } from "@shared/bus-settings";
@@ -59,6 +55,11 @@ import { isBusWorkspace, normalizeAppMode } from "@shared/app-mode";
 import { SalesOrdersSettings } from "@/components/settings/sales-orders-settings";
 import { FeatureSettings } from "@/components/settings/feature-settings";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
+
+const MaintenanceSettings = lazy(() => import("@/components/settings/maintenance-settings").then(({ MaintenanceSettings }) => ({ default: MaintenanceSettings })));
+const RestaurantSettings = lazy(() => import("@/components/settings/restaurant-settings").then(({ RestaurantSettings }) => ({ default: RestaurantSettings })));
+const BranchManagement = lazy(() => import("@/components/settings/branch-management").then(({ BranchManagement }) => ({ default: BranchManagement })));
+const AccountingSystemSettings = lazy(() => import("@/components/settings/accounting-system-settings").then(({ AccountingSystemSettings }) => ({ default: AccountingSystemSettings })));
 
 export default function SettingsPage() {
   const { toast } = useToast();
@@ -93,6 +94,7 @@ export default function SettingsPage() {
         address: activeCompany.address || "",
         city: activeCompany.city || "",
         website: activeCompany.website || "",
+        vendorNumber: activeCompany.vendorNumber || "",
         tin: activeCompany.tin || "",
         vatNumber: activeCompany.vatNumber || "",
         bpNumber: activeCompany.bpNumber || "",
@@ -412,7 +414,9 @@ const getTabMeta = (id: string) => {
                   transition={{ duration: 0.18, ease: "easeInOut" }}
                   className="w-full"
                 >
-                  {renderContent()}
+                  <Suspense fallback={<PageSkeleton stats={0} />}>
+                    {renderContent()}
+                  </Suspense>
                 </motion.div>
               </AnimatePresence>
             </div>

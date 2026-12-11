@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useCompanies, useCompany } from "./use-companies";
 import { useAuth } from "./use-auth";
+import { auth } from "@/lib/auth";
 
 export function useActiveCompany(
     enabled: boolean = true,
@@ -57,8 +58,12 @@ export function useActiveCompany(
         return () => window.removeEventListener("company-access-denied", handleAccessDenied);
     }, [refetch]);
 
-    const setCompany = (id: number) => {
-        setActiveCompanyId(id);
+    const setCompany = async (id: number) => {
+        if (activeCompany?.id === id) return;
+        // Reloading while the server is rotating the token can leave the
+        // reloaded page with the previous refresh token.
+        await auth.waitForPendingRefresh();
+        localStorage.removeItem("selectedBranchId");
         localStorage.setItem("selectedCompanyId", id.toString());
         // Trigger a page reload to ensure all queries are refreshed with new company context
         window.location.reload();

@@ -2986,7 +2986,7 @@ export async function registerRoutes(
       // subscription, registeredMacAddress, superadminVisible, etc.) stay
       // blocked and have dedicated endpoints.
       const ALLOWED_COMPANY_FIELDS = [
-        "name", "tradingName", "tin", "vatNumber", "bpNumber", "nssaEmployerNumber",
+        "name", "tradingName", "tin", "vatNumber", "bpNumber", "vendorNumber", "nssaEmployerNumber",
         "vatRegistered", "vatEnabled",
         "address", "city", "country", "currency", "phone", "email",
         "website", "logoUrl", "logo", "primaryColor", "branchName", "invoiceTemplate",

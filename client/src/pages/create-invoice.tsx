@@ -720,11 +720,11 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
       return;
     }
 
-    const hasInvalidItems = items.some((item) => !item.productId && !isDiscountLine(item));
+    const hasInvalidItems = !hasItems || items.some((item) => !item.productId && !isDiscountLine(item));
     if (hasInvalidItems) {
       toast({
         title: "Validation Error",
-        description: "One or more invoice lines have no item selected.",
+        description: "Add at least one item and select a product on each invoice line.",
         variant: "destructive",
       });
       setLoadingAction(null);
@@ -740,6 +740,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
 
     const newTransactionType = existingInvoice?.transactionType === "Quotation" ? "FiscalInvoice" : (existingInvoice?.transactionType || "FiscalInvoice");
 
+    const draftIssueDate = issueDate ? new Date(issueDate) : new Date();
     const invoiceData = {
       ...(!isEditing && { companyId, partnerId: partnerId === "none" ? null : parseInt(partnerId) }),
       invoiceNumber,
@@ -748,8 +749,8 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
       accountName,
       accountNumber,
       branchCode,
-      issueDate: issueDate ? new Date(issueDate) : new Date(),
-      dueDate: dueDate ? new Date(dueDate) : null,
+      issueDate: draftIssueDate,
+      dueDate: dueDate ? new Date(dueDate) : new Date(draftIssueDate.getTime() + 7 * 86400000),
       notes,
       departmentId: departmentId ? parseInt(departmentId) : null,
       costCenterId: costCenterId ? parseInt(costCenterId) : null,
@@ -778,24 +779,18 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
     };
 
     try {
-      if (isEditing && editId) {
-        await updateInvoice.mutateAsync({
+      const savedDraft = isEditing && editId
+        ? await updateInvoice.mutateAsync({
           id: parseInt(editId),
           data: invoiceData as any,
-        });
-        toast({
-          title: "Draft Updated",
-          description: "Draft invoice updated successfully.",
-        });
-      } else {
-        await createInvoice.mutateAsync(invoiceData as any);
-        toast({
-          title: "Draft Saved",
-          description: "Invoice saved as draft successfully.",
-        });
-      }
+        })
+        : await createInvoice.mutateAsync(invoiceData as any);
       clearAutoSave();
-      setLocation("/invoices");
+      toast({
+        title: "Draft invoice saved",
+        description: "Team members with invoice access can find it under Invoices → Draft.",
+      });
+      setLocation(`/invoices/${savedDraft.id}`);
     } catch (error: any) {
       toast({
         title: "Error",
@@ -1271,7 +1266,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
               ) : (
                 <ShieldCheck className="w-4 h-4" />
               )}
-              Save Draft
+              {quotation ? "Save Draft" : "Save Draft Invoice"}
             </Button>}
             {isQuotation && (!quotation || canIssueQuotation) && <Button
               variant={quotation ? "default" : "outline"}

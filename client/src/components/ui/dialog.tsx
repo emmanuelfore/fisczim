@@ -42,7 +42,7 @@ const DialogContent = React.forwardRef<
         "data-[state=open]:animate-in data-[state=closed]:animate-out " +
         "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 " +
         "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 " +
-        "bottom-0 left-0 top-auto translate-x-0 translate-y-0 rounded-t-xl rounded-b-none border-t max-h-[90vh] overflow-y-auto " +
+        "bottom-0 left-0 top-auto translate-x-0 translate-y-0 rounded-t-xl rounded-b-none border-t max-h-[90dvh] overflow-y-auto max-sm:p-4 max-sm:pb-[max(1rem,env(safe-area-inset-bottom))] " +
         "data-[state=closed]:slide-out-to-bottom-[100%] data-[state=open]:slide-in-from-bottom-[100%] " +
         "sm:left-[50%] sm:top-[50%] sm:bottom-auto sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-lg sm:border " +
         "sm:data-[state=closed]:slide-out-to-left-1/2 sm:data-[state=closed]:slide-out-to-top-[48%] " +

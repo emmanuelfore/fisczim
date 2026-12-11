@@ -385,7 +385,7 @@ const getTabMeta = (id: string) => {
             </nav>
           </div>
         )}
-        <div className="flex-1 w-full bg-white border border-slate-200/80 rounded-2xl p-6 md:p-8 shadow-sm min-h-[600px] flex flex-col justify-between">
+        <div className="flex-1 w-full bg-white border border-slate-200/80 rounded-2xl p-3 sm:p-6 md:p-8 shadow-sm sm:min-h-[600px] flex flex-col justify-between">
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100">
               <div>
@@ -396,7 +396,7 @@ const getTabMeta = (id: string) => {
                 <Button
                   onClick={handleGlobalSave}
                   disabled={updateCompany.isPending || !canSaveActiveTab}
-                  className="h-9 rounded-xl bg-blue-600 hover:bg-blue-700 px-4 text-sm font-semibold text-white transition-colors self-start sm:self-auto"
+                  className="h-11 rounded-xl bg-blue-600 hover:bg-blue-700 px-4 text-sm font-semibold text-white transition-colors self-start sm:self-auto"
                 >
                   {updateCompany.isPending ? <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
                   {t("Save Changes")}

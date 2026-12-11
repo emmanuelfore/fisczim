@@ -324,8 +324,8 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
     ) || company.subscriptionStatus === "active";
 
   return (
-    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-      <div className="flex justify-between items-center">
+    <div className="min-w-0 space-y-5 sm:space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+      <div className="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <h2 className="text-xl font-bold text-slate-900">
             {fa.authorityShortName} Fiscal Device
@@ -334,11 +334,11 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
             Manage your connection to the {fa.authorityShortName} fiscal gateway
           </p>
         </div>
-        <div className="bg-slate-100 p-1 rounded-xl flex items-center shadow-inner border border-slate-200/50">
+        <div className="grid w-full shrink-0 grid-cols-2 gap-1 rounded-xl border border-slate-200/50 bg-slate-100 p-1 shadow-inner sm:w-auto">
           <Button
             variant={company.zimraEnvironment === "test" ? "default" : "ghost"}
             size="sm"
-            className="rounded-lg px-4 h-8 text-xs font-bold"
+            className="h-11 rounded-lg px-2 text-xs font-bold sm:px-4"
             onClick={() => switchEnvironmentMutation.mutate("test")}
             disabled={
               switchEnvironmentMutation.isPending ||
@@ -354,7 +354,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
                 : "ghost"
             }
             size="sm"
-            className={`rounded-lg px-4 h-8 text-xs font-bold ${company.zimraEnvironment === "production" ? "bg-red-600 hover:bg-red-700 active:scale-95" : ""}`}
+            className={`h-11 rounded-lg px-2 text-xs font-bold sm:px-4 ${company.zimraEnvironment === "production" ? "bg-red-600 hover:bg-red-700 active:scale-95" : ""}`}
             onClick={() => {
               if (!hasActiveSub) {
                 toast({
@@ -383,7 +383,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
         </div>
       </div>
 
-      <div className="flex items-center justify-between p-4 bg-slate-50 border border-slate-100 rounded-2xl shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-3 sm:p-4 bg-slate-50 border border-slate-100 rounded-2xl shadow-sm">
         <div className="flex items-center gap-3">
           <div
             className={`p-2.5 rounded-xl ${company.subscriptionStatus === "active" ? "bg-green-100" : "bg-slate-100"}`}
@@ -396,7 +396,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
             <p className="text-xs font-black text-slate-400 uppercase tracking-widest">
               Device License
             </p>
-            <div className="flex items-center gap-2 mt-0.5">
+            <div className="flex flex-wrap items-center gap-2 mt-0.5">
               {company.subscriptionStatus === "active" ? (
                 <Badge
                   variant="outline"
@@ -424,7 +424,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
         <Button
           variant="outline"
           size="sm"
-          className="h-9 px-4 rounded-xl font-bold text-xs"
+          className="h-11 w-full px-4 rounded-xl font-bold text-xs sm:w-auto"
           onClick={() => (window.location.href = "/subscription")}
         >
           Upgrade License
@@ -432,7 +432,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
       </div>
 
       <Card className="card-depth border-none overflow-hidden">
-        <CardHeader className="bg-slate-50/50 border-b border-slate-100/50">
+        <CardHeader className="bg-slate-50/50 border-b border-slate-100/50 p-4 sm:p-6">
           <CardTitle className="text-lg flex items-center">
             <Server className="w-5 h-5 mr-2 text-indigo-600" />
             Registration Details
@@ -441,7 +441,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
             Device ID and Keys provided by {fa.authorityShortName}
           </CardDescription>
         </CardHeader>
-        <CardContent className="pt-6 space-y-6">
+        <CardContent className="space-y-5 p-4 sm:p-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
             <div className="space-y-2">
               <Label htmlFor="zimra-device-id" className="text-slate-700 font-bold text-xs uppercase tracking-wider">
@@ -619,7 +619,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
 
       {isRegistered && (
         <div className="space-y-6 pt-4 border-t border-slate-100">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2 xl:gap-6">
             <div className="space-y-3">
               <h4 className=" font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
                 <RefreshCw className="w-4 h-4" /> Day Controls
@@ -635,7 +635,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-10 rounded-xl font-bold text-xs"
+                  className="h-11 rounded-xl font-bold text-xs"
                   onClick={() => syncConfigMutation.mutate()}
                   disabled={syncConfigMutation.isPending}
                 >
@@ -649,7 +649,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-10 rounded-xl font-bold text-xs"
+                  className="h-11 rounded-xl font-bold text-xs"
                   onClick={() => testConnectivityMutation.mutate()}
                   disabled={testConnectivityMutation.isPending}
                 >
@@ -698,13 +698,13 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
             className="w-full border border-slate-100 rounded-2xl overflow-hidden shadow-sm"
           >
             <AccordionItem value="danger" className="border-none">
-              <AccordionTrigger className="px-6 py-4 hover:no-underline bg-slate-50/50 text-red-600 font-bold text-xs uppercase tracking-widest">
+              <AccordionTrigger className="min-h-11 px-3 py-3 text-left sm:px-6 sm:py-4 hover:no-underline bg-slate-50/50 text-red-600 font-bold text-xs uppercase tracking-widest">
                 <div className="flex items-center gap-3">
                   <AlertTriangle className="w-4 h-4" /> Advanced Hardware Reset
                   (Danger Zone)
                 </div>
               </AccordionTrigger>
-              <AccordionContent className="p-6 bg-white space-y-4">
+              <AccordionContent className="p-3 sm:p-6 bg-white space-y-4">
                 <p className="text-xs text-slate-500 italic mb-4">
                   Manual counter overrides are for{" "}
                   <strong>catastrophic recovery only</strong>. Incorrect values
@@ -714,12 +714,12 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
               </AccordionContent>
             </AccordionItem>
             <AccordionItem value="logs" className="border-t border-slate-100">
-              <AccordionTrigger className="px-6 py-4 hover:no-underline bg-slate-50/50 text-slate-700 font-bold text-xs uppercase tracking-widest">
+              <AccordionTrigger className="min-h-11 px-3 py-3 text-left sm:px-6 sm:py-4 hover:no-underline bg-slate-50/50 text-slate-700 font-bold text-xs uppercase tracking-widest">
                 <div className="flex items-center gap-3">
                   <Activity className="w-4 h-4" /> Registration & Activity Logs
                 </div>
               </AccordionTrigger>
-              <AccordionContent className="p-6 bg-white space-y-4">
+              <AccordionContent className="p-3 sm:p-6 bg-white space-y-4">
                 <RegistrationLogs company={company} />
               </AccordionContent>
             </AccordionItem>
@@ -731,7 +731,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
         open={showConnectivityDialog}
         onOpenChange={setShowConnectivityDialog}
       >
-        <DialogContent className="sm:max-w-md rounded-[2rem]">
+        <DialogContent className="sm:max-w-md sm:rounded-[2rem]">
           <DialogHeader>
             <DialogTitle className="text-xl font-black font-display">
               Connectivity Diagnostics
@@ -747,7 +747,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
           {connectivityResult && (
             <div className="space-y-6 pt-4">
               <div
-                className={`p-4 rounded-2xl border flex items-center justify-between ${connectivityResult.overallStatus === "Online" ? "bg-green-50/50 border-green-100" : "bg-red-50/50 border-red-100"}`}
+                className={`p-3 sm:p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-2 ${connectivityResult.overallStatus === "Online" ? "bg-green-50/50 border-green-100" : "bg-red-50/50 border-red-100"}`}
               >
                 <span className="font-black text-xs uppercase tracking-widest text-slate-500">
                   Gateway Status
@@ -773,7 +773,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
                       <p className="font-bold  text-slate-900 leading-tight">
                         {check.name}
                       </p>
-                      <p className="text-[11px] text-slate-500 mt-0.5 font-medium leading-relaxed">
+                      <p className="break-words [overflow-wrap:anywhere] text-[11px] text-slate-500 mt-0.5 font-medium leading-relaxed">
                         {check.message}
                       </p>
                     </div>
@@ -839,7 +839,7 @@ function AdvancedResetControls({ company }: { company: any }) {
   });
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-end">
+    <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-3 xl:items-end">
       <div className="space-y-2">
         <Label className="text-[10px] font-black uppercase text-slate-500 tracking-widest">
           Last Global Receipt #
@@ -865,7 +865,7 @@ function AdvancedResetControls({ company }: { company: any }) {
       <Button
         variant="destructive"
         size="sm"
-        className="h-10 rounded-xl font-bold text-xs shadow-lg shadow-red-200"
+        className="h-11 rounded-xl font-bold text-xs shadow-lg shadow-red-200"
         onClick={() =>
           confirm(
             "⚠️ POTENTIAL COMPLIANCE RISK: Manual reset detected. Confirm?",
@@ -875,7 +875,7 @@ function AdvancedResetControls({ company }: { company: any }) {
       >
         {resetMutation.isPending ? "Applying..." : "Override Counters"}
       </Button>
-      <div className="md:col-span-3 space-y-2">
+      <div className="xl:col-span-3 space-y-2">
         <Label className="text-[10px] font-black uppercase text-slate-500 tracking-widest">
           Chain Validation Hash (Fiscal Hash)
         </Label>
@@ -927,7 +927,7 @@ function RegistrationLogs({ company }: { company: any }) {
           key={log.id}
           className="p-3 bg-slate-50 border border-slate-100 rounded-xl "
         >
-          <div className="flex justify-between items-start mb-2">
+          <div className="flex flex-wrap justify-between items-start gap-2 mb-2">
             <Badge
               variant="outline"
               className={

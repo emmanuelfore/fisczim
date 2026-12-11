@@ -201,7 +201,7 @@ export function DayManagementControls({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2 justify-center">
+        <div className="flex w-full flex-wrap justify-center gap-2 [&>*]:min-h-11 sm:w-auto">
           {/* X-Report (Only when open or failed close) */}
           {isOpen && (
             <XReportButton
@@ -343,7 +343,7 @@ export function DayManagementControls({
             </div>
           </div>
 
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button variant="outline" onClick={() => setShowErrorDialog(false)}>
               Dismiss
             </Button>

@@ -31,16 +31,33 @@
 </head>
 
 <body>
-  <!-- React renders directly into the root. Do not place a progress overlay
-       here: an HTML splash can outlive React and look permanently complete. -->
-  <div id="root"></div>
+  <div id="root">
+    <main id="app-startup" style="min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;color:#e2e8f0;font:16px system-ui;text-align:center">
+      <div>
+        <p id="app-startup-message" role="status">Loading the app…</p>
+        <button id="app-startup-reload" type="button" hidden>Reload page</button>
+        <noscript><p>Enable JavaScript and reload to open the app.</p></noscript>
+      </div>
+    </main>
+  </div>
   <script>
-    // Vite transforms /src/main.tsx only when this document is served over
-    // HTTP. Opening index.html with file:// otherwise leaves a blank dark page.
-    if (window.location.protocol === "file:") {
-      document.getElementById("root").innerHTML =
-        '<main style="min-height:100vh;display:grid;place-items:center;padding:24px;color:#e2e8f0;font:16px system-ui;text-align:center"><div><h1 style="margin:0 0 12px">Start the app from its dev server</h1><p style="margin:0">Run <code>npm run dev</code>, then open <code>http://localhost:5001</code>.</p></div></main>';
-    }
+    (() => {
+      const startup = document.getElementById("app-startup");
+      const message = document.getElementById("app-startup-message");
+      const reload = document.getElementById("app-startup-reload");
+      if (window.location.protocol === "file:") {
+        message.textContent = "Run npm run dev and open http://localhost:5001.";
+        return;
+      }
+      reload.addEventListener("click", () => window.location.reload());
+      // React replaces this content on its first render. It stays usable
+      // even if the entry module or one of its dependencies never loads.
+      window.setTimeout(() => {
+        if (!startup.isConnected) return;
+        message.textContent = "The app is taking longer than expected. Check your connection and try again.";
+        reload.hidden = false;
+      }, 8000);
+    })();
   </script>
   <script type="module" src="/src/main.tsx"></script>
 </body>

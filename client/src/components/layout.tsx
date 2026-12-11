@@ -74,7 +74,8 @@ import {
 } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { useState, useEffect, useMemo, useRef } from "react";
+import { createContext, useCallback, useContext, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { resolveMediaUrl } from "@/lib/media";
 import { useI18n } from "@/lib/i18n";
@@ -129,16 +130,61 @@ function filterNavItems(items: NavItem[], canAccessPath: (href: string) => boole
     .filter(Boolean) as NavItem[];
 }
 
-export function Layout({
+type LayoutHeader = {
+  hideHeaderTitle?: boolean;
+  headerTitle?: string;
+  headerSubtitle?: string;
+};
+
+const WorkspaceLayoutContext = createContext<{
+  outlet: HTMLDivElement | null;
+  registerHeader: (header: LayoutHeader) => () => void;
+} | null>(null);
+
+export function WorkspaceLayoutProvider({ children }: { children: React.ReactNode }) {
+  const [header, setHeader] = useState<LayoutHeader | null>(null);
+  const [outlet, setOutlet] = useState<HTMLDivElement | null>(null);
+  const registerHeader = useCallback((nextHeader: LayoutHeader) => {
+    setHeader(nextHeader);
+    return () => setHeader((current) => current === nextHeader ? null : current);
+  }, []);
+  const workspace = useMemo(() => ({ outlet, registerHeader }), [outlet, registerHeader]);
+
+  return (
+    <WorkspaceLayoutContext.Provider value={workspace}>
+      {header && <WorkspaceShell {...header} outletRef={setOutlet} />}
+      {children}
+    </WorkspaceLayoutContext.Provider>
+  );
+}
+
+function WorkspaceContent({ children, hideHeaderTitle, headerTitle, headerSubtitle }: LayoutHeader & {
+  children: React.ReactNode;
+}) {
+  const { outlet, registerHeader } = useContext(WorkspaceLayoutContext)!;
+  // Page content remains in its route's React tree while using the shared DOM outlet.
+  useLayoutEffect(
+    () => registerHeader({ hideHeaderTitle, headerTitle, headerSubtitle }),
+    [registerHeader, hideHeaderTitle, headerTitle, headerSubtitle],
+  );
+
+  return outlet ? createPortal(children, outlet) : null;
+}
+
+export function Layout(props: LayoutHeader & { children: React.ReactNode }) {
+  const workspace = useContext(WorkspaceLayoutContext);
+  return workspace ? <WorkspaceContent {...props} /> : <WorkspaceShell {...props} />;
+}
+
+function WorkspaceShell({
   children,
   hideHeaderTitle = false,
   headerTitle,
   headerSubtitle,
-}: {
-  children: React.ReactNode;
-  hideHeaderTitle?: boolean;
-  headerTitle?: string;
-  headerSubtitle?: string;
+  outletRef,
+}: LayoutHeader & {
+  children?: React.ReactNode;
+  outletRef?: React.Ref<HTMLDivElement>;
 }) {
   const [location, setLocation] = useLocation();
   const search = useSearch();
@@ -2304,7 +2350,9 @@ export function Layout({
                 })}
               </nav>
             )}
-            {isImmersiveRoute ? (
+            {outletRef ? (
+              <div ref={outletRef} className={isImmersiveRoute ? "contents" : "page-shell p-0"} />
+            ) : isImmersiveRoute ? (
               children
             ) : (
               <section className="page-shell p-0">{children}</section>

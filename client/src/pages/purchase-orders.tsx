@@ -56,7 +56,7 @@ import {
   Truck,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 
 import { LoadingRows } from "@/components/ui/page-skeleton";
 // ─────────────────────────────────────────────
@@ -475,9 +475,9 @@ export default function PurchaseOrdersPage() {
                               <span className="inline-flex items-center gap-0.5 font-bold text-[9px] uppercase tracking-wide text-amber-700 bg-amber-50 border border-amber-200 px-1 py-0.5 rounded">
                                 Awaiting Approval
                               </span>
-                              <a href="/approvals" className="text-[9px] font-black text-blue-600 hover:text-blue-700 hover:underline">
+                              <Link href="/approvals" className="text-[9px] font-black text-blue-600 hover:text-blue-700 hover:underline">
                                 Review
-                              </a>
+                              </Link>
                             </div>
                           ) : order.approval.status === "approved" ? (
                             <p className="text-[10px] text-slate-500 mt-1 flex items-center gap-1 font-semibold">

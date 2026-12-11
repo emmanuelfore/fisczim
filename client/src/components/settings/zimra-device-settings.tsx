@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
@@ -56,6 +57,7 @@ function cleanDeviceId(value: unknown) {
 }
 
 export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
+  const [, setLocation] = useLocation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { selectedBranch } = useBranchContext();
@@ -425,7 +427,7 @@ export function ZimraDeviceSettings({ company }: ZimraDeviceSettingsProps) {
           variant="outline"
           size="sm"
           className="h-11 w-full px-4 rounded-xl font-bold text-xs sm:w-auto"
-          onClick={() => (window.location.href = "/subscription")}
+          onClick={() => setLocation("/subscription")}
         >
           Upgrade License
         </Button>

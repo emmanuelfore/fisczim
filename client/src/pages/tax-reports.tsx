@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import { useActiveCompany } from "@/hooks/use-active-company";
@@ -43,6 +44,7 @@ import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 
 export default function TaxReportsPage() {
+  const [, setLocation] = useLocation();
   const { activeCompany } = useActiveCompany();
   const fa = useFiscalAuthority();
   const companyId = activeCompany?.id;
@@ -323,7 +325,7 @@ export default function TaxReportsPage() {
                             size="sm"
                             variant="ghost"
                             onClick={() =>
-                              (window.location.href = `/invoices/${inv.id}`)
+                              setLocation(`/invoices/${inv.id}`)
                             }
                           >
                             Fix Issues

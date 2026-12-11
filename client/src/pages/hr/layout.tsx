@@ -33,7 +33,7 @@ const hrSetupNav = [
 ];
 
 export function HRLayout({ children }: { children: React.ReactNode }) {
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
   const fa = useFiscalAuthority();
 
   const hrReportsNav = [
@@ -69,9 +69,7 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
             <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 py-1 mb-2">HR Menu</h4>
             <Select 
               value={[...hrNavigation, ...hrSetupNav, ...hrReportsNav].find(item => location === item.href || (item.href !== "/hr" && location.startsWith(item.href + "/")))?.href || "/hr"} 
-              onValueChange={(href) => {
-                window.location.href = href;
-              }}
+              onValueChange={(href) => setLocation(href)}
             >
               <SelectTrigger className="w-full h-12 bg-slate-50 border border-slate-200 rounded-xl px-4 font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
                 <SelectValue placeholder="Select section" />

@@ -1,3 +1,4 @@
+import { useLocation } from "wouter";
 import {
   Card,
   CardContent,
@@ -26,6 +27,7 @@ interface SecuritySettingsProps {
 }
 
 export function SecuritySettings({ company }: SecuritySettingsProps) {
+  const [, setLocation] = useLocation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -146,7 +148,7 @@ export function SecuritySettings({ company }: SecuritySettingsProps) {
             <Button
               variant="secondary"
               className="w-full h-11 bg-white text-slate-900 hover:bg-slate-50 font-black rounded-xl gap-2"
-              onClick={() => (window.location.href = "/audit-logs")}
+              onClick={() => setLocation("/audit-logs")}
             >
               Access Audit Records
               <ExternalLink className="w-4 h-4" />

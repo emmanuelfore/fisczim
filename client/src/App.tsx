@@ -2,11 +2,12 @@ import { Suspense, lazy, useEffect, useRef, useState, Component, type ReactNode 
 
 const HRPayslips = lazy(() => import("@/pages/hr/payslips"));
 const HRDashboard = lazy(() => import("@/pages/hr/index"));
-import { Switch, Route, Redirect, useLocation } from "wouter";
+import { Link, Switch, Route, Redirect, useLocation } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { Layout, WorkspaceLayoutProvider } from "@/components/layout";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
 import NotFound from "@/pages/not-found";
 import AuthPage from "@/pages/auth";
@@ -223,14 +224,8 @@ function LoadingScreen({ message }: { message?: string }) {
   );
 }
 
-// Lazy route loads: a 3px bar instead of blanking the whole screen, so navigating
-// between pages feels like a page transition rather than a reload.
 function RouteFallback() {
-  return (
-    <div className="fixed inset-x-0 top-0 z-[9999] h-[3px] overflow-hidden" role="status" aria-label="Loading">
-      <div className="loading-bar-fill h-full w-1/3 rounded-r-full bg-primary" />
-    </div>
-  );
+  return <LoadingScreen message="Loading this page…" />;
 }
 
 // Keeps the quiet boot screen while the first workspace request is merely slow,
@@ -386,7 +381,28 @@ function ProtectedRoute({
     }
   }
 
-  return <Component />;
+  return (
+    <RouteContent standalone={location === "/pos" || location === "/pos/my-sales"}>
+      <Component />
+    </RouteContent>
+  );
+}
+
+function RouteContent({ children, standalone = false }: { children: ReactNode; standalone?: boolean }) {
+  const [location] = useLocation();
+  const loading = standalone ? (
+    <RouteFallback />
+  ) : (
+    <Layout>
+      <div className="px-4 py-8 text-sm text-muted-foreground" role="status">Loading this page…</div>
+    </Layout>
+  );
+
+  return (
+    <ErrorBoundary key={location} route inWorkspace={!standalone}>
+      <Suspense fallback={loading}>{children}</Suspense>
+    </ErrorBoundary>
+  );
 }
 
 function OnboardingRoute() {
@@ -462,12 +478,14 @@ function AuthRedirect() {
 
 function Router() {
   const { user, isLoading: rawAuthLoading } = useAuth();
+  const [location] = useLocation();
   const isOnline = useIsOnline();
   const isLoading = useBoundedLoading(rawAuthLoading);
 
   if (isLoading) return <LoadingScreen />;
 
   return (
+    <ErrorBoundary key={location} route>
     <Suspense fallback={<RouteFallback />}>
     <Switch>
       <Route path="/auth">{user ? <AuthRedirect /> : <AuthPage />}</Route>
@@ -645,19 +663,19 @@ function Router() {
         {user ? <SuppliersPage /> : <Redirect to="/auth" />}
       </Route>
       <Route path="/freight">
-        {user ? <FreightDashboardPage /> : <Redirect to="/auth" />}
+        {user ? <RouteContent><FreightDashboardPage /></RouteContent> : <Redirect to="/auth" />}
       </Route>
       <Route path="/freight/forwarders">
-        {user ? <FreightForwardersPage /> : <Redirect to="/auth" />}
+        {user ? <RouteContent><FreightForwardersPage /></RouteContent> : <Redirect to="/auth" />}
       </Route>
       <Route path="/freight/consignments">
-        {user ? <ConsignmentsPage /> : <Redirect to="/auth" />}
+        {user ? <RouteContent><ConsignmentsPage /></RouteContent> : <Redirect to="/auth" />}
       </Route>
       <Route path="/freight/receiving">
-        {user ? <FreightReceivingPage /> : <Redirect to="/auth" />}
+        {user ? <RouteContent><FreightReceivingPage /></RouteContent> : <Redirect to="/auth" />}
       </Route>
       <Route path="/freight/reports">
-        {user ? <FreightReportsPage /> : <Redirect to="/auth" />}
+        {user ? <RouteContent><FreightReportsPage /></RouteContent> : <Redirect to="/auth" />}
       </Route>
       {/* ProtectedRoute, not a bare `user ?` check: the CRM has its own nav.crm
           permission, and this is the only place that permission is enforced. A raw
@@ -1016,6 +1034,7 @@ function Router() {
       <Route component={NotFound} />
     </Switch>
     </Suspense>
+    </ErrorBoundary>
   );
 }
 
@@ -1042,13 +1061,10 @@ function BrandingMeta() {
 }
 
 class ErrorBoundary extends Component<
-  { children: ReactNode; fallback?: ReactNode },
+  { children: ReactNode; route?: boolean; inWorkspace?: boolean },
   { hasError: boolean; error: Error | null }
 > {
-  constructor(props: { children: ReactNode; fallback?: ReactNode }) {
-    super(props);
-    this.state = { hasError: false, error: null };
-  }
+  state = { hasError: false, error: null as Error | null };
 
   static getDerivedStateFromError(error: Error) {
     return { hasError: true, error };
@@ -1060,29 +1076,40 @@ class ErrorBoundary extends Component<
 
   render() {
     if (this.state.hasError) {
-      if (this.props.fallback) return this.props.fallback;
-      return (
-        <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-8">
+      const pageLoadFailed = /failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script failed|unable to preload css|loading chunk .+ failed/i.test(
+        this.state.error?.message ?? "",
+      );
+      const recovery = (
+        <div className={this.props.inWorkspace
+          ? "flex justify-center p-8"
+          : "min-h-screen flex flex-col items-center justify-center bg-slate-50 p-8"}>
           <div className="max-w-md w-full bg-white rounded-lg shadow-lg p-6 text-center">
-            <h2 className="text-xl font-semibold text-red-600 mb-2">Something went wrong</h2>
+            <h2 className="text-xl font-semibold text-slate-900 mb-2" role="alert">
+              {pageLoadFailed ? "This page couldn’t load" : "Something went wrong"}
+            </h2>
             <p className="text-slate-600 mb-4">
-              An unexpected error occurred. Please try refreshing the page.
-            </p>
-            <p className="text-xs text-slate-400 mb-4 font-mono break-all">
-              {this.state.error?.message}
+              {pageLoadFailed
+                ? "Check your connection and reload to try again."
+                : "Reload the page to try again."}
             </p>
             <button
-              onClick={() => {
-                this.setState({ hasError: false, error: null });
-                window.location.reload();
-              }}
+              onClick={() => window.location.reload()}
               className="px-4 py-2 bg-primary text-white rounded hover:bg-primary/90"
             >
-              Reload Page
+              Reload page
             </button>
+            {this.props.route && (
+              <div className="mt-4 flex justify-center gap-4 text-sm text-slate-700">
+                <button type="button" className="underline" onClick={() => window.history.back()}>
+                  Go back
+                </button>
+                <Link href="/" className="underline">Home</Link>
+              </div>
+            )}
           </div>
         </div>
       );
+      return this.props.inWorkspace ? <Layout>{recovery}</Layout> : recovery;
     }
     return this.props.children;
   }
@@ -1100,7 +1127,9 @@ function App() {
             <BrandingMeta />
             <Toaster />
             <ErrorBoundary>
-              <Router />
+              <WorkspaceLayoutProvider>
+                <Router />
+              </WorkspaceLayoutProvider>
             </ErrorBoundary>
           </BranchProvider>
         </TooltipProvider>

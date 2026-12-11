@@ -305,7 +305,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
             )}
         </View>
     ) : null;
-    const showQuoteHeader = invoice.status === 'quote' && !compact;
+    const isQuotation = invoice.status === 'quote';
     const showHeader = !compact || logoGroup || showDualLogo || showHeaderQr || (invoice.fiscalCode && invoice.status !== 'quote');
 
     const documentTitle = invoice.status === 'quote'
@@ -321,7 +321,27 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
     return (
         <Document>
             <Page size="A4" style={[styles.page, { fontFamily: pageFont, backgroundColor: template.page, color: template.text, padding: compact ? 18 : 24 }]}>
-                {showHeader ? (
+                {isQuotation ? (
+                    <View wrap={false} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: compact ? 8 : 13, marginBottom: compact ? 8 : 14, borderBottomWidth: 2, borderBottomColor: accentColor }}>
+                        <View style={{ width: '52%', alignItems: 'flex-start' }}>
+                            {company?.logoUrl ? (
+                                <Image src={pdfResolveMediaUrl(company.logoUrl)} style={{ width: compact ? 112 : 148, height: compact ? 40 : 56, objectFit: 'contain', objectPosition: 'left center' }} />
+                            ) : (
+                                <Text style={{ fontSize: compact ? 12 : 15, fontWeight: 700, color: template.text }}>
+                                    {company?.tradingName || company?.name}
+                                </Text>
+                            )}
+                        </View>
+                        <View style={{ width: '44%', alignItems: 'flex-end' }}>
+                            <Text style={{ fontSize: compact ? 16 : 21, fontWeight: 700, color: template.text, textAlign: 'right' }}>QUOTATION</Text>
+                            <Text style={{ fontSize: 10, fontWeight: 700, color: accentColor, marginTop: 3, textAlign: 'right' }}>{invoice.invoiceNumber}</Text>
+                            <Text style={{ fontSize: 8, color: template.text, marginTop: 4 }}>Issued {format(new Date(invoice.issueDate), "dd/MM/yyyy")}</Text>
+                            {invoice.expiryDate ? (
+                                <Text style={{ fontSize: 8, color: template.text, marginTop: 2 }}>Valid until {format(new Date(invoice.expiryDate), "dd/MM/yyyy")}</Text>
+                            ) : null}
+                        </View>
+                    </View>
+                ) : showHeader ? (
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: compact ? 4 : 10, padding: template.headerMode === 'band' ? compact ? 5 : 10 : 0, paddingBottom: compact ? 5 : 10, borderBottomWidth: 1, borderBottomColor: borderColor, backgroundColor: template.headerMode === 'band' ? template.secondary : 'transparent' }}>
                     <View style={{ width: '28%', alignItems: 'flex-start' }}>
                         {logoPlacement === 'left' ? logoGroup : null}
@@ -353,22 +373,13 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                         ) : null}
                         {showHeaderQr && designerSettings.qrPlacement === "header-right" ? (
                             <Image style={{ width: 68, height: 68 }} src={qrCodeUrl} />
-                        ) : showQuoteHeader ? (
-                            <View style={{ alignItems: 'flex-end' }}>
-                                <Text style={{ fontSize: 8, color: '#64748b', textTransform: 'uppercase', marginBottom: 2 }}>Quote No.</Text>
-                                <Text style={{ fontSize: 11, fontWeight: 700, color: '#1e293b', marginBottom: 4 }}>{invoice.invoiceNumber}</Text>
-                                <Text style={{ fontSize: 8, color: '#64748b' }}>Date: {format(new Date(invoice.issueDate), "dd/MM/yyyy")}</Text>
-                                {invoice.expiryDate ? (
-                                    <Text style={{ fontSize: 8, color: '#64748b' }}>Valid Until: {format(new Date(invoice.expiryDate), "dd/MM/yyyy")}</Text>
-                                ) : null}
-                            </View>
                         ) : null}
                     </View>
                 </View>
                 ) : null}
 
                 {/* Title */}
-                <View style={{ alignItems: 'center', marginBottom: compact ? 6 : 12 }}>
+                {!isQuotation && <View style={{ alignItems: 'center', marginBottom: compact ? 6 : 12 }}>
                     <Text style={{ textAlign: 'center', fontSize: compact ? 14 : 16, fontWeight: 'bold', textTransform: 'uppercase', color: template.text }}>
                         {documentTitle}
                     </Text>
@@ -376,7 +387,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                     {!compact && <Text style={{ fontSize: 8, color: '#64748b' }}>
                         {invoice.status === 'quote' ? "Prepared quotation" : (invoice.fiscalCode ? `${fa.authorityShortName} fiscal document` : "Customer document")}
                     </Text>}
-                </View>
+                </View>}
                 
                 {invoice.status === 'paid' && (
                     <Text style={styles.paidLabel}>PAID</Text>
@@ -426,7 +437,14 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                 </View>
 
                 {/* 3. Fiscal Info Grid */}
-                <View style={[styles.fiscalBox, { borderLeftWidth: 3, borderLeftColor: accentColor, borderColor, backgroundColor: sectionBg, borderRadius: radius }, compact ? { padding: 5, marginBottom: 7 } : {}]}>
+                {isQuotation ? (
+                    (invoice.externalRef && invoice.externalRef !== invoice.invoiceNumber) || invoice.poNumber ? (
+                        <View style={{ flexDirection: 'row', gap: 16, marginBottom: 8 }}>
+                            {invoice.externalRef && invoice.externalRef !== invoice.invoiceNumber ? <Text>Customer reference: {invoice.externalRef}</Text> : null}
+                            {invoice.poNumber ? <Text>PO number: {invoice.poNumber}</Text> : null}
+                        </View>
+                    ) : null
+                ) : <View style={[styles.fiscalBox, { borderLeftWidth: 3, borderLeftColor: accentColor, borderColor, backgroundColor: sectionBg, borderRadius: radius }, compact ? { padding: 5, marginBottom: 7 } : {}]}>
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                         <View style={{ width: '48%' }}>
                             <View style={styles.fiscalRow}>
@@ -483,7 +501,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                             )}
                         </View>
                     </View>
-                </View>
+                </View>}
 
                 {/* 3.1 Credit/Debit Note Reference Section - ZIMRA [24-28] */}
                 {(invoice.transactionType === 'CreditNote' || invoice.transactionType === 'DebitNote') && Boolean(invoice.relatedInvoiceId) ? (
@@ -870,12 +888,12 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                             ) : null}
                         </View>
                         <Text style={{ fontSize: 6, color: '#94a3b8', textAlign: 'center', fontStyle: 'italic', marginTop: 2 }}>
-                            Please use Invoice Number as payment reference
+                            Please use {isQuotation ? "Quotation Number" : "Invoice Number"} as payment reference
                         </Text>
                     </View>
                 ) : null}
 
-                {showFooterQr ? (
+                {!isQuotation && showFooterQr ? (
                     <View style={{ marginTop: 12, padding: 9, borderWidth: 1, borderColor, borderRadius: radius, backgroundColor: sectionBg, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }}>
                         <Image style={{ width: 70, height: 70, marginRight: 12 }} src={qrCodeUrl} />
                         <View>

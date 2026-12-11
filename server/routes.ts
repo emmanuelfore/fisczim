@@ -59,6 +59,7 @@ import { createRolesPermissionsRouter } from "./routes/roles-permissions.js";
 import { createPartnershipsRouter } from "./routes/partnerships.js";
 import { quotations } from "../shared/schema.js";
 import { createCustomerFlowRouter, isApprovedQuotationStatus } from "./routes/customer-flow.js";
+import { salesOrders, salesPickLists } from "@shared/schema";
 import { LekukaDevice, LekukaApiError, generateLekukaKeypair } from "./lekuka.js";
 import { LEKUKA_DEFAULT_GATEWAY, getLekukaGatewayUrl } from "../shared/lekuka.js";
 import {
@@ -379,7 +380,7 @@ export async function registerRoutes(
     "verificationCode", "syncedWithFdms", "fdmsStatus", "submissionId",
     "fiscalDayNo", "receiptCounter", "receiptGlobalNo", "validationStatus",
     "lastValidationAttempt", "paidAmount", "journalEntryId", "shiftId",
-    "salesOrderId", "lockedBy", "lockedAt", "orderStatus", "orderNumber",
+    "salesOrderId", "sourcePickListId", "sourceQuotationId", "lockedBy", "lockedAt", "orderStatus", "orderNumber",
     "partnerId", "partnerSnapshot", "revenueSharePercent", "partnerShareAmount",
     "issuerShareAmount", "externalRef", "offlinePreviousHash", "offlineDate",
     "isPos", "tableId", "waiterId", "items",
@@ -1699,7 +1700,10 @@ export async function registerRoutes(
       const hasAccess = await checkCompanyAccess(storage, req.user, result.companyId);
       if (!hasAccess) return res.status(403).json({ message: "Forbidden" });
 
-      res.json(result);
+      const [linkedInvoice] = await db.select({ id: invoices.id, invoiceNumber: invoices.invoiceNumber, status: invoices.status })
+        .from(invoices).where(and(eq(invoices.companyId, result.companyId), eq(invoices.sourceQuotationId, id)))
+        .orderBy(desc(invoices.id)).limit(1);
+      res.json({ ...result, linkedInvoice });
     } catch (error: any) {
       res.status(500).json({ message: error.message });
     }
@@ -1942,7 +1946,7 @@ export async function registerRoutes(
         if (!current || current.salesOrderId || current.convertedAt || !isApprovedQuotationStatus(current.status)) {
           throw Object.assign(new Error("This quotation is no longer available for conversion."), { statusCode: 409 });
         }
-        const created = await storage.createInvoice(invoiceData as any, tx);
+        const created = await storage.createInvoice({ ...invoiceData, sourceQuotationId: id } as any, tx);
         await tx.update(quotations).set({ status: "invoiced", convertedAt: new Date() }).where(eq(quotations.id, id));
         return created;
       });
@@ -13815,7 +13819,11 @@ export async function registerRoutes(
       const requestedStatus = input.status ? String(input.status).toLowerCase() : currentStatus;
       const isIssueTransition = requestedStatus === "issued" &&
         DRAFT_INVOICE_STATUSES.has(currentStatus);
-      let draftNoteId: number | undefined;
+      const deliveryInvoice = Boolean(existingInvoice.sourcePickListId);
+      if (deliveryInvoice && Object.keys(req.body).some(key => !["status", "invoiceNumber"].includes(key))) {
+        return res.status(409).json({ message: "This invoice uses the customer and quantities from its delivery." });
+      }
+      let draftNoteId: number | undefined = deliveryInvoice && isIssueTransition ? invoiceId : undefined;
       if (isIssueTransition && currentStatus === "draft" &&
         (existingInvoice.transactionType === "CreditNote" || existingInvoice.transactionType === "DebitNote")) {
         const [journal] = await db.select({ id: journalEntries.id }).from(journalEntries).where(and(
@@ -13905,7 +13913,7 @@ export async function registerRoutes(
         companyId: existingInvoice.companyId,
         createdBy: existingInvoice.createdBy || userId,
         status: "issued",
-        branchId: requestBranchId ?? existingInvoice.branchId,
+        branchId: deliveryInvoice ? existingInvoice.branchId : requestBranchId ?? existingInvoice.branchId,
         issueDate: updateData.issueDate || existingInvoice.issueDate,
         dueDate: updateData.dueDate || existingInvoice.dueDate,
         items: computed.items,
@@ -14773,7 +14781,16 @@ export async function registerRoutes(
         ))
         .limit(1) : [];
 
-      res.json({ ...invoice, hasPostedJournal: activeJournal?.status === "POSTED" });
+      const [sourceOrder] = invoice.salesOrderId ? await db.select({
+        id: salesOrders.id, orderNumber: salesOrders.orderNumber, quotationId: salesOrders.quotationId,
+      }).from(salesOrders).where(and(eq(salesOrders.id, invoice.salesOrderId), eq(salesOrders.companyId, invoice.companyId))) : [];
+      const [sourceDelivery] = sourceOrder ? await db.select({
+        id: salesPickLists.id, pickNumber: salesPickLists.pickNumber, deliveryNumber: salesPickLists.deliveryNumber,
+      }).from(salesPickLists).where(and(
+        eq(salesPickLists.companyId, invoice.companyId), eq(salesPickLists.salesOrderId, sourceOrder.id),
+        invoice.sourcePickListId ? eq(salesPickLists.id, invoice.sourcePickListId) : eq(salesPickLists.status, "DISPATCHED"),
+      )).orderBy(desc(salesPickLists.id)).limit(1) : [];
+      res.json({ ...invoice, hasPostedJournal: activeJournal?.status === "POSTED", sourceOrder, sourceDelivery });
     } catch (err) {
       console.error(err);
       res.status(500).json({ message: "Failed to fetch invoice" });

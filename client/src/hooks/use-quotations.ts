@@ -18,7 +18,7 @@ export function useQuotations(companyId: number) {
 }
 
 export function useQuotation(id: number) {
-    return useQuery<Quotation & { items: any[]; customer: any }>({
+    return useQuery<Quotation & { items: any[]; customer: any; linkedInvoice?: { id: number; invoiceNumber: string; status: string | null } }>({
         queryKey: ["quotations", "detail", id],
         queryFn: async () => {
             const res = await apiFetch(`/api/quotations/${id}`);

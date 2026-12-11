@@ -1708,6 +1708,8 @@ export const invoices = pgTable("invoices", {
   branchId: integer("branch_id").references(() => branches.id), // Nullable for migration
   customerId: integer("customer_id").references(() => customers.id).notNull(),
   salesOrderId: integer("sales_order_id").references((): AnyPgColumn => salesOrders.id),
+  sourcePickListId: integer("source_pick_list_id").references((): AnyPgColumn => salesPickLists.id),
+  sourceQuotationId: integer("source_quotation_id").references((): AnyPgColumn => quotations.id),
   departmentId: integer("department_id").references(() => departments.id),
   costCenterId: integer("cost_center_id").references(() => costCenters.id),
   locationId: integer("location_id").references(() => inventoryLocations.id),
@@ -1956,6 +1958,8 @@ export const insertProductSchema = createInsertSchema(products).omit({ id: true,
 export const insertInvoiceSchema = createInsertSchema(invoices).omit({
   id: true,
   createdAt: true,
+  sourcePickListId: true,
+  sourceQuotationId: true,
 }).extend({
   invoiceNumber: z.string().optional(),
   fiscalDayNo: z.number().int().optional(),
@@ -2037,6 +2041,8 @@ export type InsertInvoiceItem = z.infer<typeof insertInvoiceItemSchema>;
 // API TYPES
 export type CreateInvoiceRequest = InsertInvoice & {
   items: InsertInvoiceItem[];
+  sourcePickListId?: number | null;
+  sourceQuotationId?: number | null;
 };
 
 export const insertCurrencySchema = createInsertSchema(currencies).omit({ id: true });

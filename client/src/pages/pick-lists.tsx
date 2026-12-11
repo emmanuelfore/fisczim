@@ -259,7 +259,11 @@ export default function PickListsPage() {
                       </td>
                       <td className="px-4 py-3">{statusBadge(pick.status)}</td>
                       <td className="px-4 py-3 text-xs text-slate-600">
-                        {pick.deliveryNumber && <div>DN: {pick.deliveryNumber}</div>}
+                        {pick.deliveryNumber && (
+                          <Link href={`/sales-orders/${pick.salesOrderId}#fulfilment`} className="font-medium text-primary hover:underline">
+                            Delivery {pick.deliveryNumber}
+                          </Link>
+                        )}
                         {pick.podReference && <div>POD: {pick.podReference}</div>}
                         {pick.recipientName && <div>Received: {pick.recipientName}</div>}
                         {pick.podAttachmentUrl && (

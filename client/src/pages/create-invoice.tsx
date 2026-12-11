@@ -95,6 +95,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
 import { apiFetch } from "@/lib/api";
 import { resolveMediaUrl } from "@/lib/media";
+import { useQuotationLogo } from "@/hooks/use-quotation-logo";
 
 
 type LineItem = {
@@ -450,6 +451,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
   const [newCustomerVatNumber, setNewCustomerVatNumber] = useState("");
   const [newCustomerAddress, setNewCustomerAddress] = useState("");
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const quotationLogo = useQuotationLogo(company?.logoUrl, isQuotation && isPreviewOpen);
   const [open, setOpen] = useState(false);
   const [unitPriceDraft, setUnitPriceDraft] = useState<{ lineId: string; value: string } | null>(null);
   const [openRowIndex, setOpenRowIndex] = useState<number | null>(null);
@@ -1207,6 +1209,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
   const previewCompany = company
     ? {
         ...company,
+        logoUrl: isQuotation ? quotationLogo.data : company.logoUrl,
         bankName,
         accountName,
         accountNumber,
@@ -1216,6 +1219,9 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
 
   if (!sourceId && /^(quote|quotation)$/i.test(searchParams.get("type") ?? "")) {
     return <Redirect to="/quotations/new" />;
+  }
+  if (existingInvoice?.sourcePickListId && isEditing) {
+    return <Redirect to={`/invoices/${existingInvoice.id}`} />;
   }
 
   return (
@@ -1245,6 +1251,9 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
             </Button>
             {quotation && sourceReady && existingQuotation && (
               <div className="ml-2 flex flex-wrap items-center gap-2">
+                {company?.logoUrl && (
+                  <img src={resolveMediaUrl(company.logoUrl)} alt={company.tradingName || company.name} className="h-10 w-20 object-contain object-left" />
+                )}
                 <h1 className="font-semibold">Quotation {existingQuotation.quotationNumber}</h1>
                 <StatusBadge status={existingQuotation.status ?? "draft"} />
               </div>
@@ -1305,6 +1314,11 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
             {existingQuotation?.salesOrderId && sourceReady && (
               <Button variant="outline" onClick={() => setLocation(`/sales-orders/${existingQuotation.salesOrderId}`)}>
                 View Sales Order
+              </Button>
+            )}
+            {existingQuotation?.linkedInvoice && sourceReady && (
+              <Button variant="outline" onClick={() => setLocation(`/invoices/${existingQuotation.linkedInvoice!.id}`)}>
+                View Invoice {existingQuotation.linkedInvoice.invoiceNumber}
               </Button>
             )}
             <Button
@@ -2918,11 +2932,15 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
       <Dialog open={isPreviewOpen} onOpenChange={setIsPreviewOpen}>
         <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
           <DialogHeader>
-            <DialogTitle>Document Preview</DialogTitle>
+            <DialogTitle>{isQuotation ? "Quotation Preview" : "Document Preview"}</DialogTitle>
           </DialogHeader>
           <div className="flex min-h-0 flex-1 flex-col gap-3">
             <div className="min-h-0 flex-1 overflow-hidden rounded-md border border-slate-200 bg-slate-100">
-              {previewCompany ? (
+              {quotationLogo.isLoading ? (
+                <div role="status" className="flex h-full items-center justify-center text-sm text-slate-600">
+                  Preparing quotation preview…
+                </div>
+              ) : previewCompany ? (
                 <PDFViewer width="100%" height="100%">
                   <InvoicePDF
                     invoice={previewInvoice}
@@ -2939,15 +2957,14 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                       Select a company to preview
                     </h3>
                     <p className="max-w-sm text-slate-500">
-                      The live invoice preview needs company details before it
-                      can render.
+                      The preview needs company details before it can render.
                     </p>
                   </div>
                 </div>
               )}
             </div>
             <div className="flex justify-end gap-2">
-              {previewCompany && (
+              {previewCompany && !quotationLogo.isLoading && (
                 <PDFDownloadLink
                   document={
                     <InvoicePDF
@@ -2957,7 +2974,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                       taxTypes={taxTypes.data}
                     />
                   }
-                  fileName={`Document-${Date.now()}.pdf`}
+                  fileName={isQuotation ? `Quotation-${documentNumber || "Draft"}.pdf` : `Document-${Date.now()}.pdf`}
                 >
                   {({ loading }) => (
                     <Button className="gap-2" disabled={loading}>

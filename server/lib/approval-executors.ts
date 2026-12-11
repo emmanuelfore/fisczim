@@ -389,7 +389,8 @@ export async function createInvoiceFromApproval(
     await storage.assertCustomerCreditWithinLimit(companyId, customerId!, invoiceTotal);
   }
 
-  if (data.salesOrderId !== undefined && data.salesOrderId !== null && data.salesOrderId !== "") {
+  const issuingDeliveryDraft = Boolean(data.sourcePickListId && payload.draftNoteId);
+  if (!issuingDeliveryDraft && data.salesOrderId !== undefined && data.salesOrderId !== null && data.salesOrderId !== "") {
     const salesOrderId = Number(data.salesOrderId);
     if (!Number.isInteger(salesOrderId) || salesOrderId <= 0) {
       throw new Error("The approval payload has an invalid sales order reference");
@@ -430,7 +431,7 @@ export async function createInvoiceFromApproval(
         if (!quote || quote.salesOrderId || !["approved", "accepted"].includes(quote.status || "")) {
           throw new Error("Quotation has already been converted or is unavailable");
         }
-        const created = await storage.createInvoice({ ...invoiceData, status: "draft" }, tx);
+        const created = await storage.createInvoice({ ...invoiceData, sourceQuotationId: quotationId, status: "draft" }, tx);
         await tx.update(quotations).set({ status: "invoiced", convertedAt: new Date() })
           .where(and(eq(quotations.id, quotationId), eq(quotations.companyId, companyId)));
         return created;
@@ -438,12 +439,12 @@ export async function createInvoiceFromApproval(
     : payload.draftNoteId === undefined
       ? await storage.createInvoice(invoiceData)
       : await storage.createInvoice(invoiceData, undefined, Number(payload.draftNoteId));
-  if (!(quotationId > 0)) await enqueueApprovedInvoiceFiscalization(invoice.id, companyId, userId);
+  if (!(quotationId > 0) && !issuingDeliveryDraft) await enqueueApprovedInvoiceFiscalization(invoice.id, companyId, userId);
 
   return {
     invoiceId: invoice.id,
     invoiceNumber: invoice.invoiceNumber,
-    message: quotationId > 0 ? "Draft invoice created from quotation" : "Invoice issued and queued for fiscalization",
+    message: quotationId > 0 ? "Draft invoice created from quotation" : issuingDeliveryDraft ? "Delivery invoice issued" : "Invoice issued and queued for fiscalization",
   };
 }
 

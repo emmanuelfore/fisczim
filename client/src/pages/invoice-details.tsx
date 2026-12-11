@@ -2,6 +2,8 @@ import { Layout } from "@/components/layout";
 import { cn } from "@/lib/utils";
 import { currencyLabel, formatCurrencyAmount } from "@shared/currency";
 import { isQuotationDocument } from "@shared/quotation-document";
+import { useQuotationLogo } from "@/hooks/use-quotation-logo";
+import { usePermissions } from "@/hooks/use-permissions";
 import { vehicleInvoiceDisbursements, vehicleDealTotals } from "@/lib/vehicle-invoice-costs";
 import {
   useInvoices,
@@ -109,6 +111,7 @@ export default function InvoiceDetailsPage() {
   const fa = useFiscalAuthority();
   const [, params] = useRoute("/invoices/:id");
   const [, setLocation] = useLocation();
+  const { canAccessPath } = usePermissions();
   const invoiceId = parseInt(params?.id || "0");
   const { data: invoice, isLoading } = useInvoice(invoiceId);
   const isQuotation = !!invoice && isQuotationDocument(invoice);
@@ -144,6 +147,9 @@ export default function InvoiceDetailsPage() {
 
   // ── Selected invoice (right pane) ─────────────────────────────────────────
   const { data: company } = useCompany(invoice?.companyId || 0);
+  const quotationLogo = useQuotationLogo(company?.logoUrl, isQuotation);
+  const pdfCompany = isQuotation && company ? { ...company, logoUrl: quotationLogo.data } : company;
+  const pdfInvoice = isQuotation && invoice ? { ...invoice, status: "quote" } : invoice;
   const { taxTypes } = useTaxConfig(invoice?.companyId || 0);
   const fiscalize = useFiscalizeInvoice();
   const { data: payments } = usePayments(invoiceId);
@@ -278,11 +284,13 @@ export default function InvoiceDetailsPage() {
       const invoiceNumber = invoice.invoiceNumber.startsWith("DRAFT")
         ? `INV-${Date.now().toString().slice(-6)}`
         : invoice.invoiceNumber;
-      await updateInvoice.mutateAsync({
+      const updated = await updateInvoice.mutateAsync({
         id: invoiceId,
         data: { status: "issued", invoiceNumber },
       });
-      toast({ title: "Invoice Issued" });
+      toast({ title: (updated as any).requiresApproval ? "Invoice submitted for approval" : "Invoice Issued" });
+    } catch {
+      // The update mutation displays the failure.
     } finally {
       setIsIssuing(false);
     }
@@ -317,8 +325,8 @@ export default function InvoiceDetailsPage() {
     try {
       const blob = await pdf(
         <InvoicePDF
-          invoice={invoice}
-          company={company}
+          invoice={pdfInvoice}
+          company={pdfCompany}
           customer={invoice.customer}
           qrCodeUrl={qrCodeDataUrl}
           taxTypes={taxTypes.data}
@@ -383,8 +391,8 @@ export default function InvoiceDetailsPage() {
     try {
       const blob = await pdf(
         <InvoicePDF
-          invoice={invoice}
-          company={company}
+          invoice={pdfInvoice}
+          company={pdfCompany}
           customer={invoice.customer}
           qrCodeUrl={qrCodeDataUrl}
           taxTypes={taxTypes.data}
@@ -867,10 +875,10 @@ export default function InvoiceDetailsPage() {
                     </DropdownMenu>
                     </>
                   )}
-                  {["issued", "paid", "fiscalized", "quote"].includes(
+                  {(isQuotation || ["issued", "paid", "fiscalized"].includes(
                     invoice.status || "",
-                  ) &&
-                    canPreview && (
+                  )) &&
+                    canPreview && !quotationLogo.isLoading && (
                       <>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
@@ -899,14 +907,14 @@ export default function InvoiceDetailsPage() {
                         <PDFDownloadLink
                           document={
                             <InvoicePDF
-                              invoice={invoice}
-                              company={company}
+                              invoice={pdfInvoice}
+                              company={pdfCompany}
                               customer={invoice.customer}
                               qrCodeUrl={qrCodeDataUrl}
                               taxTypes={taxTypes.data}
                             />
                           }
-                          fileName={`${isCreditNote ? "CreditNote" : invoice.status === 'quote' ? "Quotation" : "Invoice"}-${invoice.invoiceNumber}.pdf`}
+                          fileName={`${isCreditNote ? "CreditNote" : isQuotation ? "Quotation" : "Invoice"}-${invoice.invoiceNumber}.pdf`}
                         >
                           {({ loading }) => (
                             <Button
@@ -935,7 +943,7 @@ export default function InvoiceDetailsPage() {
                     <DropdownMenuContent align="end">
                       <DropdownMenuLabel>Actions</DropdownMenuLabel>
                       <DropdownMenuSeparator />
-                      {canIssueDraft && (
+                      {canIssueDraft && !invoice.sourcePickListId && (
                         <DropdownMenuItem
                           onClick={() =>
                             setLocation(`/invoices/new?edit=${invoiceId}`)
@@ -953,7 +961,7 @@ export default function InvoiceDetailsPage() {
                           Edit Quotation
                         </DropdownMenuItem>
                       )}
-                      {!isQuotation && ["issued", "partial", "paid", "fiscalized"].includes(invoice.status || "") && (
+                      {!isQuotation && !invoice.sourcePickListId && ["issued", "partial", "paid", "fiscalized"].includes(invoice.status || "") && (
                           <DropdownMenuItem
                             onClick={() =>
                               setLocation(`/invoices/new?edit=${invoiceId}`)
@@ -992,12 +1000,34 @@ export default function InvoiceDetailsPage() {
                 </div>
               </div>
 
+              {(invoice.sourceOrder || invoice.sourceQuotationId) && (
+                <div className="flex flex-wrap items-center gap-2 px-4 pt-2 text-xs">
+                  {(invoice.sourceQuotationId || invoice.sourceOrder?.quotationId) && canAccessPath("/quotations") && (
+                    <Button asChild variant="outline" size="sm">
+                      <Link href={`/quotations/${invoice.sourceQuotationId || invoice.sourceOrder?.quotationId}`}>Source Quotation</Link>
+                    </Button>
+                  )}
+                  {invoice.sourceOrder && canAccessPath("/sales-orders") && (
+                    <Button asChild variant="outline" size="sm">
+                      <Link href={`/sales-orders/${invoice.sourceOrder.id}`}>Sales order {invoice.sourceOrder.orderNumber}</Link>
+                    </Button>
+                  )}
+                  {invoice.sourceOrder && invoice.sourceDelivery && canAccessPath("/sales-orders") && (
+                    <Button asChild variant="outline" size="sm">
+                      <Link href={`/sales-orders/${invoice.sourceOrder.id}#fulfilment`}>
+                        {invoice.sourceDelivery.deliveryNumber ? `Delivery ${invoice.sourceDelivery.deliveryNumber}` : `Pick list ${invoice.sourceDelivery.pickNumber}`}
+                      </Link>
+                    </Button>
+                  )}
+                </div>
+              )}
+
               {/* Validation banners */}
               {!isQuotation && (invoice as any)?.validationErrors?.length > 0 && (
                 <div className="px-4 pt-2 shrink-0">
                   <ValidationErrorsDisplay
                     errors={(invoice as any).validationErrors}
-                    onEdit={["draft", "issued", "partial", "paid", "fiscalized"].includes(invoice.status || "")
+                    onEdit={!invoice.sourcePickListId && ["draft", "issued", "partial", "paid", "fiscalized"].includes(invoice.status || "")
                       ? () => setLocation(`/invoices/new?edit=${invoiceId}`)
                       : undefined}
                     onResubmit={!invoice.syncedWithFdms && !invoice.fiscalCode &&

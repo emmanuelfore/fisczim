@@ -308,7 +308,13 @@ export const api = {
       method: 'GET' as const,
       path: '/api/invoices/:id',
       responses: {
-        200: z.custom<typeof invoices.$inferSelect & { items: any[]; customer?: typeof customers.$inferSelect; hasPostedJournal?: boolean }>(),
+        200: z.custom<typeof invoices.$inferSelect & {
+          items: any[];
+          customer?: typeof customers.$inferSelect;
+          hasPostedJournal?: boolean;
+          sourceOrder?: { id: number; orderNumber: string; quotationId: number | null };
+          sourceDelivery?: { id: number; pickNumber: string; deliveryNumber: string | null };
+        }>(),
         404: errorSchemas.notFound,
       }
     },

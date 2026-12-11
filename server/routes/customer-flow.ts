@@ -539,6 +539,8 @@ export function createCustomerFlowRouter(requireAuth: any) {
     const items = order.items.map((item: any) => {
       const remaining = Math.max(Number(item.quantity || 0) - Number(item.invoicedQuantity || 0), 0);
       const saved = pickListItems.find((p: any) => p.salesOrderItemId === item.id);
+      const pickedQuantity = saved ? Number(saved.pickedQuantity || 0) : Number(item.pickedQuantity || 0);
+      const deliveredQuantity = pickList?.status === "DISPATCHED" && saved ? pickedQuantity : 0;
       const stock = stockByProduct.get(item.productId) || { available: 0, onHand: 0 };
       return {
         salesOrderItemId: item.id,
@@ -549,7 +551,10 @@ export function createCustomerFlowRouter(requireAuth: any) {
         orderedQuantity: Number(item.quantity || 0),
         invoicedQuantity: Number(item.invoicedQuantity || 0),
         remainingQuantity: remaining,
-        pickedQuantity: saved ? Number(saved.pickedQuantity || 0) : Number(item.pickedQuantity || 0),
+        pickedQuantity,
+        deliveredQuantity,
+        remainingToDeliver: Math.max(Number(item.quantity) - deliveredQuantity, 0),
+        availableToInvoice: activeInvoice ? 0 : Math.min(remaining, Math.max(deliveredQuantity - Number(item.invoicedQuantity), 0)),
         availableQuantity: stock.available,
         onHandQuantity: stock.onHand,
         pickListItemId: saved?.id ?? null,
@@ -582,6 +587,69 @@ export function createCustomerFlowRouter(requireAuth: any) {
       res.json(data);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
+    }
+  });
+
+  router.post("/sales-orders/:id/draft-invoice", requireAuth, async (req, res) => {
+    try {
+      const companyId = await companyFor(req, res);
+      if (!companyId || !await requireAction(req, res, companyId, "invoices.create")) return;
+      const orderId = Number(req.params.id);
+      if (!Number.isInteger(orderId) || orderId <= 0) return res.status(400).json({ error: "Invalid sales order" });
+      const result = await db.transaction(async tx => {
+        const [order] = await tx.select().from(salesOrders)
+          .where(and(eq(salesOrders.companyId, companyId), eq(salesOrders.id, orderId))).for("update");
+        const fail = (message: string, statusCode = 409) => Object.assign(new Error(message), { statusCode });
+        if (!order) throw fail("Sales order not found", 404);
+        if (isBlockedForFulfilment(order) || ["cancelled", "closed"].includes(order.status ?? "")) {
+          throw fail("This sales order is unavailable for invoicing");
+        }
+        const [existing] = await tx.select().from(invoices).where(and(
+          eq(invoices.companyId, companyId), eq(invoices.salesOrderId, orderId),
+          sql`coalesce(${invoices.status}, '') <> 'cancelled'`,
+        )).limit(1);
+        if (existing) return { ...existing, alreadyExists: true };
+
+        const [delivery] = await tx.select().from(salesPickLists).where(and(
+          eq(salesPickLists.companyId, companyId), eq(salesPickLists.salesOrderId, orderId),
+          eq(salesPickLists.status, "DISPATCHED"),
+        )).orderBy(desc(salesPickLists.id)).limit(1);
+        if (!delivery) throw fail("Dispatch the order before creating a draft invoice");
+
+        const rows = await tx.select({ line: salesOrderItems, delivered: salesPickListItems.pickedQuantity })
+          .from(salesPickListItems)
+          .innerJoin(salesOrderItems, and(eq(salesOrderItems.id, salesPickListItems.salesOrderItemId), eq(salesOrderItems.salesOrderId, orderId)))
+          .where(eq(salesPickListItems.pickListId, delivery.id)).orderBy(salesOrderItems.id);
+        let subtotal = 0;
+        let tax = 0;
+        const items = rows.flatMap(({ line, delivered }) => {
+          const quantity = Math.min(Number(delivered), Number(line.quantity)) - Number(line.invoicedQuantity);
+          if (quantity <= 0) return [];
+          const amount = Math.round(quantity * Number(line.unitPrice) * 100) / 100;
+          subtotal += amount;
+          tax += Math.round(amount * Number(line.taxRate)) / 100;
+          return [{
+            productId: line.productId, description: line.description, quantity: quantity.toFixed(2),
+            unitPrice: line.unitPrice, taxRate: line.taxRate, taxTypeId: line.taxTypeId, lineTotal: amount.toFixed(2),
+          }];
+        });
+        if (!items.length) throw fail("There are no delivered quantities left to invoice");
+        if (!order.customerId) throw fail("Assign a customer before creating an invoice");
+        const [draft] = await tx.insert(invoices).values({
+          companyId, salesOrderId: order.id, sourcePickListId: delivery.id, customerId: order.customerId,
+          branchId: order.branchId, departmentId: order.departmentId, costCenterId: order.costCenterId,
+          locationId: delivery.locationId ?? order.locationId, currency: order.currency || "USD",
+          invoiceNumber: `DRAFT-SO-${order.id}-${Date.now()}`, issueDate: new Date(),
+          dueDate: new Date(Date.now() + 30 * 86400000), subtotal: subtotal.toFixed(2), taxAmount: tax.toFixed(2),
+          total: (subtotal + tax).toFixed(2), transactionType: "FiscalInvoice", status: "draft",
+          isFiscalized: false, createdBy: req.user?.id,
+        }).returning();
+        await tx.insert(invoiceItems).values(items.map(item => ({ ...item, invoiceId: draft.id })));
+        return { ...draft, alreadyExists: false };
+      });
+      res.status(result.alreadyExists ? 200 : 201).json(result);
+    } catch (error: any) {
+      res.status(error.statusCode || (error.code === "23505" ? 409 : 500)).json({ error: error.message });
     }
   });
 

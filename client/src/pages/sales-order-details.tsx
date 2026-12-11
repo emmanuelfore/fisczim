@@ -1,6 +1,6 @@
 import { Layout } from "@/components/layout";
 import { useSalesOrder, useApproveSalesOrder, useRecordLayByPayment, useReceiveGoods } from "@/hooks/use-sales-orders";
-import { useParams, useLocation } from "wouter";
+import { Link, useParams, useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/status-badge";
@@ -30,6 +30,7 @@ import { QuantityInput } from "@/components/ui/quantity-input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
+import { usePermissions } from "@/hooks/use-permissions";
 
 
 export default function SalesOrderDetailsPage() {
@@ -47,8 +48,7 @@ export default function SalesOrderDetailsPage() {
   const [recipientName, setRecipientName] = useState("");
   const [podReference, setPodReference] = useState("");
   const [podAttachmentUrl, setPodAttachmentUrl] = useState("");
-  const [isInvoicing, setIsInvoicing] = useState(false);
-  const [invoiceItems, setInvoiceItems] = useState<any[]>([]);
+  const [isCreatingDraft, setIsCreatingDraft] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
   const [approvalAction, setApprovalAction] = useState<'approve' | 'reject'>('approve');
   const [approvalNotes, setApprovalNotes] = useState("");
@@ -58,6 +58,7 @@ export default function SalesOrderDetailsPage() {
   const [paymentMethod, setPaymentMethod] = useState("Cash");
   const [paymentReference, setPaymentReference] = useState("");
   const { toast } = useToast();
+  const { can, canAccessPath } = usePermissions();
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
 
@@ -129,20 +130,11 @@ export default function SalesOrderDetailsPage() {
     }
     setPickQuantities(quantities);
     setPickLocationId(data?.locationId ? String(data.locationId) : "");
+    setDeliveryNumber(data?.pickList?.deliveryNumber ?? "");
+    setRecipientName(data?.pickList?.recipientName ?? "");
     setPodReference(data?.pickList?.podReference ?? "");
     setPodAttachmentUrl(data?.pickList?.podAttachmentUrl ?? "");
     setIsPicking(true);
-  };
-
-  const openInvoiceDialog = () => {
-    const defaults = (fulfillment?.items || [])
-      .filter((item: any) => Number(item.pickedQuantity) > 0)
-      .map((item: any) => ({
-        id: item.salesOrderItemId,
-        qty: String(Math.max(Number(item.pickedQuantity) - Number(item.invoicedQuantity), 0)),
-      }));
-    setInvoiceItems(defaults);
-    setIsInvoicing(true);
   };
 
   const handlePreparePickList = async () => {
@@ -209,44 +201,22 @@ export default function SalesOrderDetailsPage() {
     }
   };
 
-  const handleInvoice = async () => {
+  const handleCreateDraft = async () => {
+    setIsCreatingDraft(true);
     try {
-      const itemsToInvoice = (fulfillment?.items || [])
-        .filter((item: any) => Number(invoiceItems.find(i => i.id === item.salesOrderItemId)?.qty || 0) > 0)
-        .map((item: any) => ({
-          salesOrderItemId: item.salesOrderItemId,
-          quantityToInvoice: Number(invoiceItems.find(i => i.id === item.salesOrderItemId)?.qty || 0),
-        }));
-
-      if (itemsToInvoice.length === 0) throw new Error("Select at least one item to invoice.");
-
-      const res = await apiFetch(`/api/invoices/from-sales-order`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ salesOrderId: order.id, itemsToInvoice })
-      });
-
+      const res = await apiFetch(`/api/sales-orders/${id}/draft-invoice`, { method: "POST" });
       const invoice = await res.json();
-      if (res.status === 202) {
-        toast({
-          title: "Invoice Sent for Approval",
-          description: invoice.message || "Invoice issuance was submitted for approval. No invoice was created yet.",
-        });
-        setIsInvoicing(false);
-        await refreshOrder();
-        return;
-      }
-      if (!res.ok) throw new Error(invoice.error || "Failed to invoice");
-
-      toast({
-        title: invoice.alreadyExists ? "Existing Invoice Opened" : "Invoice Generated",
-        description: invoice.alreadyExists ? "This sales order already had an invoice, so no duplicate was created." : undefined,
-      });
-      setIsInvoicing(false);
-      await refreshOrder();
+      if (!res.ok) throw new Error(invoice.error || "Could not create a draft invoice");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["/api/companies/:companyId/invoices"] }),
+        refreshOrder(),
+      ]);
+      toast({ title: invoice.alreadyExists ? "Linked invoice opened" : "Draft invoice created" });
       setLocation(`/invoices/${invoice.id}`);
-    } catch (e: any) {
-      toast({ title: "Error", description: e.message, variant: "destructive" });
+    } catch (error) {
+      toast({ title: "Could not create draft invoice", description: error instanceof Error ? error.message : undefined, variant: "destructive" });
+    } finally {
+      setIsCreatingDraft(false);
     }
   };
 
@@ -282,13 +252,13 @@ export default function SalesOrderDetailsPage() {
               </Button>
             )}
             
-            {order.status !== "closed" && order.status !== "invoiced" && (
+            {order.status !== "closed" && order.status !== "invoiced" && fulfillment?.pickList?.status !== "DISPATCHED" && (
               <Button variant="outline" size="sm" onClick={() => setLocation(`/sales-orders/${id}/edit`)} className="h-9 gap-1.5 font-medium border-slate-300 text-slate-700 hover:bg-slate-50">
                 Edit Order
               </Button>
             )}
 
-            {fulfillment?.activeInvoice ? (
+            {fulfillment?.activeInvoice && canAccessPath("/invoices") && (
               <Button
                 variant="outline"
                 size="sm"
@@ -298,7 +268,7 @@ export default function SalesOrderDetailsPage() {
                 <FileText className="h-4 w-4" />
                 View Invoice {fulfillment.activeInvoice.invoiceNumber}
               </Button>
-            ) : (
+            )}
               <Button
                 variant="outline"
                 size="sm"
@@ -313,14 +283,6 @@ export default function SalesOrderDetailsPage() {
                     ? "View Pick List"
                     : "Order Picking"}
               </Button>
-            )}
-
-            {!fulfillment?.activeInvoice && fulfillment?.pickList?.status !== "DISPATCHED" && (
-              <Button variant="default" size="sm" disabled className="h-9 gap-1.5 font-medium opacity-50" title="Dispatch the order before invoicing">
-                <FileText className="h-4 w-4" />
-                Generate Invoice
-              </Button>
-            )}
 
             <Dialog open={isPicking} onOpenChange={setIsPicking}>
               <DialogContent className="max-w-3xl">
@@ -351,7 +313,7 @@ export default function SalesOrderDetailsPage() {
                 <div className="grid gap-4 py-4">
                   <div className="grid gap-2">
                     <Label>Pick from warehouse</Label>
-                    <Select value={pickLocationId} onValueChange={setPickLocationId}>
+                    <Select value={pickLocationId} onValueChange={setPickLocationId} disabled={fulfillment?.pickList?.status === "DISPATCHED"}>
                       <SelectTrigger><SelectValue placeholder="Select warehouse" /></SelectTrigger>
                       <SelectContent>
                         {(fulfillment?.locations || []).map((location: any) => (
@@ -390,6 +352,7 @@ export default function SalesOrderDetailsPage() {
                                 className="ml-auto h-8 w-24 text-right"
                                 min="0"
                                 max={item.remainingQuantity}
+                                readOnly={fulfillment?.pickList?.status === "DISPATCHED"}
                                 value={pickQuantities[item.salesOrderItemId] ?? "0"}
                                 onChange={(e) => setPickQuantities(prev => ({
                                   ...prev,
@@ -446,66 +409,11 @@ export default function SalesOrderDetailsPage() {
               </DialogContent>
             </Dialog>
 
-            {!fulfillment?.activeInvoice && fulfillment?.pickList?.status === "DISPATCHED" && (
-              <>
-              <Button
-                variant="default"
-                size="sm"
-                onClick={openInvoiceDialog}
-                className="h-9 gap-1.5 font-medium bg-primary hover:bg-primary/90"
-              >
+            {can("invoices.create") && fulfillment?.items.some((item: { availableToInvoice: number }) => item.availableToInvoice > 0) && (
+              <Button size="sm" onClick={handleCreateDraft} disabled={isCreatingDraft} className="h-9 gap-1.5">
                 <FileText className="h-4 w-4" />
-                Generate Invoice
+                {isCreatingDraft ? "Creating Draft…" : "Create Draft Invoice"}
               </Button>
-              <Dialog open={isInvoicing} onOpenChange={setIsInvoicing}>
-                <DialogContent className="max-w-xl">
-                  <DialogHeader>
-                    <DialogTitle>Generate Invoice</DialogTitle>
-                    <p className="text-sm text-slate-500 mt-1">Invoice only the quantities that were picked and dispatched.</p>
-                  </DialogHeader>
-                  <div className="grid gap-4 py-4">
-                    <table className="w-full text-sm text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-slate-200">
-                          <th className="py-2 text-slate-500 font-semibold">Item</th>
-                          <th className="py-2 text-slate-500 font-semibold text-center">Picked</th>
-                          <th className="py-2 text-slate-500 font-semibold text-center">Invoiced</th>
-                          <th className="py-2 text-slate-500 font-semibold text-right">Qty to Invoice</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {(fulfillment?.items || []).filter((item: any) => Number(item.pickedQuantity) > 0).map((item: any) => (
-                          <tr key={item.salesOrderItemId} className="border-b border-slate-100 last:border-0">
-                            <td className="py-3 font-medium text-slate-900">{item.description}</td>
-                            <td className="py-3 text-center">{item.pickedQuantity}</td>
-                            <td className="py-3 text-center text-slate-500">{item.invoicedQuantity}</td>
-                            <td className="py-3 text-right">
-                              <QuantityInput
-                                type="number"
-                                className="ml-auto h-8 w-24 text-right"
-                                defaultValue={String(Math.max(Number(item.pickedQuantity) - Number(item.invoicedQuantity), 0))}
-                                max={Number(item.pickedQuantity) - Number(item.invoicedQuantity)}
-                                min="0"
-                                onChange={(e) => {
-                                  setInvoiceItems(prev => {
-                                    const existing = prev.filter(i => i.id !== item.salesOrderItemId);
-                                    return [...existing, { id: item.salesOrderItemId, qty: e.target.value }];
-                                  });
-                                }}
-                              />
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <DialogFooter>
-                    <Button variant="outline" onClick={() => setIsInvoicing(false)}>Cancel</Button>
-                    <Button onClick={handleInvoice}>Generate Invoice</Button>
-                  </DialogFooter>
-                </DialogContent>
-              </Dialog>
-              </>
             )}
 
             <Button variant="outline" size="sm" onClick={() => window.print()} className="h-9 gap-1.5 font-medium border-slate-300 text-slate-700 hover:bg-slate-50 ml-2">
@@ -514,6 +422,46 @@ export default function SalesOrderDetailsPage() {
             </Button>
           </div>
         </div>
+
+        <section id="fulfilment" className="space-y-3 border-b border-slate-100 bg-white px-4 py-4 print:hidden sm:px-6">
+          <h2 className="font-semibold">Linked documents and quantities</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            {order.quotationId && canAccessPath("/quotations") && (
+              <Button asChild size="sm" variant="outline">
+                <Link href={`/quotations/${order.quotationId}`}>Source Quotation</Link>
+              </Button>
+            )}
+            {fulfillment?.pickList && (
+              <Button size="sm" variant="outline" onClick={openPickList}>Pick list {fulfillment.pickList.pickNumber}</Button>
+            )}
+            {fulfillment?.pickList?.deliveryNumber && (
+              <Button size="sm" variant="outline" onClick={openPickList}>Delivery {fulfillment.pickList.deliveryNumber}</Button>
+            )}
+          </div>
+          {fulfillment?.items.length > 0 && (
+            <div className="overflow-x-auto rounded-lg border">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-slate-700">
+                  <tr>
+                    {["Item", "Ordered", "Picked", "Delivered", "Invoiced", "To deliver", "To invoice"].map(label => (
+                      <th key={label} scope="col" className="whitespace-nowrap px-3 py-2">{label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {fulfillment.items.map((item: any) => (
+                    <tr key={item.salesOrderItemId}>
+                      <th scope="row" className="px-3 py-2 font-medium">{item.description}</th>
+                      {[item.orderedQuantity, fulfillment.pickList?.status === "DRAFT" ? 0 : item.pickedQuantity, item.deliveredQuantity, item.invoicedQuantity, item.remainingToDeliver, item.remainingQuantity].map((quantity, i) => (
+                        <td key={i} className="px-3 py-2 tabular-nums">{quantity}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
         {/* Fulfilment progress — standard ERP order-to-invoice flow */}
         <div className="px-6 py-4 border-b border-slate-100 bg-white print:hidden">
@@ -526,7 +474,7 @@ export default function SalesOrderDetailsPage() {
             ].map((step, idx, arr) => {
               const pickStatus = fulfillment?.pickList?.status;
               const currentIndex =
-                fulfillment?.activeInvoice ? 3
+                fulfillment?.items.some((item: { invoicedQuantity: number }) => item.invoicedQuantity > 0) ? 3
                 : pickStatus === "DISPATCHED" || order.status === "dispatched" ? 2
                 : pickStatus === "PICKED" || order.status === "picked" ? 1
                 : 0;

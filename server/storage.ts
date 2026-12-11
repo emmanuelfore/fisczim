@@ -68,6 +68,7 @@ import {
   payrollRuns,
   inventoryLocations,
   inventoryLocationStocks,
+  salesOrders, salesOrderItems, salesPickLists, salesPickListItems,
   payrollElements, payrollCalculationAudits,
   type PayrollElement, type InsertPayrollElement,
   type PayrollCalculationAudit, type InsertPayrollCalculationAudit,
@@ -2023,6 +2024,7 @@ export class DatabaseStorage implements IStorage {
           : (invoiceData.issueDate ? new Date(new Date(invoiceData.issueDate).getTime() + 7 * 24 * 60 * 60 * 1000) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)),
       };
       const isNote = invoiceData.transactionType === "CreditNote" || invoiceData.transactionType === "DebitNote";
+      const fromDelivery = Boolean(invoiceData.sourcePickListId);
       let invoice: Invoice;
       if (draftNoteId !== undefined) {
         const [draft] = await tx.select().from(invoices).where(and(
@@ -2035,13 +2037,39 @@ export class DatabaseStorage implements IStorage {
           eq(journalEntries.referenceId, String(draftNoteId)),
           ne(journalEntries.status, "VOID"),
         )).limit(1);
-        if (!isNote || invoiceData.status !== "issued" || draft?.status !== "draft" ||
+        if ((!isNote && !fromDelivery) || invoiceData.status !== "issued" || draft?.status !== "draft" ||
+          (draft.sourcePickListId ?? null) !== (invoiceData.sourcePickListId ?? null) ||
           draft.transactionType !== invoiceData.transactionType || posted || invoiceFiscalEvidence(draft).length) {
-          throw Object.assign(new Error("This note can no longer be issued from draft."), { statusCode: 409 });
+          throw Object.assign(new Error("This document can no longer be issued from draft."), { statusCode: 409 });
+        }
+        if (fromDelivery) {
+          const [order] = await tx.select().from(salesOrders).where(and(
+            eq(salesOrders.id, draft.salesOrderId!), eq(salesOrders.companyId, draft.companyId),
+          )).for("update");
+          const [delivery] = await tx.select().from(salesPickLists).where(and(
+            eq(salesPickLists.id, draft.sourcePickListId!), eq(salesPickLists.salesOrderId, draft.salesOrderId!),
+            eq(salesPickLists.companyId, draft.companyId), eq(salesPickLists.status, "DISPATCHED"),
+          ));
+          if (!order || !delivery || ["cancelled", "closed"].includes(order.status ?? "") ||
+              ["pending", "rejected"].includes(order.approvalStatus ?? "none")) {
+            throw Object.assign(new Error("The originating delivery is no longer available."), { statusCode: 409 });
+          }
+          const rows = await tx.select({ line: salesOrderItems, delivered: salesPickListItems.pickedQuantity })
+            .from(salesPickListItems)
+            .innerJoin(salesOrderItems, and(eq(salesOrderItems.id, salesPickListItems.salesOrderItemId), eq(salesOrderItems.salesOrderId, order.id)))
+            .where(eq(salesPickListItems.pickListId, delivery.id));
+          for (const { line, delivered } of rows) {
+            const invoicedQuantity = Math.max(Number(line.invoicedQuantity), Math.min(Number(line.quantity), Number(delivered)));
+            await tx.update(salesOrderItems).set({ invoicedQuantity: invoicedQuantity.toFixed(2) }).where(eq(salesOrderItems.id, line.id));
+          }
+          const [remaining] = await tx.select({ id: salesOrderItems.id }).from(salesOrderItems).where(and(
+            eq(salesOrderItems.salesOrderId, order.id), sql`${salesOrderItems.invoicedQuantity} < ${salesOrderItems.quantity}`,
+          )).limit(1);
+          await tx.update(salesOrders).set({ status: remaining ? "partially_invoiced" : "invoiced" }).where(eq(salesOrders.id, order.id));
         }
         [invoice] = await tx.update(invoices).set({
           ...invoiceValues,
-          invoiceNumber: draft.invoiceNumber,
+          invoiceNumber: fromDelivery ? invoiceData.invoiceNumber : draft.invoiceNumber,
           createdAt: undefined,
           lockedAt: undefined,
           lastValidationAttempt: undefined,
@@ -2232,7 +2260,12 @@ export class DatabaseStorage implements IStorage {
         for (const item of items) {
           let cogsAmount: number | null = null;
 
-          if (item.productId) {
+          if (item.productId && fromDelivery) {
+            // Dispatch already removed the stock. Recognise its cost at issue.
+            const [product] = await tx.select({ costPrice: products.costPrice }).from(products)
+              .where(and(eq(products.id, item.productId), eq(products.companyId, invoice.companyId)));
+            cogsAmount = this.roundMoney(Number(product?.costPrice ?? 0) * Number(item.quantity));
+          } else if (item.productId) {
             const [product] = await tx.select().from(products).where(eq(products.id, item.productId));
 
             let actualQuantity = parseFloat(item.quantity.toString());

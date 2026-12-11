@@ -377,7 +377,7 @@ export interface IStorage {
   getInvoice(id: number): Promise<(Invoice & { items: (InvoiceItem & { product?: Product })[]; customer?: Customer; validationErrors?: any[]; relatedInvoiceNumber?: string; relatedInvoiceDate?: Date | null; relatedFiscalCode?: string; relatedReceiptGlobalNo?: number; relatedReceiptCounter?: number; vehicle?: any; vehicleCosts?: any[] }) | undefined>;
   createQuotation(data: InsertQuotation & { items: InsertQuotationItem[] }): Promise<Quotation>;
 
-  updateQuotation(id: number, data: Partial<InsertQuotation> & { items?: InsertQuotationItem[] }): Promise<Quotation>;
+  updateQuotation(id: number, data: Partial<InsertQuotation> & { items?: InsertQuotationItem[] }, reviseIssued?: boolean): Promise<Quotation>;
   deleteQuotation(id: number): Promise<void>;
   getNextQuotationNumber(companyId: number): Promise<string>;
 
@@ -4947,15 +4947,20 @@ export class DatabaseStorage implements IStorage {
     });
   }
 
-  async updateQuotation(id: number, data: Partial<InsertQuotation> & { items?: InsertQuotationItem[] }): Promise<Quotation> {
+  async updateQuotation(id: number, data: Partial<InsertQuotation> & { items?: InsertQuotationItem[] }, reviseIssued = false): Promise<Quotation> {
     return await db.transaction(async (tx) => {
       const { items, ...quotationData } = data;
-      const [existing] = await tx.select().from(quotations).where(eq(quotations.id, id)).limit(1);
+      const [existing] = await tx.select().from(quotations).where(eq(quotations.id, id)).for("update");
       if (!existing) throw new Error("Quotation not found");
 
       const terminal = new Set(["approved", "accepted", "invoiced"]);
+      const canRevise = reviseIssued && ["approved", "issued", "sent"].includes(existing.status ?? "") &&
+        !existing.salesOrderId && !existing.convertedAt;
+      if (reviseIssued && !canRevise) {
+        throw Object.assign(new Error("This quotation is no longer available for revision."), { statusCode: 409 });
+      }
       const commercialFields = ["items", "subtotal", "taxAmount", "total", "taxInclusive", "customerId", "quantity", "unitPrice"];
-      if (terminal.has(String(existing.status || "").toLowerCase())
+      if (!canRevise && terminal.has(String(existing.status || "").toLowerCase())
           && commercialFields.some((field) => (data as any)[field] !== undefined)) {
         throw new Error(`Quotation is ${existing.status} and can no longer be edited`);
       }
@@ -4984,7 +4989,7 @@ export class DatabaseStorage implements IStorage {
 
       const [updated] = await tx
         .update(quotations)
-        .set(nextQuotationData)
+        .set(canRevise ? { ...nextQuotationData, status: "draft" } : nextQuotationData)
         .where(and(eq(quotations.id, id), eq(quotations.companyId, existing.companyId)))
         .returning();
 

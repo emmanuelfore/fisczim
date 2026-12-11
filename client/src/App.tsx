@@ -831,6 +831,9 @@ function Router() {
       <Route path="/quotations/new">
         {() => <ProtectedRoute component={CreateQuotationPage} />}
       </Route>
+      <Route path="/quotations/:id">
+        {() => <ProtectedRoute component={CreateQuotationPage} />}
+      </Route>
       <Route path="/recurring">
         {() => <ProtectedRoute component={RecurringInvoicesPage} />}
       </Route>

@@ -8,11 +8,10 @@ import { Plus, Search, ClipboardList } from "lucide-react";
 import { DeleteButton } from "@/components/delete-button";
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/status-badge";
-import { Link, useLocation } from "wouter";
+import { Link } from "wouter";
 import { Card, CardContent } from "@/components/ui/card";
 import { useState } from "react";
 import { PageHeader } from "@/components/page-header";
-import { apiFetch } from "@/lib/api";
 
 export default function QuotationsPage() {
   const selectedCompanyId = parseInt(
@@ -22,7 +21,6 @@ export default function QuotationsPage() {
   const deleteQuotation = useDeleteQuotation();
   const [searchTerm, setSearchTerm] = useState("");
   const [earlierPage, setEarlierPage] = useState(1);
-  const [, setLocation] = useLocation();
   const { data: earlierQuotations } = useInvoices(selectedCompanyId, {
     documentScope: "quotation",
     search: searchTerm || undefined,
@@ -30,22 +28,6 @@ export default function QuotationsPage() {
     limit: 20,
   });
   const earlierRows: (Invoice & { customer?: Customer })[] = earlierQuotations?.data ?? [];
-
-  const handleConvertToOrder = async (id: number, status: string | null) => {
-    try {
-      const res = await apiFetch("/api/sales-orders/from-quotation", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ quotationId: id })
-      });
-      if (!res.ok) throw new Error("Conversion failed");
-      const data = await res.json();
-      setLocation(`/sales-orders/${data.id}`);
-    } catch (err) {
-      console.error(err);
-      alert(err instanceof Error ? err.message : "Failed to convert quotation to sales order.");
-    }
-  };
 
   const filteredQuotations = quotations?.filter(
     (quote) =>
@@ -127,14 +109,9 @@ export default function QuotationsPage() {
                     </div>
                   </div>
                   <div className="flex justify-end gap-2 mt-2 pt-3 border-t border-slate-100">
-                    <Button variant="outline" size="sm" onClick={() => handleConvertToOrder(quote.id, quote.status ?? null)} className="h-8 rounded-lg text-slate-600">
-                      Convert
+                    <Button asChild variant="outline" size="sm" className="h-8 rounded-lg text-slate-600">
+                      <Link href={`/quotations/${quote.id}`}>Open Quotation</Link>
                     </Button>
-                    <Link href={`/quotations/new?edit=${quote.id}`}>
-                      <Button variant="ghost" size="sm" className="h-8 rounded-lg text-slate-600">
-                        Edit
-                      </Button>
-                    </Link>
                     <DeleteButton
                       title="Delete Quotation"
                       description="Are you sure you want to delete this quotation? This action cannot be undone."
@@ -218,15 +195,10 @@ export default function QuotationsPage() {
                         <StatusBadge status={quote.status!} />
                       </td>
                       <td className="data-table-cell text-right">
-                        <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <Button variant="outline" size="sm" onClick={() => handleConvertToOrder(quote.id, quote.status ?? null)}>
-                            Convert to Order
+                        <div className="flex justify-end gap-2">
+                          <Button asChild variant="outline" size="sm">
+                            <Link href={`/quotations/${quote.id}`}>Open Quotation</Link>
                           </Button>
-                          <Link href={`/quotations/new?edit=${quote.id}`}>
-                            <Button variant="ghost" size="sm">
-                              Edit
-                            </Button>
-                          </Link>
                           <DeleteButton
                             title="Delete Quotation"
                             description="Are you sure you want to delete this quotation? This action cannot be undone."

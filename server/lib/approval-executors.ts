@@ -430,7 +430,7 @@ export async function createInvoiceFromApproval(
         if (!quote || quote.salesOrderId || !["approved", "accepted"].includes(quote.status || "")) {
           throw new Error("Quotation has already been converted or is unavailable");
         }
-        const created = await storage.createInvoice(invoiceData, tx);
+        const created = await storage.createInvoice({ ...invoiceData, status: "draft" }, tx);
         await tx.update(quotations).set({ status: "invoiced", convertedAt: new Date() })
           .where(and(eq(quotations.id, quotationId), eq(quotations.companyId, companyId)));
         return created;
@@ -438,12 +438,12 @@ export async function createInvoiceFromApproval(
     : payload.draftNoteId === undefined
       ? await storage.createInvoice(invoiceData)
       : await storage.createInvoice(invoiceData, undefined, Number(payload.draftNoteId));
-  await enqueueApprovedInvoiceFiscalization(invoice.id, companyId, userId);
+  if (!(quotationId > 0)) await enqueueApprovedInvoiceFiscalization(invoice.id, companyId, userId);
 
   return {
     invoiceId: invoice.id,
     invoiceNumber: invoice.invoiceNumber,
-    message: "Invoice issued and queued for fiscalization",
+    message: quotationId > 0 ? "Draft invoice created from quotation" : "Invoice issued and queued for fiscalization",
   };
 }
 

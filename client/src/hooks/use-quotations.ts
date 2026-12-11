@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { type Quotation, type InsertQuotation, type InsertQuotationItem } from "@shared/schema";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "./use-toast";
+import { api } from "@shared/routes";
 
 export function useQuotations(companyId: number) {
     return useQuery<Quotation[]>({
@@ -65,10 +66,10 @@ export function useUpdateQuotation() {
     const { toast } = useToast();
 
     return useMutation({
-        mutationFn: async ({ id, data }: { id: number; data: Partial<InsertQuotation> & { items?: InsertQuotationItem[] } }) => {
+        mutationFn: async ({ id, data, reviseIssued = false }: { id: number; data: Partial<InsertQuotation> & { items?: InsertQuotationItem[] }; reviseIssued?: boolean }) => {
             const res = await apiFetch(`/api/quotations/${id}`, {
                 method: "PATCH",
-                body: JSON.stringify(data),
+                body: JSON.stringify({ ...data, reviseIssued }),
             });
             if (!res.ok) {
                 const err = await res.json();
@@ -147,7 +148,7 @@ export function useConvertToInvoice() {
         },
         onSuccess: (data) => {
             queryClient.invalidateQueries({ queryKey: ["quotations"] });
-            queryClient.invalidateQueries({ queryKey: ["invoices"] });
+            queryClient.invalidateQueries({ queryKey: [api.invoices.list.path] });
             if (data?.approval) {
                 queryClient.invalidateQueries({ queryKey: ["/api/approvals"] });
                 toast({ title: "Conversion Submitted", description: data.message || "An approver must authorise this conversion." });
@@ -157,6 +158,33 @@ export function useConvertToInvoice() {
         },
         onError: (error: Error) => {
             toast({ title: "Error", description: error.message, variant: "destructive" });
+        },
+    });
+}
+
+export function useConvertQuotationToSalesOrder() {
+    const queryClient = useQueryClient();
+    const { toast } = useToast();
+    return useMutation({
+        mutationFn: async (quotationId: number) => {
+            const res = await apiFetch("/api/sales-orders/from-quotation", {
+                method: "POST",
+                body: JSON.stringify({ quotationId }),
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.message || data.error || "Failed to convert quotation");
+            return data;
+        },
+        onSuccess: (data) => {
+            queryClient.invalidateQueries({ queryKey: ["quotations"] });
+            queryClient.invalidateQueries({ queryKey: ["/api/sales-orders"] });
+            if (data.approval) {
+                queryClient.invalidateQueries({ queryKey: ["/api/approvals"] });
+                toast({ title: "Conversion submitted", description: data.message });
+            }
+        },
+        onError: (error: Error) => {
+            toast({ title: "Could not convert quotation", description: error.message, variant: "destructive" });
         },
     });
 }

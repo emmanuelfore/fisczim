@@ -32,9 +32,11 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useState, useEffect, useRef } from "react";
-import { Redirect, useLocation } from "wouter";
+import { Redirect, useLocation, useSearch } from "wouter";
 import { isQuotationDocument } from "@shared/quotation-document";
-import { useCreateQuotation, useIssueQuotation, useQuotation, useUpdateQuotation } from "@/hooks/use-quotations";
+import { useConvertQuotationToSalesOrder, useConvertToInvoice, useCreateQuotation, useIssueQuotation, useQuotation, useUpdateQuotation } from "@/hooks/use-quotations";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { StatusBadge } from "@/components/status-badge";
 import {
   Plus,
   Trash2,
@@ -48,6 +50,7 @@ import {
   ClipboardList,
   AlertCircle,
   Search,
+  MoreHorizontal,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -112,14 +115,13 @@ type LineItem = {
 // is UI-only, so retained invoice lines are also recognised by their price.
 const isDiscountLine = (item: LineItem) => item.isDiscount === true || Number(item.unitPrice) < 0;
 
-export default function CreateInvoicePage({ quotation = false }: { quotation?: boolean }) {
+export default function CreateInvoicePage({ quotation = false, quotationId }: { quotation?: boolean; quotationId?: string }) {
   const [location, setLocation] = useLocation();
   const companyId = parseInt(localStorage.getItem("selectedCompanyId") || "0");
 
   // Check if we're editing an existing invoice
-  // wouter useLocation returns only path, so we use window.location.search
-  const searchParams = new URLSearchParams(window.location.search);
-  const editId = searchParams.get("edit");
+  const searchParams = new URLSearchParams(useSearch());
+  const editId = quotationId ?? searchParams.get("edit");
   const duplicateId = searchParams.get("duplicate");
   const isEditing = !!editId;
   const isDuplicating = !!duplicateId;
@@ -144,10 +146,20 @@ export default function CreateInvoicePage({ quotation = false }: { quotation?: b
   const isQuotation = quotation || isLegacyQuotation;
   const sourceReady = !sourceId || (quotation ? existingQuotation?.companyId === companyId : !!existingInvoice);
   const canIssueQuotation = !isEditing || existingQuotation?.status === "draft";
+  const [revisingQuotation, setRevisingQuotation] = useState(false);
+  const canReviseQuotation = sourceReady && existingQuotation &&
+    ["approved", "issued", "sent"].includes(existingQuotation.status ?? "") &&
+    !existingQuotation.salesOrderId && !existingQuotation.convertedAt;
+  const canConvertQuotation = sourceReady && existingQuotation &&
+    ["approved", "accepted"].includes(existingQuotation.status ?? "") &&
+    !existingQuotation.salesOrderId && !existingQuotation.convertedAt && !revisingQuotation;
   const documentNumber = existingQuotation?.quotationNumber || existingInvoice?.invoiceNumber;
   const createQuotation = useCreateQuotation();
   const updateQuotation = useUpdateQuotation();
   const issueQuotation = useIssueQuotation();
+  const convertQuotationToInvoice = useConvertToInvoice();
+  const convertQuotationToOrder = useConvertQuotationToSalesOrder();
+  const convertingQuotation = convertQuotationToInvoice.isPending || convertQuotationToOrder.isPending;
   const createInvoice = useCreateInvoice(companyId);
   const createCustomer = useCreateCustomer(companyId);
   const { taxTypes } = useTaxConfig(companyId);
@@ -244,7 +256,7 @@ export default function CreateInvoicePage({ quotation = false }: { quotation?: b
       taxRate: Number(item.taxRate),
       taxTypeId: item.taxTypeId,
     })));
-  }, [companyId, existingQuotation]);
+  }, [companyId, existingQuotation, revisingQuotation]);
 
   // Pre-fill form when editing or duplicating
   useEffect(() => {
@@ -844,13 +856,14 @@ export default function CreateInvoicePage({ quotation = false }: { quotation?: b
           })),
         };
         if (existingQuotation) {
-          await updateQuotation.mutateAsync({ id: existingQuotation.id, data });
+          await updateQuotation.mutateAsync({ id: existingQuotation.id, data, reviseIssued: revisingQuotation });
           if (!draft) await issueQuotation.mutateAsync(existingQuotation.id);
+          setRevisingQuotation(false);
         } else {
-          await createQuotation.mutateAsync(data);
+          const created = await createQuotation.mutateAsync(data);
+          setLocation(created.id ? `/quotations/${created.id}` : "/quotations");
         }
         clearAutoSave();
-        setLocation("/quotations");
       } catch {
         // The quotation mutations report their own errors.
       } finally {
@@ -1095,7 +1108,8 @@ export default function CreateInvoicePage({ quotation = false }: { quotation?: b
 
   const handleActionClick = (action: InvoiceAction) => {
     const quotationAction = action === "quote" || action === "quoteDraft";
-    if (!sourceReady || quotationAction !== isQuotation || (quotation && !canIssueQuotation)) return;
+    const savingRevision = action === "quoteDraft" && revisingQuotation && canReviseQuotation;
+    if (!sourceReady || quotationAction !== isQuotation || (quotation && !canIssueQuotation && !savingRevision)) return;
     const warnings = validateInvoice(action);
     if (warnings.length > 0) {
       setValidationWarnings(warnings);
@@ -1229,12 +1243,18 @@ export default function CreateInvoicePage({ quotation = false }: { quotation?: b
             >
               <ArrowLeft className="w-4 h-4 mr-2" /> Back
             </Button>
+            {quotation && sourceReady && existingQuotation && (
+              <div className="ml-2 flex flex-wrap items-center gap-2">
+                <h1 className="font-semibold">Quotation {existingQuotation.quotationNumber}</h1>
+                <StatusBadge status={existingQuotation.status ?? "draft"} />
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap gap-2 md:justify-end">
-            {!isLegacyQuotation && <Button
+            {!isLegacyQuotation && (!quotation || canIssueQuotation || revisingQuotation) && <Button
               variant="outline"
               onClick={() => handleActionClick(quotation ? "quoteDraft" : "draft")}
-              disabled={loadingAction !== null || isLockedByOther || !sourceReady || (quotation && !canIssueQuotation)}
+              disabled={loadingAction !== null || isLockedByOther || !sourceReady}
               className="h-9 gap-2"
             >
               {loadingAction === "draft" || loadingAction === "quoteDraft" ? (
@@ -1244,7 +1264,7 @@ export default function CreateInvoicePage({ quotation = false }: { quotation?: b
               )}
               Save Draft
             </Button>}
-            {isQuotation && <Button
+            {isQuotation && (!quotation || canIssueQuotation) && <Button
               variant={quotation ? "default" : "outline"}
               onClick={() => handleActionClick("quote")}
               disabled={loadingAction !== null || isLockedByOther || !sourceReady || (quotation && !canIssueQuotation)}
@@ -1257,6 +1277,36 @@ export default function CreateInvoicePage({ quotation = false }: { quotation?: b
               )}
               {quotation ? "Issue Quotation" : "Save Quotation"}
             </Button>}
+            {canConvertQuotation && (
+              <>
+                <Button
+                  disabled={convertingQuotation}
+                  onClick={() => convertQuotationToInvoice.mutate(existingQuotation.id, {
+                    onSuccess: (invoice) => {
+                      if (invoice.id && !invoice.approval) setLocation(`/invoices/new?edit=${invoice.id}`);
+                    },
+                  })}
+                >
+                  Convert to Invoice
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={convertingQuotation}
+                  onClick={() => convertQuotationToOrder.mutate(existingQuotation.id, {
+                    onSuccess: (order) => {
+                      if (order.id && !order.approval) setLocation(`/sales-orders/${order.id}`);
+                    },
+                  })}
+                >
+                  Convert to Sales Order
+                </Button>
+              </>
+            )}
+            {existingQuotation?.salesOrderId && sourceReady && (
+              <Button variant="outline" onClick={() => setLocation(`/sales-orders/${existingQuotation.salesOrderId}`)}>
+                View Sales Order
+              </Button>
+            )}
             <Button
               variant="outline"
               className="h-9 gap-2"
@@ -1265,6 +1315,23 @@ export default function CreateInvoicePage({ quotation = false }: { quotation?: b
               <Eye className="w-4 h-4" />
               Preview PDF
             </Button>
+            {canReviseQuotation && can("crm.quotation.create") && !revisingQuotation && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="icon" aria-label="More quotation actions" disabled={convertingQuotation}>
+                    <MoreHorizontal className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setRevisingQuotation(true)}>Revise as Draft</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+            {revisingQuotation && (
+              <Button variant="ghost" disabled={loadingAction !== null} onClick={() => setRevisingQuotation(false)}>
+                Cancel Revision
+              </Button>
+            )}
             {!isQuotation && <Button
               onClick={() => handleActionClick("issue")}
               disabled={loadingAction !== null || isLockedByOther || (!!sourceId && !existingInvoice)}
@@ -1308,7 +1375,10 @@ export default function CreateInvoicePage({ quotation = false }: { quotation?: b
           </p>
         )}
 
-        <div className="mx-auto max-w-[1600px]">
+        {revisingQuotation && (
+          <p className="px-4 text-sm text-slate-600">Save Draft to apply your edits. Issue the revised quotation before converting it.</p>
+        )}
+        <fieldset className="mx-auto min-w-0 max-w-[1600px]" disabled={quotation && (!sourceReady || (!canIssueQuotation && !revisingQuotation))}>
           <div className="space-y-4">
             {/* Main Content */}
             <div className="grid gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(320px,3fr)]">
@@ -2653,7 +2723,7 @@ export default function CreateInvoicePage({ quotation = false }: { quotation?: b
                     >
                       <Eye className="h-4 w-4" /> Preview PDF
                     </Button>
-                    {quotation && <Button
+                    {quotation && canIssueQuotation && <Button
                       className="h-11 rounded-xl gap-2"
                       onClick={() => handleActionClick("quote")}
                       disabled={loadingAction !== null || !sourceReady || !canIssueQuotation}
@@ -2704,7 +2774,7 @@ export default function CreateInvoicePage({ quotation = false }: { quotation?: b
               </aside>
             </div>
           </div>
-        </div>
+        </fieldset>
       </div>
 
       {/* Create Customer Dialog */}

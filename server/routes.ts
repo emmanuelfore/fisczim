@@ -1771,8 +1771,16 @@ export async function registerRoutes(
       if (!await userHasPermission(actor.id, existing.companyId, "crm.quotation.create", !!actor.isSuperAdmin)) {
         return res.status(403).json({ message: "You do not have permission to modify quotations" });
       }
-      if (QUOTATION_TERMINAL_STATUSES.has(String(existing.status || "").toLowerCase())) {
+      const reviseIssued = req.body.reviseIssued === true;
+      if (!reviseIssued && QUOTATION_TERMINAL_STATUSES.has(String(existing.status || "").toLowerCase())) {
         return res.status(409).json({ message: `Quotation is ${existing.status} and can no longer be edited` });
+      }
+      if (reviseIssued) {
+        const pending = await storage.getApprovalRequests(existing.companyId, "pending");
+        if (pending.some(request => request.referenceId === String(id) &&
+          ["quotation_conversion", "quotation_sales_order"].includes(request.referenceType ?? ""))) {
+          return res.status(409).json({ message: "Resolve the pending conversion before revising this quotation." });
+        }
       }
 
       const data = insertQuotationSchema.extend({ items: z.array(insertQuotationItemSchema) }).partial().parse(req.body);
@@ -1790,7 +1798,7 @@ export async function registerRoutes(
         taxAmount: computed.taxAmount.toFixed(2),
         total: computed.total.toFixed(2),
         items: computed.items,
-      } as any);
+      } as any, reviseIssued);
       res.json(result);
     } catch (error: any) {
       if (error instanceof z.ZodError) {
@@ -1869,6 +1877,9 @@ export async function registerRoutes(
       if (!quote) return res.status(404).json({ message: "Quotation not found" });
       const hasAccess = await checkCompanyAccess(storage, req.user, quote.companyId);
       if (!hasAccess) return res.status(403).json({ message: "Forbidden" });
+      if (quote.salesOrderId || quote.convertedAt) {
+        return res.status(409).json({ message: "This quotation has already been converted." });
+      }
       if (!isApprovedQuotationStatus(quote.status)) {
         return res.status(400).json({
           message: `Quotation is ${quote.status || "draft"} and must be approved before conversion`,
@@ -1925,8 +1936,16 @@ export async function registerRoutes(
         });
       }
 
-      const invoice = await storage.createInvoice(invoiceData as any);
-      await storage.updateQuotation(id, { status: "invoiced", convertedAt: new Date() });
+      const invoice = await db.transaction(async tx => {
+        const [current] = await tx.select().from(quotations)
+          .where(and(eq(quotations.id, id), eq(quotations.companyId, quote.companyId))).for("update");
+        if (!current || current.salesOrderId || current.convertedAt || !isApprovedQuotationStatus(current.status)) {
+          throw Object.assign(new Error("This quotation is no longer available for conversion."), { statusCode: 409 });
+        }
+        const created = await storage.createInvoice(invoiceData as any, tx);
+        await tx.update(quotations).set({ status: "invoiced", convertedAt: new Date() }).where(eq(quotations.id, id));
+        return created;
+      });
       res.status(201).json(invoice);
     } catch (error: any) {
       res.status(error?.statusCode || 500).json({ message: error.message });

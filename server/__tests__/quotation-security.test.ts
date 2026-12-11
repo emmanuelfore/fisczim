@@ -42,6 +42,7 @@ function selectChain(): any {
     where() { return chain; },
     orderBy() { return chain; },
     limit() { return chain; },
+    for() { return chain; },
     then(ok: any, err?: any) { return Promise.resolve(nextBatch(table)).then(ok, err); },
     catch(err: any) { return Promise.resolve(nextBatch(table)).catch(err); },
   };
@@ -139,5 +140,24 @@ describe("approved quotations are immutable", () => {
     await expect(storage.updateQuotation(9, { items: quotationInput.items } as any))
       .rejects.toThrow(/can no longer be edited/i);
     expect(state.writes.filter(w => w.op === "update")).toHaveLength(0);
+  });
+
+  test("an explicit revision saves changes and returns an unconverted quotation to draft", async () => {
+    script(quotations, [{ id: 9, companyId: 21, status: "approved" }], [{ id: 9, status: "draft" }]);
+    script(products, [{ id: 11, taxRate: "15.50", taxTypeId: 4 }]);
+    script(taxTypes, [{ id: 4, rate: "15.50" }]);
+
+    await expect(storage.updateQuotation(9, { items: quotationInput.items }, true))
+      .resolves.toMatchObject({ status: "draft" });
+    expect(state.writes.find(write => write.op === "update")?.values)
+      .toMatchObject({ status: "draft", total: "23.10" });
+  });
+
+  test("a quotation linked to a sales order cannot be reopened", async () => {
+    script(quotations, [{ id: 9, companyId: 21, status: "accepted", salesOrderId: 71 }]);
+
+    await expect(storage.updateQuotation(9, { items: quotationInput.items }, true))
+      .rejects.toMatchObject({ statusCode: 409 });
+    expect(state.writes).toHaveLength(0);
   });
 });

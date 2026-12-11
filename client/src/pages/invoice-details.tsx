@@ -823,6 +823,16 @@ export default function InvoiceDetailsPage() {
                     </Button>
                   )}
                   {isQuotation && (
+                    <>
+                    <Button
+                      size="sm"
+                      disabled={convertQuotation.isPending}
+                      onClick={() => convertQuotation.mutate(invoiceId, {
+                        onSuccess: () => setLocation(`/invoices/new?edit=${invoiceId}`),
+                      })}
+                    >
+                      Convert to Invoice
+                    </Button>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <Button
@@ -835,7 +845,7 @@ export default function InvoiceDetailsPage() {
                           ) : (
                             <ClipboardList className="w-3 h-3" />
                           )}{" "}
-                          Convert
+                          More conversion options
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
@@ -853,14 +863,9 @@ export default function InvoiceDetailsPage() {
                         >
                           Convert to Sales Order
                         </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() => convertQuotation.mutate(invoiceId)}
-                          className="cursor-pointer"
-                        >
-                          Convert to Invoice
-                        </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
+                    </>
                   )}
                   {["issued", "paid", "fiscalized", "quote"].includes(
                     invoice.status || "",

@@ -52,6 +52,10 @@ export function GoodsIssueForm({ productionRunId, onSuccess }: { productionRunId
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/manufacturing/production-runs/${productionRunId}`] });
+      queryClient.invalidateQueries({ predicate: query => {
+        const key = String(query.queryKey[0]);
+        return key.includes(`/api/companies/${companyId}/`) && /products|inventory|stock|manufacturing/.test(key);
+      } });
       toast({ title: "Success", description: "Material transaction posted successfully." });
       form.reset();
       if (onSuccess) onSuccess();

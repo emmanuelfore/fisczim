@@ -1,0 +1,38 @@
+name: Manufacturing validation
+on:
+  push:
+    branches: [codex/manufacturing-validation]
+  pull_request:
+    paths:
+      - 'client/src/**'
+      - 'server/**'
+      - 'shared/**'
+      - '.github/workflows/manufacturing-ci.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [types, tests, build]
+    env:
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: TypeScript
+        if: matrix.check == 'types'
+        run: npm run check
+      - name: Full automated suite
+        if: matrix.check == 'tests'
+        run: npm test
+      - name: Production build
+        if: matrix.check == 'build'
+        run: npm run build

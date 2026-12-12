@@ -106,7 +106,7 @@ export default function ProductionRunForm() {
                         <SelectTrigger><SelectValue placeholder="Select a BOM" /></SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        {(boms as any[])?.map((b: any) => (
+                        {(boms as any[])?.filter((b: any) => b.isActive).map((b: any) => (
                           <SelectItem key={b.id} value={b.id.toString()}>
                             {b.name} (v{b.version})
                           </SelectItem>

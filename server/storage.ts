@@ -1,3 +1,4 @@
+import { postManufacturingStock } from "./lib/manufacturingStock.js";
 
 import { DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS, mergeAccountingSystemAccounts } from "../shared/accounting-defaults.js";
 import { seedCompanyStatutoryConfig } from "./lib/statutory-config-seeding.js";
@@ -10205,9 +10206,17 @@ export class DatabaseStorage implements IStorage {
 
     return await db.transaction(async (tx) => {
       // 1. Fetch production run
-      const [wo] = await tx.select().from(productionRuns).where(eq(productionRuns.id, id));
+      const [wo] = await tx.select().from(productionRuns).where(eq(productionRuns.id, id)).for("update");
       if (!wo) throw new Error("Production run not found");
-      if (wo.status === "COMPLETED") throw new Error("Production run already completed");
+      if (["COMPLETED", "SETTLED", "CANCELLED"].includes(wo.status)) throw new Error(`Cannot complete production run in status: ${wo.status}`);
+      if (![goodQty, rejectedQty].every(q => Number.isFinite(q) && q >= 0) || totalQty <= 0) throw new Error("Enter a positive total output quantity");
+
+      if (wo.type === "SIMPLE") {
+        const [receipt] = await tx.select({ id: goodsReceipts.id }).from(goodsReceipts)
+          .where(eq(goodsReceipts.productionRunId, id)).limit(1);
+        if (!receipt) throw new Error("Manual production requires a finished-goods receipt before completion. Use a recipe-based run until manual output posting is configured.");
+      }
+      if (wo.type === "RECIPE" && !wo.bomId) throw new Error("Recipe production requires a BOM");
 
       // 2. For RECIPE type: Fetch BOM + lines (components)
       // For SIMPLE type: Skip BOM, rely on direct material transactions
@@ -10235,73 +10244,9 @@ export class DatabaseStorage implements IStorage {
         .limit(1);
 
       const adjustProductStock = async (productId: number, qtyDelta: number) => {
-        if (!defaultLocation) {
-          // Fallback: just update the products.stockLevel directly
-          const [prod] = await tx.select().from(products).where(eq(products.id, productId));
-          const newLevel = (Number(prod?.stockLevel || 0) + qtyDelta).toString();
-          await tx.update(products).set({ stockLevel: newLevel }).where(eq(products.id, productId));
-          return;
-        }
-
-        // Update inventory_location_stocks
-        const [locStock] = await tx
-          .select()
-          .from(inventoryLocationStocks)
-          .where(and(eq(inventoryLocationStocks.locationId, defaultLocation.id), eq(inventoryLocationStocks.productId, productId)))
-          .limit(1);
-
-        const current = Number(locStock?.stockLevel || 0);
-        const next = (current + qtyDelta).toString();
-
-        if (locStock) {
-          await tx.update(inventoryLocationStocks)
-            .set({ stockLevel: next, availableQuantity: next, updatedAt: new Date() })
-            .where(eq(inventoryLocationStocks.id, locStock.id));
-        } else {
-          await tx.insert(inventoryLocationStocks).values({
-            locationId: defaultLocation.id,
-            productId,
-            stockLevel: next,
-            reservedQuantity: "0",
-            availableQuantity: next,
-          });
-        }
-
-        // Sync branch stock if location has a branch
-        if (defaultLocation.branchId) {
-          const branchLocs = await tx.select({ id: inventoryLocations.id })
-            .from(inventoryLocations)
-            .where(eq(inventoryLocations.branchId, defaultLocation.branchId));
-          const locIds = branchLocs.map((l: any) => l.id);
-          let branchTotal = 0;
-          if (locIds.length > 0) {
-            const [sumRow] = await tx.select({ total: sql<string>`coalesce(sum(${inventoryLocationStocks.stockLevel}::numeric), 0)` })
-              .from(inventoryLocationStocks)
-              .where(and(inArray(inventoryLocationStocks.locationId, locIds), eq(inventoryLocationStocks.productId, productId)));
-            branchTotal = Number(sumRow?.total || 0);
-          }
-          const [bs] = await tx.select().from(branchStocks)
-            .where(and(eq(branchStocks.branchId, defaultLocation.branchId), eq(branchStocks.productId, productId))).limit(1);
-          if (bs) {
-            await tx.update(branchStocks).set({ stockLevel: branchTotal.toString() }).where(eq(branchStocks.id, bs.id));
-          } else {
-            await tx.insert(branchStocks).values({ branchId: defaultLocation.branchId, productId, stockLevel: branchTotal.toString() });
-          }
-        }
-
-        // Sync global product stock
-        const companyLocs = await tx.select({ id: inventoryLocations.id })
-          .from(inventoryLocations)
-          .where(eq(inventoryLocations.companyId, wo.companyId));
-        const compLocIds = companyLocs.map((l: any) => l.id);
-        let globalTotal = 0;
-        if (compLocIds.length > 0) {
-          const [gSum] = await tx.select({ total: sql<string>`coalesce(sum(${inventoryLocationStocks.stockLevel}::numeric), 0)` })
-            .from(inventoryLocationStocks)
-            .where(and(inArray(inventoryLocationStocks.locationId, compLocIds), eq(inventoryLocationStocks.productId, productId)));
-          globalTotal = Number(gSum?.total || 0);
-        }
-        await tx.update(products).set({ stockLevel: globalTotal.toString() }).where(eq(products.id, productId));
+        await postManufacturingStock(tx, { companyId: wo.companyId, productionRunId: id,
+          productId, quantity: qtyDelta, locationId: defaultLocation?.id,
+          userId: userId === "0" ? null : userId });
       };
 
       // 4. Deduct raw materials (Goods Issue) & log consumptions based on total quantity attempted
@@ -10317,6 +10262,7 @@ export class DatabaseStorage implements IStorage {
 
         if (existingIssues.length === 0) {
           for (const { line, product } of lines) {
+            if (line.type !== "COMPONENT") continue;
             const neededQty = Number(line.quantity) * totalQty;
             const scrapFactor = 1 + (Number(line.scrapPercentage || 0) / 100);
             const actualQty = neededQty * scrapFactor;
@@ -10334,7 +10280,7 @@ export class DatabaseStorage implements IStorage {
               totalCost: (actualQty * Number(product?.costPrice || 0)).toString(),
               type: "ISSUE",
               postedAt: new Date(),
-              createdBy: userId || null,
+              createdBy: userId === "0" ? null : userId,
             });
 
             // Log consumption
@@ -10383,7 +10329,8 @@ export class DatabaseStorage implements IStorage {
         
         if (wo.customerId) {
           // Customer specific stock allocation
-          const locationId = defaultLocation ? defaultLocation.id : 1; 
+          if (!defaultLocation) throw new Error("Configure an inventory location before completing customer production");
+          const locationId = defaultLocation.id;
           
           const [cStock] = await tx.select().from(customerStock)
             .where(and(
@@ -10430,7 +10377,7 @@ export class DatabaseStorage implements IStorage {
           unitCost: receiptUnitCost.toFixed(4),
           totalCost: (goodQty * receiptUnitCost).toFixed(2),
           postedAt: new Date(),
-          createdBy: userId || null,
+          createdBy: userId === "0" ? null : userId,
         });
       } else if (wo.type === "SIMPLE") {
         // For SIMPLE type, material transactions are already posted manually
@@ -10454,7 +10401,7 @@ export class DatabaseStorage implements IStorage {
         const unitCost = totalProductionCost / goodQty;
         const [fg] = await tx.select().from(products).where(eq(products.id, bom.productId));
         if (fg) {
-          const existingStock = Number(fg.stockLevel || 0);
+          const existingStock = Number(fg.stockLevel || 0) - (wo.customerId ? 0 : goodQty);
           const existingCost = Number(fg.costPrice || 0);
           // Weighted average cost
           const totalStock = existingStock + goodQty;
@@ -10480,7 +10427,7 @@ export class DatabaseStorage implements IStorage {
             referenceType: "MANUFACTURING",
             referenceId: `WO-${id}`,
             postingKey: `manufacturing-wo:${id}:completion`,
-            createdBy: userId || undefined,
+            createdBy: userId === "0" ? undefined : userId,
             lines: [
               { accountCode: invAccount.code, type: "DEBIT", amount: roundedCost },
               { accountCode: wipAccount.code, type: "CREDIT", amount: roundedCost },
@@ -10494,6 +10441,7 @@ export class DatabaseStorage implements IStorage {
         .set({ 
           status: "COMPLETED", 
           actualCompletion: new Date(), 
+          actualMaterialCost: totalMaterialCost.toFixed(2),
           updatedAt: new Date(),
           completedQuantity: goodQty.toString(),
           goodQuantity: goodQty.toString(),

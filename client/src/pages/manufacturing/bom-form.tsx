@@ -1,6 +1,6 @@
 import { Layout } from "@/components/layout";
-import { useState } from "react";
-import { useLocation } from "wouter";
+import { useEffect } from "react";
+import { useLocation, useParams } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -18,18 +18,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { QuantityInput } from "@/components/ui/quantity-input";
 
 
-const bomSchema = z.object({
-  name: z.string().min(1, "Name is required"),
-  productId: z.coerce.number().min(1, "Finished good is required"),
-  version: z.string().default("1.0"),
-  lines: z.array(z.object({
-    componentProductId: z.coerce.number().min(1, "Component is required"),
-    quantity: z.coerce.number().min(0.0001, "Quantity must be greater than 0"),
-    unitOfMeasure: z.string().min(1, "UOM is required")
-  })).min(1, "At least one component is required")
-});
+import { bomSchema } from "@shared/manufacturing";
 
 export default function BomForm() {
+  const { id } = useParams<{ id: string }>();
   const [, setLocation] = useLocation();
   const { activeCompanyId: companyId } = useActiveCompany();
   const { toast } = useToast();
@@ -43,11 +35,20 @@ export default function BomForm() {
   const form = useForm<z.infer<typeof bomSchema>>({
     resolver: zodResolver(bomSchema),
     defaultValues: {
+      isActive: true,
       name: "",
       version: "1.0",
-      lines: [{ quantity: 1, unitOfMeasure: "pcs" }]
+      lines: [{ quantity: 1, unitOfMeasure: "pcs", type: "COMPONENT", scrapPercentage: 0 }]
     }
   });
+
+  const { data: bom, isLoading: loadingBom, error: bomError } = useQuery<any>({
+    queryKey: [`/api/companies/${companyId}/manufacturing/bom/${id}`],
+    enabled: !!companyId && !!id,
+  });
+  useEffect(() => {
+    if (bom) form.reset(bomSchema.parse(bom));
+  }, [bom, form]);
 
   const { fields, append, remove } = useFieldArray({
     control: form.control,
@@ -56,12 +57,13 @@ export default function BomForm() {
 
   const mutation = useMutation({
     mutationFn: async (data: z.infer<typeof bomSchema>) => {
-      const res = await apiRequest("POST", `/api/companies/${companyId}/manufacturing/bom`, data);
+      const res = await apiRequest(id ? "PUT" : "POST", `/api/companies/${companyId}/manufacturing/bom${id ? `/${id}` : ""}`, data);
       return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/manufacturing/bom`] });
-      toast({ title: "Success", description: "BOM created successfully" });
+      queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/manufacturing/bom/${id}`] });
+      toast({ title: "Success", description: id ? "BOM updated successfully" : "BOM created successfully" });
       setLocation("/manufacturing/bom");
     },
     onError: (err: any) => {
@@ -69,10 +71,15 @@ export default function BomForm() {
     }
   });
 
+  if (id && (loadingBom || bomError || !bom)) return (
+    <Layout><p role="status">{bomError ? "Unable to load this BOM. Please return to the list and try again." : "Loading BOM..."}</p>
+      <Button variant="outline" onClick={() => setLocation("/manufacturing/bom")}>Back to BOMs</Button></Layout>
+  );
+
   return (
     <Layout>
       <div className="space-y-6 max-w-4xl mx-auto">
-      <PageHeader title="Create Bill of Materials"  />
+      <PageHeader title={id ? "Edit Bill of Materials" : "Create Bill of Materials"}  />
 
       <Form {...form}>
         <form onSubmit={form.handleSubmit((d) => mutation.mutate(d))} className="space-y-8">
@@ -95,7 +102,7 @@ export default function BomForm() {
               )} />
 
               <FormField control={form.control} name="productId" render={({ field }) => (
-                <FormItem className="col-span-2">
+                <FormItem className="md:col-span-2">
                   <FormLabel>Finished Good</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value?.toString()}>
                     <FormControl>
@@ -117,13 +124,13 @@ export default function BomForm() {
             <CardContent className="pt-6 space-y-4">
               <div className="flex justify-between items-center mb-4">
                 <h3 className="text-lg font-medium">Raw Materials / Components</h3>
-                <Button type="button" variant="outline" size="sm" onClick={() => append({ componentProductId: 0, quantity: 1, unitOfMeasure: "pcs" })}>
+                <Button type="button" variant="outline" size="sm" onClick={() => append({ componentProductId: 0, quantity: 1, unitOfMeasure: "pcs", type: "COMPONENT", scrapPercentage: 0 })}>
                   <Plus className="h-4 w-4 mr-2" /> Add Component
                 </Button>
               </div>
 
               {fields.map((field, index) => (
-                <div key={field.id} className="flex gap-4 items-end border p-4 rounded-md">
+                <div key={field.id} className="flex flex-wrap gap-4 items-end border p-4 rounded-md">
                   <FormField control={form.control} name={`lines.${index}.componentProductId`} render={({ field }) => (
                     <FormItem className="flex-1">
                       <FormLabel>Component</FormLabel>
@@ -157,7 +164,18 @@ export default function BomForm() {
                     </FormItem>
                   )} />
 
-                  <Button type="button" variant="ghost" size="icon" onClick={() => remove(index)} className="text-red-500 mb-2">
+                  <FormField control={form.control} name={`lines.${index}.type`} render={({ field }) => (
+                    <FormItem className="w-40"><FormLabel>Type</FormLabel>
+                      <Select value={field.value} onValueChange={field.onChange}>
+                        <FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl>
+                        <SelectContent><SelectItem value="COMPONENT">Component</SelectItem><SelectItem value="BY_PRODUCT">By-product</SelectItem><SelectItem value="CO_PRODUCT">Co-product</SelectItem></SelectContent>
+                      </Select><FormMessage />
+                    </FormItem>
+                  )} />
+                  <FormField control={form.control} name={`lines.${index}.scrapPercentage`} render={({ field }) => (
+                    <FormItem className="w-28"><FormLabel>Scrap %</FormLabel><FormControl><Input type="number" min="0" max="100" step="0.01" {...field} /></FormControl><FormMessage /></FormItem>
+                  )} />
+                  <Button aria-label="Remove component" disabled={fields.length === 1} type="button" variant="ghost" size="icon" onClick={() => remove(index)} className="text-red-500 mb-2">
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </div>
@@ -167,7 +185,7 @@ export default function BomForm() {
 
           <div className="flex justify-end gap-4">
             <Button type="button" variant="outline" onClick={() => setLocation("/manufacturing/bom")}>Cancel</Button>
-            <Button type="submit" disabled={mutation.isPending}>
+            <Button type="submit" disabled={mutation.isPending || !companyId}>
               {mutation.isPending ? "Saving..." : "Save Bill of Materials"}
             </Button>
           </div>

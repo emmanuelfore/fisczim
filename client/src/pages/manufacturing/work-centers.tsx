@@ -18,7 +18,7 @@ import { useState } from "react";
 
 const workCenterSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  code: z.string().optional(),
+  code: z.string().trim().min(1, "Code is required"),
 });
 
 export default function WorkCenters() {

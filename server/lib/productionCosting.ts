@@ -22,7 +22,7 @@ import {
   journalEntries,
   ledgerEntries,
 } from "../../shared/schema";
-import { eq, and, isNull, lte, or } from "drizzle-orm";
+import { eq, and, isNull, lte, gte, desc, or } from "drizzle-orm";
 
 // ---------------------------------------------------------------------------
 // Planned Cost Snapshot
@@ -59,13 +59,15 @@ export async function snapshotPlannedCosts(
   // --- Material cost: sum standard_cost × BOM qty × planned qty ---
   let materialCost = 0;
   for (const line of bom.lines) {
+    if (line.type && line.type !== "COMPONENT") continue;
     const stdCost = await db.query.standardCosts.findFirst({
       where: and(
         eq(standardCosts.companyId, run.companyId),
         eq(standardCosts.productId, line.componentProductId),
         lte(standardCosts.effectiveFrom, today),
-        or(isNull(standardCosts.effectiveTo), lte(standardCosts.effectiveTo, today))
+        or(isNull(standardCosts.effectiveTo), gte(standardCosts.effectiveTo, today))
       ),
+      orderBy: [desc(standardCosts.effectiveFrom)],
     });
     if (stdCost) {
       const componentQty =
@@ -199,7 +201,7 @@ export async function calculateVariances(productionRunId: number): Promise<{
     parseFloat(run.actualMaterialCost ?? "0") -
     parseFloat(run.plannedMaterialCost ?? "0");
   const varianceLabor =
-    parseFloat(run.actualLaborCost ?? "0") -
+    laborCost -
     parseFloat(run.plannedLaborCost ?? "0");
   const varianceOverhead =
     totalActualOverhead -

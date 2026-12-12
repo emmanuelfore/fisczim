@@ -158,10 +158,10 @@ export default function ProductionRunDetails() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {((bom as any)?.lines as any[])?.map((line: any) => (
+                  {((bom as any)?.lines as any[])?.filter(line => line.type === "COMPONENT").map((line: any) => (
                     <TableRow key={line.id}>
                       <TableCell>{line.componentProduct?.name}</TableCell>
-                      <TableCell className="text-right">{Number(line.quantity) * Number((wo as any)?.plannedQuantity)} {line.unitOfMeasure}</TableCell>
+                      <TableCell className="text-right">{Number(line.quantity) * Number((wo as any)?.plannedQuantity) * (1 + Number(line.scrapPercentage || 0) / 100)} {line.unitOfMeasure}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

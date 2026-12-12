@@ -545,6 +545,9 @@ function Router() {
       <Route path="/manufacturing/bom">
         {() => <ProtectedRoute component={BomList} />}
       </Route>
+      <Route path="/manufacturing/bom/:id/edit">
+        {() => <ProtectedRoute component={BomForm} />}
+      </Route>
       <Route path="/manufacturing/bom/new">
         {() => <ProtectedRoute component={BomForm} />}
       </Route>

@@ -41,6 +41,10 @@ export function CompleteProductionRunDialog({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/manufacturing/production-runs/${productionRunId}`] });
       queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/manufacturing/production-runs`] });
+      queryClient.invalidateQueries({ predicate: query => {
+        const key = String(query.queryKey[0]);
+        return key.includes(`/api/companies/${companyId}/`) && /products|inventory|stock|manufacturing/.test(key);
+      } });
       toast({ title: "Success", description: "Production run completed and inventory updated!" });
       onOpenChange(false);
     },
@@ -50,8 +54,8 @@ export function CompleteProductionRunDialog({
   });
 
   const handleComplete = () => {
-    if (!goodQuantity || isNaN(Number(goodQuantity))) {
-      toast({ title: "Validation Error", description: "Good Yield Quantity must be a valid number", variant: "destructive" });
+    if (!goodQuantity || !rejectedQuantity || ![Number(goodQuantity), Number(rejectedQuantity)].every(q => Number.isFinite(q) && q >= 0) || Number(goodQuantity) + Number(rejectedQuantity) <= 0) {
+      toast({ title: "Validation Error", description: "Enter non-negative quantities with a total greater than zero", variant: "destructive" });
       return;
     }
     completeMutation.mutate();

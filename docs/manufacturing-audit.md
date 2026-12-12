@@ -41,3 +41,15 @@ Targeted automated tests cover signed ledger postings, location/branch balance w
 ## GitHub revision verification
 
 This initial audit was against local base aabba392. GitHub main 89cbafd contains later accounting and pagination changes. The CI branch preserves its postToLedger completion posting and BOM pagination. The closed-period/swallowed-error finding above applies to the older local checkout and is already addressed in that GitHub revision; the remaining accounting flow still requires end-to-end verification.
+
+
+
+- Completion now aggregates component requirements (including duplicate lines and scrap) and deducts only the balance after net issues/returns. Partial manual issues no longer suppress consumption of the rest of the recipe. Over-issued quantities remain actual consumption, without automatic stock returns.
+- Simple-run material cost uses monetary issue/return values rather than adding quantities. Manual output posting remains unfinished and completion without a receipt remains blocked.
+- Customer stock lookup now includes company and location.
+- MRP aggregates planned-run component demand before comparing against ledger stock, excludes output lines, uses active company-owned sub-BOMs, and commits results atomically under a repeatable-read snapshot. Netting open purchase orders, reservations, and supply dates remains future work; the UI states this limitation.
+- Purchase recommendations now require a company-owned supplier, create a populated draft purchase order, and atomically mark approval under a recommendation lock. Production recommendations select an active company-owned BOM and snapshot planned costs within the same transaction. Transfer recommendations cannot create incomplete transfers.
+- MRP now displays product names and actual shortages, provides supplier selection, and distinguishes query failures from empty results.
+- Regression tests cover multi-run demand, duplicate components, partial issues and returns, scrap, purchase-order lines, repeat approval, foreign suppliers, and missing active BOMs.
+
+GitHub Actions run 48965527179 did not execute any validation steps: GitHub reported the account was locked due to a billing issue. Local checks are reported separately; this is not a passing CI result. No production deployment or historical inventory backfill has been performed.

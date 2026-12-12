@@ -39,17 +39,18 @@ export async function snapshotPlannedCosts(
   productionRunId: number,
   bomId: number,
   routingId: number | null | undefined,
-  plannedQty: number
+  plannedQty: number,
+  executor: typeof db = db
 ): Promise<{ materialCost: number; laborCost: number; overheadCost: number }> {
   // Get BOM lines
-  const bom = await db.query.billOfMaterials.findFirst({
+  const bom = await executor.query.billOfMaterials.findFirst({
     where: eq(billOfMaterials.id, bomId),
     with: { lines: true },
   });
 
   if (!bom) return { materialCost: 0, laborCost: 0, overheadCost: 0 };
 
-  const run = await db.query.productionRuns.findFirst({
+  const run = await executor.query.productionRuns.findFirst({
     where: eq(productionRuns.id, productionRunId),
   });
   if (!run) return { materialCost: 0, laborCost: 0, overheadCost: 0 };
@@ -60,7 +61,7 @@ export async function snapshotPlannedCosts(
   let materialCost = 0;
   for (const line of bom.lines) {
     if (line.type && line.type !== "COMPONENT") continue;
-    const stdCost = await db.query.standardCosts.findFirst({
+    const stdCost = await executor.query.standardCosts.findFirst({
       where: and(
         eq(standardCosts.companyId, run.companyId),
         eq(standardCosts.productId, line.componentProductId),
@@ -82,7 +83,7 @@ export async function snapshotPlannedCosts(
   let laborCost = 0;
   let overheadCost = 0;
   if (routingId) {
-    const operations = await db.query.manufacturingRoutingOperations.findMany({
+    const operations = await executor.query.manufacturingRoutingOperations.findMany({
       where: eq(manufacturingRoutingOperations.routingId, routingId),
       with: { workCenter: true },
     });
@@ -98,7 +99,7 @@ export async function snapshotPlannedCosts(
   }
 
   // Persist snapshot onto production run
-  await db
+  await executor
     .update(productionRuns)
     .set({
       plannedMaterialCost: materialCost.toFixed(2),

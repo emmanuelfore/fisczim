@@ -1,3 +1,4 @@
+import { remainingMaterials, netMaterialCost } from "../shared/manufacturing-planning.js";
 import { postManufacturingStock } from "./lib/manufacturingStock.js";
 
 import { DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS, mergeAccountingSystemAccounts } from "../shared/accounting-defaults.js";
@@ -10249,74 +10250,29 @@ export class DatabaseStorage implements IStorage {
           userId: userId === "0" ? null : userId });
       };
 
-      // 4. Deduct raw materials (Goods Issue) & log consumptions based on total quantity attempted
-      // Only for RECIPE type - SIMPLE type relies on direct material transactions
-      // NOTE: If materials were already pulled via POST /goods-issues during the run,
-      // skip auto-deduction to avoid double-charging stock.
-      let totalMaterialCost = 0;
+      // Net each component against prior issues/returns so partial manual issues
+      // cannot suppress the rest of the recipe or consume the same material twice.
+      const existingIssues = await tx.select().from(goodsIssues)
+        .where(eq(goodsIssues.productionRunId, id));
+      let totalMaterialCost = netMaterialCost(existingIssues);
       if (wo.type === "RECIPE") {
-        const existingIssues = await tx.select({ id: goodsIssues.id })
-          .from(goodsIssues)
-          .where(and(eq(goodsIssues.productionRunId, id), eq(goodsIssues.type, "ISSUE")))
-          .limit(1);
-
-        if (existingIssues.length === 0) {
-          for (const { line, product } of lines) {
-            if (line.type !== "COMPONENT") continue;
-            const neededQty = Number(line.quantity) * totalQty;
-            const scrapFactor = 1 + (Number(line.scrapPercentage || 0) / 100);
-            const actualQty = neededQty * scrapFactor;
-
-            // Deduct from stock (negative delta)
-            await adjustProductStock(line.componentProductId, -actualQty);
-
-            // Log goods issue (audit trail + drives actual_material_cost accumulation)
-            await tx.insert(goodsIssues).values({
-              productionRunId: id,
-              productId: line.componentProductId,
-              locationId: defaultLocation ? defaultLocation.id : null,
-              quantity: actualQty.toString(),
-              unitCost: (Number(product?.costPrice || 0)).toString(),
-              totalCost: (actualQty * Number(product?.costPrice || 0)).toString(),
-              type: "ISSUE",
-              postedAt: new Date(),
-              createdBy: userId === "0" ? null : userId,
-            });
-
-            // Log consumption
-            await tx.insert(productionRunConsumptions).values({
-              productionRunId: id,
-              productId: line.componentProductId,
-              quantityConsumed: actualQty.toString(),
-              date: new Date(),
-            });
-
-            // Log material transaction via manufacturingMaterialTransactions (legacy compat)
-            await tx.insert(manufacturingMaterialTransactions).values({
-              productionRunId: id,
-              productId: line.componentProductId,
-              type: "ISSUE",
-              quantity: actualQty.toString(),
-              date: new Date(),
-            });
-
-            totalMaterialCost += actualQty * Number(product?.costPrice || 0);
-          }
-        } else {
-          // Materials already issued during the run: cost = net goods_issues value
-          const [issueSum] = await tx.select({
-            total: sql<string>`COALESCE(SUM(${goodsIssues.totalCost}::numeric), 0)`,
-          }).from(goodsIssues).where(and(
-            eq(goodsIssues.productionRunId, id),
-            eq(goodsIssues.type, "ISSUE")
-          ));
-          const [returnSum] = await tx.select({
-            total: sql<string>`COALESCE(SUM(${goodsIssues.totalCost}::numeric), 0)`,
-          }).from(goodsIssues).where(and(
-            eq(goodsIssues.productionRunId, id),
-            eq(goodsIssues.type, "RETURN")
-          ));
-          totalMaterialCost = Number(issueSum?.total || 0) - Number(returnSum?.total || 0);
+        const outstanding = remainingMaterials(lines.map(row => row.line), totalQty, existingIssues);
+        for (const { productId, quantity } of outstanding) {
+          const product = lines.find(row => row.line.componentProductId === productId)?.product;
+          const unitCost = Number(product?.costPrice || 0);
+          await adjustProductStock(productId, -quantity);
+          await tx.insert(goodsIssues).values({
+            productionRunId: id, productId, locationId: defaultLocation?.id ?? null,
+            quantity: String(quantity), unitCost: String(unitCost), totalCost: String(quantity * unitCost),
+            type: "ISSUE", postedAt: new Date(), createdBy: userId === "0" ? null : userId,
+          });
+          await tx.insert(productionRunConsumptions).values({
+            productionRunId: id, productId, quantityConsumed: String(quantity), date: new Date(),
+          });
+          await tx.insert(manufacturingMaterialTransactions).values({
+            productionRunId: id, productId, type: "ISSUE", quantity: String(quantity), date: new Date(),
+          });
+          totalMaterialCost += quantity * unitCost;
         }
       }
 
@@ -10334,7 +10290,9 @@ export class DatabaseStorage implements IStorage {
           
           const [cStock] = await tx.select().from(customerStock)
             .where(and(
-              eq(customerStock.customerId, wo.customerId), 
+              eq(customerStock.customerId, wo.customerId),
+              eq(customerStock.companyId, wo.companyId),
+              eq(customerStock.locationId, locationId),
               eq(customerStock.productId, bom.productId)
             )).limit(1);
 
@@ -10379,18 +10337,6 @@ export class DatabaseStorage implements IStorage {
           postedAt: new Date(),
           createdBy: userId === "0" ? null : userId,
         });
-      } else if (wo.type === "SIMPLE") {
-        // For SIMPLE type, material transactions are already posted manually
-        // Just aggregate the actual material costs from existing transactions
-        const [materialCostSum] = await tx.select({ 
-          total: sql<number>`COALESCE(SUM(${manufacturingMaterialTransactions.quantity}::numeric), 0)` 
-        })
-          .from(manufacturingMaterialTransactions)
-          .where(and(
-            eq(manufacturingMaterialTransactions.productionRunId, id),
-            eq(manufacturingMaterialTransactions.type, "ISSUE")
-          ));
-        totalMaterialCost = Number(materialCostSum?.total || 0);
       }
 
       const totalProductionCost = totalMaterialCost + Number(wo.actualLaborCost || 0) + Number(wo.actualOverheadCost || 0);

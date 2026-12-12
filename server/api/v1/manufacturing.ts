@@ -1,3 +1,4 @@
+import { aggregateMaterialDemand } from "../../../shared/manufacturing-planning.js";
 import { bomSchema } from "../../../shared/manufacturing.js";
 import { alias } from "drizzle-orm/pg-core";
 import { postManufacturingStock } from "../../lib/manufacturingStock.js";
@@ -14,7 +15,7 @@ import {
   manufacturingProductionSchedules, manufacturingProductionScheduleLines,
   manufacturingMaterialReservations, manufacturingMrpRuns,
   manufacturingMaterialShortages, manufacturingMrpRecommendations,
-  purchaseOrders, stockTransfers,
+  purchaseOrders, purchaseOrderItems, suppliers, stockTransfers, inventoryTransactions,
   timeConfirmations, standardCosts,
   inventoryLocations, inventoryLocationStocks, customerProducts, salesOrders,
   customerStock, goodsIssues, goodsReceipts, companyUsers,
@@ -1335,62 +1336,46 @@ router.post("/schedules/:id/lines", requireRunWrite, async (req, res) => {
 
 router.post("/mrp/run", requireRunWrite, async (req, res) => {
   try {
-    const companyId = Number((req.params as any).companyId);
-
-    const [run] = await db.insert(manufacturingMrpRuns).values({
-      companyId,
-      status: "COMPLETED",
-      notes: "Auto-generated MRP Run",
-    }).returning();
-
-    const plannedRuns = await db.select().from(productionRuns)
-      .where(and(
-        eq(productionRuns.companyId, companyId),
-        eq(productionRuns.status, "PLANNED")
-      ));
-
-    let newRecommendations = 0;
-
-    for (const pr of plannedRuns) {
-      if (!pr.bomId) continue;
-      const lines = await db.select().from(bomItems).where(eq(bomItems.bomId, pr.bomId));
-      for (const line of lines) {
-        const scrapFactor = 1 + (Number(line.scrapPercentage || 0) / 100);
-        const totalNeeded = Number(pr.plannedQuantity) * Number(line.quantity) * scrapFactor;
-        const [product] = await db.select({ stockLevel: products.stockLevel })
-          .from(products).where(eq(products.id, line.componentProductId));
-        const currentStock = Number(product?.stockLevel || 0);
-        const shortageQty = Math.max(0, totalNeeded - currentStock);
-
-        if (shortageQty > 0) {
-          await db.insert(manufacturingMaterialShortages).values({
-            mrpRunId: run.id,
-            productId: line.componentProductId,
-            shortageQuantity: shortageQty.toString(),
-            status: "UNRESOLVED",
-          });
-
-          const subBom = await db.select().from(billOfMaterials)
-            .where(eq(billOfMaterials.productId, line.componentProductId)).limit(1);
-          const type = subBom.length > 0 ? "PRODUCTION_RUN" : "PURCHASE";
-
-          await db.insert(manufacturingMrpRecommendations).values({
-            mrpRunId: run.id,
-            productId: line.componentProductId,
-            type,
-            quantity: shortageQty.toString(),
-            status: "PENDING",
-          });
-          newRecommendations++;
-        }
+    const companyId = await getCompanyId(req);
+    const result = await db.transaction(async tx => {
+      const plannedRuns = await tx.select().from(productionRuns)
+        .where(and(eq(productionRuns.companyId, companyId), eq(productionRuns.status, "PLANNED")));
+      const inputs = [];
+      for (const run of plannedRuns) {
+        if (!run.bomId) continue;
+        const lines = await tx.select().from(bomItems).where(eq(bomItems.bomId, run.bomId));
+        inputs.push({ plannedQuantity: run.plannedQuantity, lines });
       }
-    }
-
-    res.status(201).json({ run, message: `MRP complete. Generated ${newRecommendations} recommendations.` });
-  } catch (err: any) {
-    console.error("MRP Run error:", err);
-    res.status(500).json({ message: err.message });
-  }
+      const demand = aggregateMaterialDemand(inputs);
+      const [mrpRun] = await tx.insert(manufacturingMrpRuns).values({
+        companyId, status: "COMPLETED", notes: "Aggregated planned-run component demand against current stock",
+      }).returning();
+      let count = 0;
+      for (const [productId, quantity] of demand) {
+        const [product] = await tx.select().from(products)
+          .where(and(eq(products.id, productId), eq(products.companyId, companyId)));
+        if (!product) throw new Error("BOM component does not belong to this company");
+        const [stock] = await tx.select({ quantity: sql<string>`coalesce(sum(${inventoryTransactions.quantity}), 0)` })
+          .from(inventoryTransactions).where(and(eq(inventoryTransactions.companyId, companyId), eq(inventoryTransactions.productId, productId)));
+        const available = product.isTracked ? Number(stock?.quantity || 0) : Number(product.stockLevel || 0);
+        const shortage = Math.max(0, quantity - available);
+        if (shortage <= 0) continue;
+        await tx.insert(manufacturingMaterialShortages).values({
+          mrpRunId: mrpRun.id, productId, shortageQuantity: String(shortage), status: "UNRESOLVED",
+        });
+        const [subBom] = await tx.select().from(billOfMaterials).where(and(
+          eq(billOfMaterials.companyId, companyId), eq(billOfMaterials.productId, productId), eq(billOfMaterials.isActive, true)))
+          .orderBy(desc(billOfMaterials.createdAt)).limit(1);
+        await tx.insert(manufacturingMrpRecommendations).values({
+          mrpRunId: mrpRun.id, productId, type: subBom ? "PRODUCTION_RUN" : "PURCHASE",
+          quantity: String(shortage), status: "PENDING",
+        });
+        count++;
+      }
+      return { run: mrpRun, message: `MRP complete. Generated ${count} recommendations.` };
+    }, { isolationLevel: "repeatable read" });
+    res.status(201).json(result);
+  } catch (err: any) { res.status(400).json({ message: err.message }); }
 });
 
 router.get("/mrp/runs", async (req, res) => {
@@ -1412,66 +1397,79 @@ router.get("/mrp/runs/:id/recommendations", async (req, res) => {
     const [run] = await db.select().from(manufacturingMrpRuns)
       .where(and(eq(manufacturingMrpRuns.id, mrpRunId), eq(manufacturingMrpRuns.companyId, companyId)));
     if (!run) return res.status(404).json({ message: "MRP run not found" });
-    const data = await db.select().from(manufacturingMrpRecommendations)
+    const data = await db.select({ recommendation: manufacturingMrpRecommendations, product: products })
+      .from(manufacturingMrpRecommendations).leftJoin(products, eq(products.id, manufacturingMrpRecommendations.productId))
       .where(eq(manufacturingMrpRecommendations.mrpRunId, mrpRunId));
-    res.json(data);
+    res.json(data.map(row => ({ ...row.recommendation, product: row.product })));
+
   } catch (err: any) {
     res.status(500).json({ message: err.message });
   }
 });
 
+router.get("/mrp/runs/:id/shortages", async (req, res) => {
+  try {
+    const companyId = await getCompanyId(req);
+    const id = idParam.parse(req.params.id);
+    const [run] = await db.select().from(manufacturingMrpRuns)
+      .where(and(eq(manufacturingMrpRuns.id, id), eq(manufacturingMrpRuns.companyId, companyId)));
+    if (!run) return res.status(404).json({ message: "MRP run not found" });
+    const rows = await db.select({ shortage: manufacturingMaterialShortages, product: products })
+      .from(manufacturingMaterialShortages).leftJoin(products, eq(products.id, manufacturingMaterialShortages.productId))
+      .where(eq(manufacturingMaterialShortages.mrpRunId, id));
+    res.json(rows.map(row => ({ ...row.shortage, product: row.product })));
+  } catch (err: any) { res.status(400).json({ message: err.message }); }
+});
+
 router.post("/mrp/recommendations/:id/approve", requireRunWrite, async (req, res) => {
   try {
-    const recommendationId = Number(req.params.id);
-    const companyId = Number((req.params as any).companyId);
-
-    const [rec] = await db.select().from(manufacturingMrpRecommendations)
-      .where(eq(manufacturingMrpRecommendations.id, recommendationId));
-    if (!rec) return res.status(404).json({ message: "Recommendation not found" });
-    const [mrpRun] = await db.select().from(manufacturingMrpRuns)
-      .where(and(eq(manufacturingMrpRuns.id, rec.mrpRunId), eq(manufacturingMrpRuns.companyId, companyId)));
-    if (!mrpRun) return res.status(404).json({ message: "Recommendation does not belong to this company" });
-    if (rec.status === "APPROVED") return res.status(400).json({ message: "Already approved" });
-
-    const parsed = validate(mrpApproveSchema, req.body); if (!parsed.ok) return res.status(400).json({ message: parsed.error }); const body = parsed.data;
-    let referenceId = null;
-
-    if (rec.type === "PURCHASE") {
-      const poNum = "PO-MRP-" + Date.now();
-      // NOTE: supplierId must be provided in req.body for real use; placeholder removed
-      const supplierId = body.supplierId;
-      if (!supplierId) return res.status(400).json({ message: "supplierId required to approve PURCHASE recommendation" });
-      const [po] = await db.insert(purchaseOrders).values({
-        companyId, supplierId, poNumber: poNum, status: "DRAFT",
-      }).returning();
-      referenceId = po.id;
-    } else if (rec.type === "PRODUCTION_RUN") {
-      const subBom = await db.select().from(billOfMaterials)
-        .where(eq(billOfMaterials.productId, rec.productId)).limit(1);
-      if (subBom.length > 0) {
-        const [pr] = await db.insert(productionRuns).values({
-          companyId, bomId: subBom[0].id,
-          plannedQuantity: rec.quantity.toString(), status: "PLANNED",
+    const recommendationId = idParam.parse(req.params.id);
+    const companyId = await getCompanyId(req);
+    const body = mrpApproveSchema.parse(req.body || {});
+    const result = await db.transaction(async tx => {
+      const [rec] = await tx.select().from(manufacturingMrpRecommendations)
+        .where(eq(manufacturingMrpRecommendations.id, recommendationId)).for("update");
+      if (!rec) throw new Error("Recommendation not found");
+      const [mrpRun] = await tx.select().from(manufacturingMrpRuns)
+        .where(and(eq(manufacturingMrpRuns.id, rec.mrpRunId), eq(manufacturingMrpRuns.companyId, companyId)));
+      if (!mrpRun) throw new Error("Recommendation does not belong to this company");
+      if (rec.status !== "PENDING") throw new Error("Recommendation has already been processed");
+      const [product] = await tx.select().from(products)
+        .where(and(eq(products.id, rec.productId), eq(products.companyId, companyId)));
+      if (!product) throw new Error("Product does not belong to this company");
+      let referenceId: number;
+      if (rec.type === "PURCHASE") {
+        if (!body.supplierId) throw new Error("Choose a supplier before approving this purchase");
+        const [supplier] = await tx.select().from(suppliers)
+          .where(and(eq(suppliers.id, body.supplierId), eq(suppliers.companyId, companyId)));
+        if (!supplier) throw new Error("Supplier does not belong to this company");
+        const [po] = await tx.insert(purchaseOrders).values({
+          companyId, supplierId: supplier.id, poNumber: `PO-MRP-${rec.id}`, status: "DRAFT",
         }).returning();
-        referenceId = pr.id;
+        await tx.insert(purchaseOrderItems).values({
+          purchaseOrderId: po.id, productId: product.id, description: product.name,
+          quantity: rec.quantity, unitCost: product.costPrice || "0",
+        });
+        referenceId = po.id;
+      } else if (rec.type === "PRODUCTION_RUN") {
+        const [bom] = await tx.select().from(billOfMaterials).where(and(
+          eq(billOfMaterials.companyId, companyId), eq(billOfMaterials.productId, product.id), eq(billOfMaterials.isActive, true)))
+          .orderBy(desc(billOfMaterials.createdAt)).limit(1);
+        if (!bom) throw new Error("No active BOM is available for this product");
+        const [run] = await tx.insert(productionRuns).values({
+          companyId, bomId: bom.id, type: "RECIPE", plannedQuantity: rec.quantity, status: "PLANNED",
+        }).returning();
+        await snapshotPlannedCosts(run.id, bom.id, null, Number(rec.quantity), tx as unknown as typeof db);
+        referenceId = run.id;
+      } else {
+        throw new Error("Transfer recommendations require source and destination selection in Stock Transfers");
       }
-    } else if (rec.type === "TRANSFER") {
-      const trNum = "TR-MRP-" + Date.now();
-      const [tr] = await db.insert(stockTransfers).values({
-        companyId, transferNumber: trNum, status: "DRAFT",
-      }).returning();
-      referenceId = tr.id;
-    }
-
-    const [updated] = await db.update(manufacturingMrpRecommendations)
-      .set({ status: "APPROVED", referenceId })
-      .where(eq(manufacturingMrpRecommendations.id, recommendationId))
-      .returning();
-
-    res.json(updated);
-  } catch (err: any) {
-    res.status(500).json({ message: err.message });
-  }
+      const [updated] = await tx.update(manufacturingMrpRecommendations)
+        .set({ status: "APPROVED", referenceId }).where(eq(manufacturingMrpRecommendations.id, rec.id)).returning();
+      return updated;
+    });
+    res.json(result);
+  } catch (err: any) { res.status(400).json({ message: err.message }); }
 });
 
 export default router;

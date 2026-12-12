@@ -37,7 +37,7 @@ export default function BomList() {
     queryKey: [`/api/companies/${companyId}/manufacturing/bom`],
     enabled: !!companyId,
   });
-  const bomsPage = useListPagination(boms as any[] | undefined, [companyId]);
+  const bomsPage = useListPagination(((boms as any[]) || []).filter(bom => `${bom.name} ${bom.version}`.toLowerCase().includes(search.toLowerCase())), [companyId, search]);
 
   return (
     <Layout>

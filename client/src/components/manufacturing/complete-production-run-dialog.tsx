@@ -67,7 +67,7 @@ export function CompleteProductionRunDialog({
         <DialogHeader>
           <DialogTitle>Complete Production Run</DialogTitle>
           <DialogDescription>
-            Specify the outputs of this production run. Only Good Yield will be placed into stock.
+            Specify the outputs of this production run. Only Good Yield will be placed into stock. For recipes, any remaining component requirements are consumed automatically after accounting for prior issues and returns.
           </DialogDescription>
         </DialogHeader>
 

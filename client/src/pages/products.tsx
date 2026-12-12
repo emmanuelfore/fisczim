@@ -7,6 +7,7 @@ import {
   useUpdateProduct,
 } from "@/hooks/use-products";
 import { useActiveCompany } from "@/hooks/use-active-company";
+import { baseCurrencyOf, currencySign } from "@shared/currency";
 import { useTaxConfig } from "@/hooks/use-tax-config";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -80,7 +81,8 @@ type TypeFilter = "all" | "product" | "service";
 export default function ProductsPage() {
   const [, setLocation] = useLocation();
   const [itemsPerPage, setItemsPerPage] = useState(20);
-  const { activeCompanyId } = useActiveCompany();
+  const { activeCompany, activeCompanyId } = useActiveCompany();
+  const priceSymbol = currencySign(baseCurrencyOf(activeCompany));
   const { selectedBranchId } = useBranchContext();
   const companyId = activeCompanyId || 0;
   const { data: allItems, isLoading } = useProducts(
@@ -562,7 +564,7 @@ export default function ProductsPage() {
                       </div>
                       <div className="text-right shrink-0">
                         <span className="font-bold text-[var(--platform-navy,#0F172A)] tracking-tight block text-lg">
-                          ${Number(p.price).toFixed(2)}
+                          {priceSymbol}{Number(p.price).toFixed(2)}
                         </span>
                         {p.category && (
                           <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider">
@@ -769,7 +771,7 @@ export default function ProductsPage() {
                         )}
                       </td>
                       <td className="px-5 py-4 font-bold text-[var(--platform-navy,#0F172A)] tracking-tight">
-                        ${Number(p.price).toFixed(2)}
+                        {priceSymbol}{Number(p.price).toFixed(2)}
                       </td>
                       <td className="px-5 py-4">
                         {isService ? (

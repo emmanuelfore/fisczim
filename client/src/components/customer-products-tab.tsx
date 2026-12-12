@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -85,7 +86,7 @@ export function CustomerProductsTab({ customerId }: { customerId: number }) {
         <div>
           <h4 className="font-medium mb-3">Currently Linked Products</h4>
           {loading ? <p>Loading...</p> : links.length === 0 ? <p className="text-slate-500 text-sm">No exclusive products linked.</p> : (
-            <table className="w-full text-sm">
+            <Table className="w-full text-sm">
               <thead>
                 <tr className="border-b">
                   <th className="text-left py-2">Product Name</th>
@@ -104,7 +105,7 @@ export function CustomerProductsTab({ customerId }: { customerId: number }) {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </Table>
           )}
         </div>
       </CardContent>

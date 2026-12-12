@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -325,7 +326,7 @@ export default function StockTransferFormPage() {
             <div className="grid gap-2 border-t border-slate-100 pt-6">
               <Label className="font-bold text-slate-700">Items to Transfer</Label>
               <div className="rounded-xl border border-slate-100 overflow-hidden">
-                <table className="w-full">
+                <Table className="w-full">
                   <thead>
                     <tr className="bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400 text-left border-b border-slate-100">
                       <th className="p-3">Product</th>
@@ -382,7 +383,7 @@ export default function StockTransferFormPage() {
                       );
                     })}
                   </tbody>
-                </table>
+                </Table>
               </div>
               <Button type="button" variant="outline" onClick={addLine} className="rounded-xl w-full sm:w-auto self-start mt-2 border-dashed border-slate-300">
                 <Plus className="h-4 w-4 mr-2" />

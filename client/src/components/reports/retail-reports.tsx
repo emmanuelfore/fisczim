@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, buildUrl } from "@shared/routes";
@@ -68,7 +69,7 @@ export function InventoryHealthReport({ companyId, search }: ReportProps) {
           </CardTitle>
         </CardHeader>
         <div className="overflow-x-auto">
-          <table className="w-full text-left">
+          <Table className="w-full text-left">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-100">
                 <th className="px-6 py-3 text-[10px] font-black uppercase tracking-widest text-slate-400">
@@ -128,7 +129,7 @@ export function InventoryHealthReport({ companyId, search }: ReportProps) {
                 </tr>
               )}
             </tbody>
-          </table>
+          </Table>
         </div>
       </Card>
     </div>
@@ -195,7 +196,7 @@ export function StockOnHandReport({ companyId, search }: ReportProps) {
             {filteredData?.length || 0} Products
           </span>
         </div>
-        <table className="w-full text-xs">
+        <Table containerClassName="md:contents" className="w-full text-xs">
           <thead className="sticky top-[41px] bg-white border-b border-slate-100 z-10">
             <tr>
               <th className="text-left px-6 py-3 font-black text-slate-400 uppercase tracking-widest text-[9px]">
@@ -245,7 +246,7 @@ export function StockOnHandReport({ companyId, search }: ReportProps) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       </div>
       <div className="flex-1 overflow-auto p-6 bg-slate-50/30">
         {!selectedRow ? (
@@ -385,7 +386,7 @@ export function InventoryMovementsReport({
             {filteredData?.length || 0} Events
           </span>
         </div>
-        <table className="w-full text-xs">
+        <Table containerClassName="md:contents" className="w-full text-xs">
           <thead className="sticky top-[41px] bg-white border-b border-slate-100 z-10">
             <tr>
               <th className="text-left px-6 py-3 font-black text-slate-400 uppercase tracking-widest text-[9px]">
@@ -442,7 +443,7 @@ export function InventoryMovementsReport({
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       </div>
       <div className="flex-1 overflow-auto p-6 bg-slate-50/30">
         {!selectedRow ? (
@@ -607,7 +608,7 @@ export function PurchaseHistoryReport({
             {filteredData?.length || 0} Records
           </span>
         </div>
-        <table className="w-full text-xs">
+        <Table containerClassName="md:contents" className="w-full text-xs">
           <thead className="sticky top-[41px] bg-white border-b border-slate-100 z-10">
             <tr>
               <th className="text-left px-6 py-3 font-black text-slate-400 uppercase tracking-widest text-[9px]">
@@ -650,7 +651,7 @@ export function PurchaseHistoryReport({
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       </div>
       <div className="flex-1 overflow-auto p-6 bg-slate-50/30">
         {!selectedRow ? (

@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { useState } from "react";
 import { useBusVehicles, useBusRoutes, useDeleteBusRoute } from "@/hooks/use-bus-ticketing";
@@ -127,7 +128,7 @@ export default function BusFleetPage() {
 
               <Card className="overflow-hidden border-none shadow-sm">
                 <CardContent className="p-0">
-                  <table className="w-full text-left border-collapse">
+                  <Table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="bg-slate-50/50 border-b border-slate-100 text-[11px] uppercase tracking-wider font-bold text-slate-500">
                         <th className="px-6 py-4">Vehicle Info</th>
@@ -216,7 +217,7 @@ export default function BusFleetPage() {
                         ))
                       )}
                     </tbody>
-                  </table>
+                  </Table>
                 </CardContent>
               </Card>
             </TabsContent>
@@ -238,7 +239,7 @@ export default function BusFleetPage() {
 
               <Card className="overflow-hidden border-none shadow-sm">
                 <CardContent className="p-0">
-                  <table className="w-full text-left border-collapse">
+                  <Table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="bg-slate-50/50 border-b border-slate-100 text-[11px] uppercase tracking-wider font-bold text-slate-500">
                         <th className="px-6 py-4">Route</th>
@@ -334,7 +335,7 @@ export default function BusFleetPage() {
                         ))
                       )}
                     </tbody>
-                  </table>
+                  </Table>
                 </CardContent>
               </Card>
             </TabsContent>

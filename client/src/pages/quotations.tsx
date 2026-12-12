@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { useQuotations, useDeleteQuotation } from "@/hooks/use-quotations";
@@ -133,7 +134,7 @@ export default function QuotationsPage() {
 
           {/* Desktop Table View */}
           <div className="hidden md:block w-full overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <Table className="w-full text-left border-collapse">
               <thead>
                 <tr>
                   <th className="data-table-header">Quote #</th>
@@ -213,7 +214,7 @@ export default function QuotationsPage() {
                   ))
                 )}
               </tbody>
-            </table>
+            </Table>
           </div>
           <ListPagination {...filteredQuotationsPage.controls} />
         </CardContent>

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { DeviceEventEmitter } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getAccountStorage, getAccountSession } from "../lib/accountStorage";
 import {
   BusRoute,
   IssuedTicket,
@@ -11,7 +11,7 @@ import {
   BusTrip,
   ReconciliationRecord,
 } from '../types/busTicketing';
-import { apiFetch, apiJson } from '../lib/api';
+import { apiFetch as request, apiJson as requestJson } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import {
   enqueueAction,
@@ -58,24 +58,7 @@ function isSameCalendarDay(a: Date, b: Date): boolean {
   );
 }
 
-async function readJSON<T>(key: string, fallback: T): Promise<T> {
-  try {
-    const raw = await AsyncStorage.getItem(key);
-    if (raw === null) return fallback;
-    return JSON.parse(raw) as T;
-  } catch (e) {
-    console.error(`[useBusTicketing] readJSON error for key "${key}":`, e);
-    return fallback;
-  }
-}
 
-async function writeJSON<T>(key: string, value: T): Promise<void> {
-  try {
-    await AsyncStorage.setItem(key, JSON.stringify(value));
-  } catch (e) {
-    console.error(`[useBusTicketing] writeJSON error for key "${key}":`, e);
-  }
-}
 
 async function getAuthenticatedUserId(): Promise<string | null> {
   try {
@@ -335,6 +318,39 @@ function buildRecoverableTripFromTicket(
 
 // ── Hook ────────────────────────────────────────────────────────
 export function useBusTicketing(companyId?: number | null) {
+  const session = getAccountSession();
+  const storage = getAccountStorage();
+  const checkAccount = () => {
+    if (session !== getAccountSession()) throw new Error("Account changed.");
+  };
+  const apiFetch: typeof request = async (...args) => {
+    checkAccount();
+    return request(...args);
+  };
+  const apiJson: typeof requestJson = async <T,>(...args: Parameters<typeof requestJson>) => {
+    checkAccount();
+    return requestJson<T>(...args);
+  };
+  const keyFor = (key: string) => `company:${companyId ?? "local"}:${key}`;
+  const eventKey = keyFor(`${session.revision}:${BUS_STATE_CHANGED}`);
+  async function readJSON<T>(key: string, fallback: T): Promise<T> {
+    try {
+      const raw = await storage.getItem(keyFor(key));
+      if (raw === null) return fallback;
+      return JSON.parse(raw) as T;
+    } catch (e) {
+      console.error(`[useBusTicketing] readJSON error for key "${key}":`, e);
+      return fallback;
+    }
+  }
+
+  async function writeJSON<T>(key: string, value: T): Promise<void> {
+    try {
+      await storage.setItem(keyFor(key), JSON.stringify(value));
+    } catch (e) {
+      console.error(`[useBusTicketing] writeJSON error for key "${key}":`, e);
+    }
+  }
   const [routes, setRoutes] = useState<BusRoute[]>([]);
   const [tickets, setTickets] = useState<IssuedTicket[]>([]);
   const [conductors, setConductors] = useState<Conductor[]>([]);
@@ -402,7 +418,7 @@ export function useBusTicketing(companyId?: number | null) {
   }, [loadLocalState]);
 
   useEffect(() => {
-    const subscription = DeviceEventEmitter.addListener(BUS_STATE_CHANGED, () => {
+    const subscription = DeviceEventEmitter.addListener(eventKey, () => {
       loadLocalState().catch((e) => {
         console.warn('[useBusTicketing] Local bus state refresh failed:', e?.message || e);
       });
@@ -585,7 +601,7 @@ export function useBusTicketing(companyId?: number | null) {
     await writeJSON(KEYS.routes, updatedRoutes);
     await writeJSON(KEYS.trips, updatedTrips);
     await writeJSON(KEYS.tickets, updatedTickets);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
     return cloudRoute.id;
   }, [companyId, routes, tickets, trips]);
 
@@ -620,7 +636,7 @@ export function useBusTicketing(companyId?: number | null) {
     await writeJSON(KEYS.vehicles, updatedVehicles);
     await writeJSON(KEYS.trips, updatedTrips);
     await writeJSON(KEYS.tickets, updatedTickets);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
     return cloudVehicle.id;
   }, [companyId, tickets, trips, vehicles]);
 
@@ -913,7 +929,7 @@ export function useBusTicketing(companyId?: number | null) {
       }
       await writeJSON(KEYS.trips, result.updatedTrips);
       await writeJSON(KEYS.tickets, result.updatedTickets);
-      DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+      DeviceEventEmitter.emit(eventKey);
       if (result.tickets === 0 && result.skipped > 0) {
         setLastSyncError(result.error || 'Queued tickets still have local trip IDs. Start trip online or refresh routes/fleet, then sync again.');
         setSyncStatus('error');
@@ -972,7 +988,7 @@ export function useBusTicketing(companyId?: number | null) {
     const updated = [...routes, routeToSave];
     setRoutes(updated);
     await writeJSON(KEYS.routes, updated);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
   }, [companyId, isOnline, routes]);
 
   const updateRoute = useCallback(async (id: string, updates: Partial<BusRoute>) => {
@@ -999,7 +1015,7 @@ export function useBusTicketing(companyId?: number | null) {
     const updated = routes.map((r) => (r.id === id ? { ...r, ...finalUpdates } : r));
     setRoutes(updated);
     await writeJSON(KEYS.routes, updated);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
   }, [companyId, isOnline, routes]);
 
   const deleteRoute = useCallback(async (id: string) => {
@@ -1018,7 +1034,7 @@ export function useBusTicketing(companyId?: number | null) {
     const updated = routes.filter((r) => r.id !== id);
     setRoutes(updated);
     await writeJSON(KEYS.routes, updated);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
   }, [companyId, isOnline, routes, tickets]);
 
   // ── Vehicle helpers ───────────────────────────────────────────
@@ -1047,7 +1063,7 @@ export function useBusTicketing(companyId?: number | null) {
     const updated = [...vehicles, vehicleToSave];
     setVehicles(updated);
     await writeJSON(KEYS.vehicles, updated);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
   }, [companyId, isOnline, vehicles]);
 
   const updateVehicle = useCallback(async (id: string, updates: Partial<BusVehicle>) => {
@@ -1077,7 +1093,7 @@ export function useBusTicketing(companyId?: number | null) {
     const updated = vehicles.map((v) => (v.id === id ? { ...v, ...finalUpdates } : v));
     setVehicles(updated);
     await writeJSON(KEYS.vehicles, updated);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
   }, [companyId, isOnline, vehicles]);
 
   const deleteVehicle = useCallback(async (id: string) => {
@@ -1106,7 +1122,7 @@ export function useBusTicketing(companyId?: number | null) {
     const updated = [...tickets, finalTicket];
     setTickets(updated);
     await writeJSON(KEYS.tickets, updated);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
 
     // Queue for offline sync if needed
     if (companyId && !isOnline) {
@@ -1142,14 +1158,14 @@ export function useBusTicketing(companyId?: number | null) {
       : [...latestConductors, conductor];
     setConductors(updated);
     await writeJSON(KEYS.conductors, updated);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const setActiveConductor = useCallback(async (id: string) => {
     setActiveConductorId(id);
     await writeJSON(KEYS.activeConductor, id);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
   }, []);
 
   const getActiveConductor = useCallback(async (): Promise<Conductor | null> => {
@@ -1185,7 +1201,7 @@ export function useBusTicketing(companyId?: number | null) {
     ));
     setTrips(mapped);
     await writeJSON(KEYS.trips, mapped);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
   }, [companyId, createCloudTrip]);
 
   const startTrip = useCallback(async (trip: BusTrip) => {
@@ -1193,7 +1209,7 @@ export function useBusTicketing(companyId?: number | null) {
     const updated = [...trips.filter((existing) => existing.id !== trip.id), trip];
     setTrips(updated);
     await writeJSON(KEYS.trips, updated);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
 
     // Queue for offline sync if needed
     if (companyId && !isOnline) {
@@ -1309,7 +1325,7 @@ export function useBusTicketing(companyId?: number | null) {
           timestamp: timestamp ?? new Date().toISOString(),
         } as const);
       }
-      DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+      DeviceEventEmitter.emit(eventKey);
       return;
     }
     try {
@@ -1327,7 +1343,7 @@ export function useBusTicketing(companyId?: number | null) {
     } catch (e: any) {
       console.warn('[useBusTicketing] Trip location sync failed:', e?.message || e);
     } finally {
-      DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+      DeviceEventEmitter.emit(eventKey);
     }
   }, [companyId, isOnline, trips]);
 
@@ -1375,7 +1391,7 @@ export function useBusTicketing(companyId?: number | null) {
         }
         await writeJSON(KEYS.trips, syncResult.updatedTrips);
         await writeJSON(KEYS.tickets, syncResult.updatedTickets);
-        DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+        DeviceEventEmitter.emit(eventKey);
 
         const stillPending = syncResult.updatedTickets.filter(
           (ticket) =>
@@ -1462,7 +1478,7 @@ export function useBusTicketing(companyId?: number | null) {
     setTrips(updatedTrips);
     await writeJSON(KEYS.shifts, updatedShifts);
     await writeJSON(KEYS.trips, updatedTrips);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
 
     // Queue for offline sync if needed
     if (companyId && !isOnline) {
@@ -1482,7 +1498,7 @@ export function useBusTicketing(companyId?: number | null) {
     const updated = [...reconciliations, finalRecord];
     setReconciliations(updated);
     await writeJSON(KEYS.reconciliations, updated);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
   }, [reconciliations]);
 
   const signOffReconciliation = useCallback(async (
@@ -1543,7 +1559,7 @@ export function useBusTicketing(companyId?: number | null) {
     ));
     setReconciliations(updated);
     await writeJSON(KEYS.reconciliations, updated);
-    DeviceEventEmitter.emit(BUS_STATE_CHANGED);
+    DeviceEventEmitter.emit(eventKey);
   }, [companyId, isOnline, reconciliations]);
 
   return {

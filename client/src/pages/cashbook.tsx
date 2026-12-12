@@ -2,9 +2,11 @@ import { ListPagination, useListPagination } from "@/components/ui/list-paginati
 import { useState } from "react";
 import { Layout } from "@/components/layout";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useAuth } from "@/hooks/use-auth";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useActiveCompany } from "@/hooks/use-active-company";
+import { useActiveCompanyDetails } from "@/hooks/use-active-company";
+import { isCashbookAccount } from "@shared/accounting-defaults";
+import { baseCurrencyOf } from "@shared/currency";
+import type { Account } from "@shared/schema";
 import { format } from "date-fns";
 import {
   ArrowDownLeft,
@@ -50,9 +52,22 @@ import { apiRequest } from "@/lib/queryClient";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 
-const debitAmount = (entry: any) =>
+type CashbookLine = {
+  id: number;
+  account: Account;
+  date: string;
+  description: string;
+  referenceId: string | null;
+  referenceType: string | null;
+  type: "DEBIT" | "CREDIT";
+  amount: string;
+  baseAmount: string | null;
+  currency: string | null;
+};
+
+const debitAmount = (entry: CashbookLine) =>
   entry.type === "DEBIT" ? Number(entry.amount) : 0;
-const creditAmount = (entry: any) =>
+const creditAmount = (entry: CashbookLine) =>
   entry.type === "CREDIT" ? Number(entry.amount) : 0;
 
 export default function CashbookPage() {
@@ -69,10 +84,13 @@ export default function CashbookPage() {
   const { toast } = useToast();
   const { can } = usePermissions();
   const queryClient = useQueryClient();
-  const { activeCompanyId } = useActiveCompany();
+  const { activeCompany, activeCompanyId, isLoading: isCompanyLoading } = useActiveCompanyDetails();
   const companyId = activeCompanyId || 0;
+  const currency = baseCurrencyOf(activeCompany);
+  const isCreditSales = selectedAccountId === "credit-sales";
+  const showBalance = !isCreditSales && selectedAccountId !== "all";
 
-  const { data: accounts } = useQuery<any[]>({
+  const { data: accounts } = useQuery<Account[]>({
     queryKey: ["/api/accounting/accounts", { companyId }],
     enabled: !!companyId,
     queryFn: async () => {
@@ -82,21 +100,15 @@ export default function CashbookPage() {
     },
   });
 
-  // Filter for Cash and Bank equivalents
-  const cashAccounts = accounts?.filter(
-    (acc) =>
-      acc.type === "ASSET" &&
-      (acc.category?.toLowerCase().includes("cash") ||
-        acc.category?.toLowerCase().includes("bank") ||
-        acc.name.toLowerCase().includes("bank") ||
-        acc.name.toLowerCase().includes("cash"))
-  ) || [];
+  const cashAccounts = accounts?.filter((account) => isCashbookAccount(account, activeCompany?.accountingSettings)) || [];
 
-  const { data: ledgerEntries, isLoading, isError, refetch } = useQuery<any[]>({
+  const { data: ledgerEntries, isLoading, isError, refetch } = useQuery<CashbookLine[]>({
     queryKey: ["/api/accounting/ledger", { accountId: selectedAccountId, companyId }],
     enabled: !!companyId && !!selectedAccountId,
     queryFn: async () => {
-      const res = await apiFetch(`/api/accounting/ledger?accountId=${encodeURIComponent(selectedAccountId)}`);
+      const scope = isCreditSales ? "credit-sales" : "cashbook";
+      const accountId = isCreditSales ? "all" : selectedAccountId;
+      const res = await apiFetch(`/api/accounting/ledger?scope=${scope}&accountId=${encodeURIComponent(accountId)}`);
       if (!res.ok) throw new Error("Failed to load ledger entries");
       return res.json();
     },
@@ -107,6 +119,7 @@ export default function CashbookPage() {
       const res = await apiRequest("POST", "/api/accounting/transfer", {
         ...data,
         amount: Number(data.amount),
+        currency,
       });
       return res.json();
     },
@@ -124,6 +137,7 @@ export default function CashbookPage() {
         notes: "",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/accounting/ledger"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/accounting/reconciliation/ledger"] });
       queryClient.invalidateQueries({ queryKey: ["/api/accounting/accounts"] });
       queryClient.invalidateQueries({ queryKey: ["/api/accounting/dashboard"] });
       queryClient.invalidateQueries({ queryKey: ["/api/accounting/trial-balance"] });
@@ -137,17 +151,16 @@ export default function CashbookPage() {
     },
   });
 
-  // Running balance calculation if a specific account is selected
+  let moneyIn = 0;
+  let moneyOut = 0;
   let runningBalance = 0;
-  const entriesWithBalance =
-    selectedAccountId !== "all"
-      ? ledgerEntries?.map((entry) => {
-          // Debit increases asset (cash in), Credit decreases asset (cash out)
-          const amountChange = debitAmount(entry) - creditAmount(entry);
-          runningBalance += amountChange;
-          return { ...entry, runningBalance };
-        })
-      : ledgerEntries;
+  const entriesWithBalance = ledgerEntries?.map((entry) => {
+    const baseAmount = Number(entry.baseAmount ?? entry.amount);
+    if (entry.type === "DEBIT") moneyIn += baseAmount;
+    else moneyOut += baseAmount;
+    runningBalance = moneyIn - moneyOut;
+    return { ...entry, runningBalance };
+  });
   const entriesWithBalancePage = useListPagination(entriesWithBalance, [companyId, selectedAccountId]);
 
   return (
@@ -176,7 +189,8 @@ export default function CashbookPage() {
                 <SelectValue placeholder="Select Account" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Cash Accounts</SelectItem>
+                <SelectItem value="all">All Cash &amp; Bank Accounts</SelectItem>
+                <SelectItem value="credit-sales">Credit Sales</SelectItem>
                 {cashAccounts?.map((acc) => (
                   <SelectItem key={acc.id} value={acc.id.toString()}>
                     {acc.code} - {acc.name}
@@ -293,7 +307,7 @@ export default function CashbookPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {!isCreditSales && <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <Card className="rounded-2xl border-slate-200">
             <CardContent className="p-6">
               <div className="flex items-center gap-3 mb-2">
@@ -303,12 +317,7 @@ export default function CashbookPage() {
                 <p className=" font-bold text-slate-500 uppercase">Money In</p>
               </div>
               <p className="text-3xl font-black text-slate-900 mt-4">
-                {formatCurrency(
-                  entriesWithBalance?.reduce(
-                    (acc, curr) => acc + debitAmount(curr),
-                    0,
-                  ) || 0,
-                )}
+                {formatCurrency(moneyIn, currency)}
               </p>
             </CardContent>
           </Card>
@@ -321,12 +330,7 @@ export default function CashbookPage() {
                 <p className=" font-bold text-slate-500 uppercase">Money Out</p>
               </div>
               <p className="text-3xl font-black text-slate-900 mt-4">
-                {formatCurrency(
-                  entriesWithBalance?.reduce(
-                    (acc, curr) => acc + creditAmount(curr),
-                    0,
-                  ) || 0,
-                )}
+                {formatCurrency(moneyOut, currency)}
               </p>
             </CardContent>
           </Card>
@@ -341,23 +345,19 @@ export default function CashbookPage() {
                 </p>
               </div>
               <p className="text-3xl font-black text-white mt-4">
-                {formatCurrency(
-                  entriesWithBalance?.reduce(
-                    (acc, curr) =>
-                      acc + (debitAmount(curr) - creditAmount(curr)),
-                    0,
-                  ) || 0,
-                )}
+                {formatCurrency(runningBalance, currency)}
               </p>
             </CardContent>
           </Card>
-        </div>
+        </div>}
 
         <Card className="rounded-2xl border-slate-200">
           <CardHeader>
-            <CardTitle className="text-lg">Transaction History</CardTitle>
+            <CardTitle className="text-lg">{isCreditSales ? "Credit Sales" : "Transaction History"}</CardTitle>
             <CardDescription>
-              View recent deposits, payments, and transfers.
+              {isCreditSales
+                ? "Sales invoices and credit notes posted to customer receivables."
+                : "Cash and bank ledger entries, including sales, receipts, payments, and transfers."}
             </CardDescription>
           </CardHeader>
           <CardContent className="p-0 overflow-x-auto">
@@ -376,24 +376,25 @@ export default function CashbookPage() {
                 <TableRow>
                   <TableHead className="pl-6 w-[140px]">Date</TableHead>
                   <TableHead>Reference</TableHead>
+                  <TableHead>Account</TableHead>
                   <TableHead>Description</TableHead>
                   <TableHead className="text-right text-emerald-600">
-                    Money In (Dr)
+                    {isCreditSales ? "Receivables (Dr)" : "Money In (Dr)"}
                   </TableHead>
                   <TableHead className="text-right text-rose-600">
-                    Money Out (Cr)
+                    {isCreditSales ? "Receivables (Cr)" : "Money Out (Cr)"}
                   </TableHead>
-                  {selectedAccountId !== "all" && (
+                  {showBalance && (
                     <TableHead className="text-right pr-6">Balance</TableHead>
                   )}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading ? (
+                {isCompanyLoading || isLoading ? (
                   Array.from({ length: 5 }).map((_, i) => (
                     <TableRow key={i} className="animate-pulse">
                       <TableCell
-                        colSpan={selectedAccountId !== "all" ? 6 : 5}
+                        colSpan={showBalance ? 7 : 6}
                         className="h-16 bg-slate-50/20"
                       />
                     </TableRow>
@@ -401,7 +402,7 @@ export default function CashbookPage() {
                 ) : entriesWithBalance?.length === 0 ? (
                   <TableRow>
                     <TableCell
-                      colSpan={selectedAccountId !== "all" ? 6 : 5}
+                      colSpan={showBalance ? 7 : 6}
                       className="h-32 text-center text-slate-400"
                     >
                       No transactions found.
@@ -419,22 +420,23 @@ export default function CashbookPage() {
                       <TableCell className="font-mono text-xs">
                         {entry.referenceId || entry.referenceType || "-"}
                       </TableCell>
+                      <TableCell>{entry.account.code} - {entry.account.name}</TableCell>
                       <TableCell className=" text-slate-700">
                         {entry.description}
                       </TableCell>
                       <TableCell className="text-right font-bold text-emerald-600">
                         {debitAmount(entry) > 0
-                          ? formatCurrency(debitAmount(entry))
+                          ? formatCurrency(debitAmount(entry), entry.currency || currency)
                           : "-"}
                       </TableCell>
                       <TableCell className="text-right font-bold text-rose-600">
                         {creditAmount(entry) > 0
-                          ? formatCurrency(creditAmount(entry))
+                          ? formatCurrency(creditAmount(entry), entry.currency || currency)
                           : "-"}
                       </TableCell>
-                      {selectedAccountId !== "all" && (
+                      {showBalance && (
                         <TableCell className="text-right pr-6 font-bold text-slate-900">
-                          {formatCurrency(Number(entry.runningBalance))}
+                          {formatCurrency(entry.runningBalance, currency)}
                         </TableCell>
                       )}
                     </TableRow>

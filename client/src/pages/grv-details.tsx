@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { currencyLabel } from "@shared/currency";
 import { useRoute, useLocation, Link } from "wouter";
@@ -478,7 +479,7 @@ export default function GrvDetailsPage() {
                 {/* Items Table */}
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3 pb-2 border-b border-slate-100">Received Items</h3>
-                  <table className="w-full text-sm text-left border-collapse">
+                  <Table className="w-full text-sm text-left border-collapse">
                     <thead>
                       <tr className="bg-slate-50 border-y border-slate-200">
                         <th className="py-3 px-3 font-semibold text-slate-700 w-1/12">SKU</th>
@@ -506,13 +507,13 @@ export default function GrvDetailsPage() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </Table>
 
                   {/* Landed Costs */}
                   {grv.lines.some((l: any) => l.productId === null) && (
                     <>
                       <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mt-6 mb-3 pb-2 border-b border-slate-100">Landed Costs &amp; Additional Charges</h3>
-                      <table className="w-full text-sm text-left border-collapse">
+                      <Table className="w-full text-sm text-left border-collapse">
                         <thead>
                           <tr className="bg-amber-50 border-y border-amber-100">
                             <th className="py-2 px-3 font-semibold text-slate-700 w-1/2">Charge Description</th>
@@ -533,7 +534,7 @@ export default function GrvDetailsPage() {
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </Table>
                     </>
                   )}
                 </div>
@@ -660,7 +661,7 @@ export default function GrvDetailsPage() {
                   )}
                 </div>
                 <div className="rounded-xl border border-slate-100 overflow-hidden mb-6">
-                  <table className="w-full text-left">
+                  <Table className="w-full text-left">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200">
                         <th className="p-3 text-[10px] font-black uppercase tracking-widest text-slate-400">Description</th>
@@ -806,7 +807,7 @@ export default function GrvDetailsPage() {
                         </tr>
                       )})}
                     </tbody>
-                  </table>
+                  </Table>
                   {grv.status === "DRAFT" && (
                     <div className="p-4 border-t border-slate-100 bg-slate-50 flex">
                       <Button variant="outline" size="sm" onClick={() => addLine("stock")} className="rounded-xl border-dashed">
@@ -826,7 +827,7 @@ export default function GrvDetailsPage() {
                     Landed Costs & Additional Charges
                   </h4>
                   <div className="rounded-xl border border-slate-100 overflow-hidden">
-                    <table className="w-full text-left bg-slate-50/50">
+                    <Table className="w-full text-left bg-slate-50/50">
                       <thead>
                         <tr className="bg-slate-100/50 border-b border-slate-200">
                           <th className="p-3 text-[10px] font-black uppercase tracking-widest text-slate-500">Charge Description</th>
@@ -911,7 +912,7 @@ export default function GrvDetailsPage() {
                           </tr>
                         )})}
                       </tbody>
-                    </table>
+                    </Table>
                     {grv.status === "DRAFT" && (
                       <div className="p-4 border-t border-slate-100 flex">
                         <Button variant="outline" size="sm" onClick={() => addLine("expense")} className="rounded-xl border-dashed">

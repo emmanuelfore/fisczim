@@ -492,6 +492,7 @@ export const zh = {
   "Create Account": "创建账户",
   "Invalid email or password": "邮箱或密码无效",
   "Passwords do not match": "两次输入的密码不一致",
+  "Passwords match": "两次输入的密码一致",
   "Account created! Logging you in...": "账户已创建！正在为您登录...",
   "Registration failed": "注册失败",
   "Connection Issue": "连接问题",

@@ -420,10 +420,13 @@ export function InvoicePreviewPanel({
                 <>
                   <DropdownMenuItem
                     onClick={() => {
+                      const reason = window.prompt("Enter a reason for the credit note.")?.trim();
+                      if (!reason) return;
                       setIsCreatingCN(true);
                       createCreditNote
-                        .mutateAsync(invoiceId)
-                        .then((n) => setLocation(`/invoices/new?edit=${n.id}`))
+                        .mutateAsync({ invoiceId, reason })
+                        .then((n) => setLocation(n.approval ? "/approvals" : `/invoices/new?edit=${n.id}`))
+                        .catch(() => {}) // The mutation displays the error.
                         .finally(() => setIsCreatingCN(false));
                     }}
                     disabled={isCreatingCN}
@@ -432,10 +435,13 @@ export function InvoicePreviewPanel({
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => {
+                      const reason = window.prompt("Enter a reason for the debit note.")?.trim();
+                      if (!reason) return;
                       setIsCreatingDN(true);
                       createDebitNote
-                        .mutateAsync(invoiceId)
+                        .mutateAsync({ invoiceId, reason })
                         .then((n) => setLocation(`/invoices/new?edit=${n.id}`))
+                        .catch(() => {}) // The mutation displays the error.
                         .finally(() => setIsCreatingDN(false));
                     }}
                     disabled={isCreatingDN}

@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { useInventoryTransactions } from "@/hooks/use-inventory";
 import { useProducts } from "@/hooks/use-products";
@@ -85,7 +86,7 @@ export default function InventoryTransactionsPage() {
 
       <Card className="border-none shadow-xl bg-white/50 backdrop-blur-sm rounded-[2rem] overflow-hidden hover:shadow-2xl transition-all duration-500">
         <CardContent className="p-0">
-          <table className="w-full text-left border-collapse">
+          <Table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/50 border-b border-slate-100 text-[10px] uppercase tracking-widest font-bold text-slate-500">
                 <th className="p-6 font-bold text-slate-400">Date & Type</th>
@@ -206,7 +207,7 @@ export default function InventoryTransactionsPage() {
                 })
               )}
             </tbody>
-          </table>
+          </Table>
 
           {/* Pagination Controls */}
           {totalPages > 1 && (

@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { VehicleModuleNav } from "@/components/vehicles/module-nav";
 import { useQuery } from "@tanstack/react-query";
@@ -440,7 +441,7 @@ export default function VehicleStatementsPage() {
                 </div>
 
                 <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                  <Table className="w-full text-sm">
                     <thead>
                       <tr className="bg-slate-800 text-white">
                         <th className="w-28 py-3 px-4 text-left text-xs font-bold uppercase tracking-wide">Date</th>
@@ -500,7 +501,7 @@ export default function VehicleStatementsPage() {
                         <td className="px-4 text-right text-base font-black">{fmt(stmt.balance_due)}</td>
                       </tr>
                     </tfoot>
-                  </table>
+                  </Table>
                 </div>
 
                 <div className="border-t border-slate-200 px-8 py-4 text-center text-xs text-slate-400">

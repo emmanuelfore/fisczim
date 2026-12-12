@@ -1,5 +1,5 @@
 import { Layout } from "@/components/layout";
-import { useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -14,11 +14,12 @@ import { useToast } from "@/hooks/use-toast";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent } from "@/components/ui/card";
 import { QuantityInput } from "@/components/ui/quantity-input";
+import type { BillOfMaterial } from "@shared/schema";
 
 
 const productionRunSchema = z.object({
   type: z.enum(["RECIPE", "SIMPLE"]).default("RECIPE"),
-  bomId: z.coerce.number().optional(),
+  bomId: z.coerce.number().int().positive().optional(),
   plannedQuantity: z.coerce.number().min(0.0001, "Planned quantity must be greater than 0"),
   customerId: z.union([z.coerce.number(), z.literal("none")]).optional().nullable(),
   salesOrderId: z.union([z.coerce.number(), z.literal("none")]).optional().nullable(),
@@ -28,11 +29,13 @@ const productionRunSchema = z.object({
 
 export default function ProductionRunForm() {
   const [, setLocation] = useLocation();
+  const search = useSearch();
+  const requestedBomId = Number(new URLSearchParams(search).get("bomId"));
   const { activeCompanyId: companyId } = useActiveCompany();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const { data: boms } = useQuery({
+  const { data: boms, isSuccess: areBomsLoaded } = useQuery<BillOfMaterial[]>({
     queryKey: [`/api/companies/${companyId}/manufacturing/bom`],
     enabled: !!companyId,
   });
@@ -46,6 +49,7 @@ export default function ProductionRunForm() {
     resolver: zodResolver(productionRunSchema),
     defaultValues: {
       type: "RECIPE",
+      bomId: Number.isSafeInteger(requestedBomId) && requestedBomId > 0 ? requestedBomId : undefined,
       plannedQuantity: 1,
       status: "PLANNED",
     }
@@ -56,16 +60,17 @@ export default function ProductionRunForm() {
   const mutation = useMutation({
     mutationFn: async (data: z.infer<typeof productionRunSchema>) => {
       const payload = { ...data };
+      if (payload.type === "SIMPLE") delete payload.bomId;
       if (!payload.customerId || payload.customerId.toString() === "none") delete payload.customerId;
       if (!payload.salesOrderId || payload.salesOrderId.toString() === "none") delete payload.salesOrderId;
       
       const res = await apiRequest("POST", `/api/companies/${companyId}/manufacturing/production-runs`, payload);
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (run) => {
       queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/manufacturing/production-runs`] });
       toast({ title: "Success", description: "Production run created successfully" });
-      setLocation("/manufacturing/production-runs");
+      setLocation(`/manufacturing/production-runs/${run.id}`);
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -78,7 +83,13 @@ export default function ProductionRunForm() {
       <PageHeader title="Create Production Run"  />
 
       <Form {...form}>
-        <form onSubmit={form.handleSubmit((d) => mutation.mutate(d))} className="space-y-6">
+        <form onSubmit={form.handleSubmit((data) => {
+          if (data.type === "RECIPE" && !boms?.some((bom) => bom.id === data.bomId)) {
+            form.setError("bomId", { message: "Select a bill of materials for this company." });
+            return;
+          }
+          mutation.mutate(data);
+        })} className="space-y-6">
           <Card>
             <CardContent className="pt-6 space-y-4">
               <FormField control={form.control} name="type" render={({ field }) => (
@@ -101,12 +112,12 @@ export default function ProductionRunForm() {
                 <FormField control={form.control} name="bomId" render={({ field }) => (
                   <FormItem>
                     <FormLabel>Bill of Materials (Recipe)</FormLabel>
-                    <Select onValueChange={field.onChange} value={field.value?.toString()}>
+                    <Select onValueChange={field.onChange} value={boms?.some((bom) => bom.id === Number(field.value)) ? String(field.value) : ""}>
                       <FormControl>
                         <SelectTrigger><SelectValue placeholder="Select a BOM" /></SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        {(boms as any[])?.map((b: any) => (
+                        {boms?.map((b) => (
                           <SelectItem key={b.id} value={b.id.toString()}>
                             {b.name} (v{b.version})
                           </SelectItem>
@@ -114,6 +125,11 @@ export default function ProductionRunForm() {
                       </SelectContent>
                     </Select>
                     <FormMessage />
+                    {areBomsLoaded && boms?.length === 0 && (
+                      <Link href="/manufacturing/bom/new" className="text-sm font-medium text-primary hover:underline">
+                        Create a bill of materials
+                      </Link>
+                    )}
                   </FormItem>
                 )} />
               )}
@@ -150,7 +166,7 @@ export default function ProductionRunForm() {
 
           <div className="flex justify-end gap-4">
             <Button type="button" variant="outline" onClick={() => setLocation("/manufacturing/production-runs")}>Cancel</Button>
-            <Button type="submit" disabled={mutation.isPending}>
+            <Button type="submit" disabled={mutation.isPending || (watchType === "RECIPE" && !areBomsLoaded)}>
               {mutation.isPending ? "Saving..." : "Create Production Run"}
             </Button>
           </div>

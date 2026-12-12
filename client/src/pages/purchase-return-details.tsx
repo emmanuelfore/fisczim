@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -226,7 +227,7 @@ export default function PurchaseReturnDetailsPage() {
                   Return Items
                 </h4>
                 <div className="rounded-xl border border-slate-100 overflow-hidden">
-                  <table className="w-full">
+                  <Table className="w-full">
                     <thead>
                       <tr className="bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400">
                         <th className="p-3 text-left">Product</th>
@@ -253,7 +254,7 @@ export default function PurchaseReturnDetailsPage() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </Table>
                 </div>
               </div>
 

@@ -450,20 +450,20 @@ export default function AuthPage() {
               <Label htmlFor="confirm-password" className="text-xs font-bold uppercase tracking-wider text-fs-navy">
                 {t("Confirm Password")}
               </Label>
-              {passwordsMatch && (
-                <span className="text-[11px] font-bold text-fs-cobalt">
-                  Matches ✓
-                </span>
-              )}
-              {passwordsMismatch && (
-                <span className="text-[11px] font-bold text-red-600">
-                  {t("Passwords do not match")}
-                </span>
-              )}
+              <span
+                id="confirm-password-status"
+                role="status"
+                className={`text-[11px] font-bold ${passwordsMismatch ? "text-red-600" : "text-fs-cobalt"}`}
+              >
+                {passwordsMatch && t("Passwords match")}
+                {passwordsMismatch && t("Passwords do not match")}
+              </span>
             </div>
             <div className="relative">
               <Input
                 id="confirm-password"
+                aria-describedby="confirm-password-status"
+                aria-invalid={passwordsMismatch}
                 type={showConfirmPassword ? "text" : "password"}
                 autoComplete="new-password"
                 value={signupData.confirmPassword}
@@ -490,7 +490,7 @@ export default function AuthPage() {
           <Button
             type="submit"
             className="mt-2 h-12 w-full rounded-full bg-gradient-to-b from-fs-cobalt to-fs-hover text-[15px] font-bold text-white hover:shadow-lg hover:shadow-fs-cobalt/25"
-            disabled={isLoggingIn}
+            disabled={isLoggingIn || !passwordsMatch}
           >
             {isLoggingIn ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />

@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getAccountSession, getAccountStorage } from "./accountStorage";
 import { BusTrip, IssuedTicket, ShiftRecord } from '../types/busTicketing';
 
 const QUEUE_KEY = 'bus_ticketing_offline_queue';
@@ -22,29 +22,30 @@ function generateId(): string {
   return `${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
 }
 
-async function readQueue(): Promise<QueuedAction[]> {
+async function readQueue(storage = getAccountStorage()): Promise<QueuedAction[]> {
   try {
-    const raw = await AsyncStorage.getItem(QUEUE_KEY);
+    const raw = await storage.getItem(QUEUE_KEY);
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
   }
 }
 
-async function writeQueue(queue: QueuedAction[]): Promise<void> {
+async function writeQueue(storage: ReturnType<typeof getAccountStorage>, queue: QueuedAction[]): Promise<void> {
   try {
-    await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+    await storage.setItem(QUEUE_KEY, JSON.stringify(queue));
   } catch (e) {
     console.error('[busOfflineQueue] Failed to write queue:', e);
   }
 }
 
 export async function enqueueAction(action: ActionInput): Promise<string> {
-  const queue = await readQueue();
+  const storage = getAccountStorage();
+  const queue = await readQueue(storage);
   const id = generateId();
   const queuedAction = { ...action, timestamp: new Date().toISOString(), id } as QueuedAction;
   queue.push(queuedAction);
-  await writeQueue(queue);
+  await writeQueue(storage, queue);
   return id;
 }
 
@@ -53,20 +54,22 @@ export async function getOfflineQueue(): Promise<(QueuedAction & { id: string })
   return queue.map((item, index) => ({ ...item, id: (item as any).id || `legacy_${index}` })) as (QueuedAction & { id: string })[];
 }
 
-export async function removeFromQueue(id: string): Promise<void> {
-  const queue = await readQueue();
+export async function removeFromQueue(id: string, storage = getAccountStorage()): Promise<void> {
+  const queue = await readQueue(storage);
   const filtered = queue.filter((item) => (item as any).id !== id);
-  await writeQueue(filtered);
+  await writeQueue(storage, filtered);
 }
 
 export async function clearQueue(): Promise<void> {
-  await AsyncStorage.removeItem(QUEUE_KEY);
+  await getAccountStorage().removeItem(QUEUE_KEY);
 }
 
 export async function processOfflineQueue(
   companyId: number,
   executeAction: (action: QueuedAction) => Promise<void>
 ): Promise<{ processed: number; failed: number }> {
+  const session = getAccountSession();
+  const storage = getAccountStorage();
   const queue = await getOfflineQueue();
   if (!queue.length) return { processed: 0, failed: 0 };
 
@@ -75,9 +78,10 @@ export async function processOfflineQueue(
   const remaining: (QueuedAction & { id: string })[] = [];
 
   for (const action of queue) {
+    if (session !== getAccountSession()) break;
     try {
       await executeAction(action);
-      await removeFromQueue(action.id);
+      await removeFromQueue(action.id, storage);
       processed++;
     } catch (error) {
       console.warn('[busOfflineQueue] Action failed, will retry:', action.type, error);
@@ -98,16 +102,17 @@ interface LocationPoint {
 }
 
 export async function saveLocationHistory(tripId: string, point: LocationPoint): Promise<void> {
+  const storage = getAccountStorage();
   const key = `${LOCATION_HISTORY_PREFIX}${tripId}`;
   try {
-    const raw = await AsyncStorage.getItem(key);
+    const raw = await storage.getItem(key);
     const history: LocationPoint[] = raw ? JSON.parse(raw) : [];
     history.push(point);
     // Keep last 200 points to prevent unbounded growth
     if (history.length > 200) {
       history.splice(0, history.length - 200);
     }
-    await AsyncStorage.setItem(key, JSON.stringify(history));
+    await storage.setItem(key, JSON.stringify(history));
   } catch (e) {
     console.error('[busOfflineQueue] Failed to save location history:', e);
   }
@@ -116,7 +121,7 @@ export async function saveLocationHistory(tripId: string, point: LocationPoint):
 export async function getLocationHistory(tripId: string): Promise<LocationPoint[]> {
   const key = `${LOCATION_HISTORY_PREFIX}${tripId}`;
   try {
-    const raw = await AsyncStorage.getItem(key);
+    const raw = await getAccountStorage().getItem(key);
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
@@ -125,10 +130,11 @@ export async function getLocationHistory(tripId: string): Promise<LocationPoint[
 
 export async function clearLocationHistory(tripId: string): Promise<void> {
   const key = `${LOCATION_HISTORY_PREFIX}${tripId}`;
-  await AsyncStorage.removeItem(key);
+  await getAccountStorage().removeItem(key);
 }
 
 export async function mergeLocationHistory(tripId: string, cloudHistory: LocationPoint[]): Promise<LocationPoint[]> {
+  const storage = getAccountStorage();
   const localHistory = await getLocationHistory(tripId);
   const combined = [...localHistory, ...cloudHistory];
   // Deduplicate by timestamp (keep first occurrence)
@@ -142,6 +148,6 @@ export async function mergeLocationHistory(tripId: string, cloudHistory: Locatio
   deduped.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
   // Save merged history
   const key = `${LOCATION_HISTORY_PREFIX}${tripId}`;
-  await AsyncStorage.setItem(key, JSON.stringify(deduped.slice(-200)));
+  await storage.setItem(key, JSON.stringify(deduped.slice(-200)));
   return deduped;
 }

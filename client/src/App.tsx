@@ -21,6 +21,7 @@ const IntegrationsPage = lazy(() => import("@/pages/landing/ProductPages").then(
 const PointOfSalePage = lazy(() => import("@/pages/landing/ProductPages").then(({ PointOfSalePage }) => ({ default: PointOfSalePage })));
 const HardwarePage = lazy(() => import("@/pages/landing/ProductPages").then(({ HardwarePage }) => ({ default: HardwarePage })));
 const BomList = lazy(() => import("@/pages/manufacturing/bom-list"));
+const BomDetails = lazy(() => import("@/pages/manufacturing/bom-details"));
 const BomForm = lazy(() => import("@/pages/manufacturing/bom-form"));
 const ProductionRunList = lazy(() => import("@/pages/manufacturing/production-run-list"));
 const ProductionRunForm = lazy(() => import("@/pages/manufacturing/production-run-form"));
@@ -203,14 +204,7 @@ function useBoundedLoading(loading: boolean, maxMs = 5000): boolean {
   return loading && !timedOut;
 }
 
-// A cold company-list fetch after login pays a fresh DB connection plus its
-// share of the login burst. Locally measured p95 is ~17s, so anything shorter
-// than this turns a healthy load into a scary reconnect screen.
-const WORKSPACE_STALL_MS = 20_000;
-
-// Initial gate only — a quiet brand mark and a thin indeterminate line read as
-// "starting", not "stalled", and match the light app theme so there is no dark flash.
-function LoadingScreen({ message }: { message?: string }) {
+function LoadingScreen({ message = "Opening your workspace…" }: { message?: string }) {
   return (
     <div className="min-h-screen grid place-items-center bg-background px-6" role="status" aria-live="polite">
       <div className="loading-fade flex flex-col items-center gap-4">
@@ -218,7 +212,7 @@ function LoadingScreen({ message }: { message?: string }) {
         <div className="relative h-1 w-44 overflow-hidden rounded-full bg-slate-200/80">
           <div className="loading-bar-fill absolute inset-y-0 left-0 w-1/3 rounded-full bg-primary" />
         </div>
-        {message ? <p className="text-xs text-muted-foreground">{message}</p> : null}
+        <p className="text-sm text-muted-foreground">{message}</p>
       </div>
     </div>
   );
@@ -228,62 +222,33 @@ function RouteFallback() {
   return <LoadingScreen message="Loading this page…" />;
 }
 
-// Keeps the quiet boot screen while the first workspace request is merely slow,
-// and only escalates to the reconnect copy once it has actually failed or
-// stalled. Showing "Reconnecting" during a normal 6-second load reads as an
-// error even though nothing is wrong.
 function WorkspaceFallback({
-  isError,
+  isFetching,
+  isOnline,
   onRetry,
 }: {
-  isError: boolean;
+  isFetching: boolean;
+  isOnline: boolean;
   onRetry: () => unknown;
 }) {
-  const stillStarting = useBoundedLoading(!isError, WORKSPACE_STALL_MS);
-  if (stillStarting) return <LoadingScreen />;
-  return <WorkspaceReconnect onRetry={onRetry} />;
-}
-
-// A company-list failure is almost always a transient network/DB blip right
-// after login. Keep the user here and retry on a backoff instead of dead-ending
-// on a "check the database" screen that only a full page reload can escape.
-function WorkspaceReconnect({ onRetry }: { onRetry: () => unknown }) {
-  const [attempt, setAttempt] = useState(0);
-  const [retrying, setRetrying] = useState(false);
-
-  const runRetry = () => {
-    setRetrying(true);
-    void Promise.resolve(onRetry()).finally(() => setRetrying(false));
-  };
-
-  useEffect(() => {
-    const delay = Math.min(2000 * 2 ** Math.min(attempt, 4), 20000);
-    const timer = window.setTimeout(() => {
-      setAttempt((a) => a + 1);
-      runRetry();
-    }, delay);
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt]);
+  const justStarted = useBoundedLoading(isFetching, 6_000);
+  if (isOnline && justStarted) return <LoadingScreen message="Loading your companies…" />;
 
   return (
     <div className="min-h-screen grid place-items-center bg-background px-6" role="status" aria-live="polite">
       <div className="loading-fade flex w-full max-w-sm flex-col items-center gap-4 text-center">
         <img src={brand.loadingLogo ?? brand.logo} alt="" className="h-8 w-auto opacity-80" />
-        <div className="relative h-1 w-44 overflow-hidden rounded-full bg-slate-200/80">
-          <div className="loading-bar-fill absolute inset-y-0 left-0 w-1/3 rounded-full bg-primary" />
-        </div>
         <div className="space-y-1">
           <p className="text-sm font-medium text-foreground">
-            {retrying ? "Reconnecting to your workspace…" : "Your workspace is taking a moment"}
+            {!isOnline ? "Waiting for a connection" : isFetching ? "Your companies are taking longer to load" : "Couldn’t load your companies"}
           </p>
           <p className="text-xs text-muted-foreground">
-            We retry automatically — nothing is lost.
+            {isFetching && isOnline ? "We’re still trying to reach the server." : "Check your connection and try again."}
           </p>
         </div>
         <button
-          onClick={runRetry}
-          disabled={retrying}
+          onClick={() => void onRetry()}
+          disabled={isFetching}
           className="rounded-md border border-input bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
         >
           Retry now
@@ -301,11 +266,11 @@ function ProtectedRoute({
   const { user, isLoading: isLoadingAuth } = useAuth();
   const {
     data: companies,
-    isLoading: isLoadingCompanies,
+    isFetching: isFetchingCompanies,
     isError: isCompaniesError,
     refetch: refetchCompanies,
   } = useCompanies(!!user, user?.id ?? null);
-  const { activeCompany, isLoading: isLoadingActiveCompany } = useActiveCompany(
+  const { activeCompany } = useActiveCompany(
     !!user,
     user?.id ?? null,
   );
@@ -320,10 +285,10 @@ function ProtectedRoute({
   const activeRole = (activeCompany as any)?.role;
   const isCashier = activeRole === "cashier" && !user?.isSuperAdmin;
 
-  const rawLoading =
-    isLoadingAuth ||
-    (!!user && (isLoadingCompanies || isLoadingActiveCompany || isLoadingPermissions));
-  const isLoading = useBoundedLoading(rawLoading);
+  const isLoading = useBoundedLoading(isLoadingAuth);
+  const isCheckingPermissions = useBoundedLoading(
+    !!user && !user.isSuperAdmin && isLoadingPermissions,
+  );
 
   useEffect(() => {
     if (
@@ -352,8 +317,15 @@ function ProtectedRoute({
   // retry backoff. Show one honest, self-healing state instead of a shell with
   // no company context (empty dashboards, dead navigation).
   if (!Array.isArray(companies)) {
-    return <WorkspaceFallback isError={isCompaniesError} onRetry={refetchCompanies} />;
+    return (
+      <WorkspaceFallback
+        isFetching={isFetchingCompanies}
+        isOnline={isOnline}
+        onRetry={() => refetchCompanies({ cancelRefetch: false })}
+      />
+    );
   }
+  if (isCheckingPermissions) return <LoadingScreen message="Checking your workspace access…" />;
 
   // Redirect to onboarding if online and company list is definitively empty
   if (!isOffline && companies && companies.length === 0) {
@@ -409,23 +381,29 @@ function OnboardingRoute() {
   const { user, isLoading: isLoadingAuth } = useAuth();
   const {
     data: companies,
-    isLoading: isLoadingCompanies,
+    isFetching: isFetchingCompanies,
     isError,
     refetch: refetchCompanies,
   } = useCompanies(!!user, user?.id ?? null);
   const isOnline = useIsOnline();
 
-  const rawLoading = isLoadingAuth || (!!user && isLoadingCompanies);
-  const isLoading = useBoundedLoading(rawLoading);
+  const isLoading = useBoundedLoading(isLoadingAuth);
 
   if (isLoading) return <LoadingScreen />;
   if (!user) return <Redirect to="/auth" />;
 
+  if (!Array.isArray(companies)) {
+    return (
+      <WorkspaceFallback
+        isFetching={isFetchingCompanies}
+        isOnline={isOnline}
+        onRetry={() => refetchCompanies({ cancelRefetch: false })}
+      />
+    );
+  }
+
   // If offline, onboarding cannot create a company. Only cashiers should be sent to POS.
   if (!isOnline || isError) {
-    if (!Array.isArray(companies)) {
-      return <WorkspaceFallback isError={isError} onRetry={refetchCompanies} />;
-    }
     const role = Array.isArray(companies)
       ? (companies[0] as any)?.role
       : undefined;
@@ -435,9 +413,6 @@ function OnboardingRoute() {
         to={isCashier ? "/pos" : getCompanyHomeRoute(companies, user)}
       />
     );
-  }
-  if (!Array.isArray(companies)) {
-    return <WorkspaceFallback isError={isError} onRetry={refetchCompanies} />;
   }
 
   // If we have companies, we shouldn't be here
@@ -452,25 +427,23 @@ function AuthRedirect() {
   const { user, isLoading: isLoadingAuth } = useAuth();
   const {
     data: companies,
-    isLoading: isLoadingCompanies,
-    isError,
+    isFetching: isFetchingCompanies,
     refetch: refetchCompanies,
   } = useCompanies(!!user, user?.id ?? null);
   const isOnline = useIsOnline();
 
-  const rawLoading = isLoadingAuth || (!!user && isLoadingCompanies);
-  const isLoading = useBoundedLoading(rawLoading);
+  const isLoading = useBoundedLoading(isLoadingAuth);
 
   if (isLoading) return <LoadingScreen />;
   if (!user) return <Redirect to="/auth" />;
-  if (!isOnline || isError) {
-    if (!Array.isArray(companies)) {
-      return <WorkspaceFallback isError={isError} onRetry={refetchCompanies} />;
-    }
-    return <Redirect to={getCompanyHomeRoute(companies, user)} />;
-  }
   if (!Array.isArray(companies)) {
-    return <WorkspaceFallback isError={isError} onRetry={refetchCompanies} />;
+    return (
+      <WorkspaceFallback
+        isFetching={isFetchingCompanies}
+        isOnline={isOnline}
+        onRetry={() => refetchCompanies({ cancelRefetch: false })}
+      />
+    );
   }
 
   return <Redirect to={getCompanyHomeRoute(companies, user)} />;
@@ -547,6 +520,9 @@ function Router() {
       </Route>
       <Route path="/manufacturing/bom/new">
         {() => <ProtectedRoute component={BomForm} />}
+      </Route>
+      <Route path="/manufacturing/bom/:id">
+        {() => <ProtectedRoute component={BomDetails} />}
       </Route>
       <Route path="/manufacturing/production-runs">
         {() => <ProtectedRoute component={ProductionRunList} />}

@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { useSalesOrders } from "@/hooks/use-sales-orders";
 import { Button } from "@/components/ui/button";
@@ -343,7 +344,7 @@ export default function SalesOrdersPage() {
 
           {/* Desktop Table */}
           <div className="hidden md:block w-full overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <Table className="w-full text-left border-collapse">
               <thead>
                 <tr>
                   <th className="data-table-header">Order #</th>
@@ -398,7 +399,7 @@ export default function SalesOrdersPage() {
                   ))
                 )}
               </tbody>
-            </table>
+            </Table>
           </div>
         </CardContent>
 

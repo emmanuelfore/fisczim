@@ -1,5 +1,6 @@
 
 import crypto from 'crypto';
+import { expectedReceiptTotal } from '../lib/zimra-preflight.js';
 import { describe, test, expect } from 'vitest';
 import { ZimraDevice, type ReceiptData } from '../zimra.js';
 
@@ -70,6 +71,13 @@ describe("ZIMRA Compliance", () => {
             taxPercent: 15.5,
         });
         expect(prepared.receiptTotal).toBe(103.95);
+        expect(expectedReceiptTotal(receipt)).toBe(prepared.receiptTotal);
+
+        delete receipt.receiptLines[0].receiptLinePrice;
+        receipt.receiptLines[0].receiptLineTotal = 99.99;
+        const preparedWithoutUnitPrice = (device as any).prepareReceipt(receipt) as ReceiptData;
+        expect(expectedReceiptTotal(receipt)).toBe(103.94);
+        expect(expectedReceiptTotal(receipt)).toBe(preparedWithoutUnitPrice.receiptTotal);
     });
 
     test("signature hash matches the ZIMRA FDMS Specification example (Device 321, Day 84)", () => {

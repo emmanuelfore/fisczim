@@ -486,7 +486,7 @@ export default function TeamSettingsPage() {
       </div>
 
       <Tabs defaultValue="users" className="space-y-4">
-        <TabsList>
+        <TabsList className="h-auto max-w-full flex-wrap justify-start">
           <TabsTrigger value="users">Company Users</TabsTrigger>
           <TabsTrigger value="roles">Roles</TabsTrigger>
           {user?.isSuperAdmin && (
@@ -510,10 +510,10 @@ export default function TeamSettingsPage() {
                   <div key={user.id} className="flex flex-col gap-3 rounded-lg border border-slate-200 p-4 md:flex-row md:items-center md:justify-between">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-bold text-slate-900">{user.name || user.email}</p>
+                        <p className="min-w-0 break-all font-bold text-slate-900">{user.name || user.email}</p>
                         <Badge variant="secondary">{user.companyRoleName || user.role || "member"}</Badge>
                       </div>
-                      <p className="text-sm text-slate-500">{user.email}</p>
+                      <p className="break-all text-sm text-slate-500">{user.email}</p>
                       <p className="mt-1 text-xs font-medium text-slate-500">
                         {user.branchIds?.length ? `${user.branchIds.length} branch${user.branchIds.length === 1 ? "" : "es"}` : "All branches"}
                         {user.ownerGroupScope ? ` - Cost Center: ${user.ownerGroupScope}` : ""}
@@ -607,10 +607,10 @@ export default function TeamSettingsPage() {
                     <div key={sysUser.id} className="flex flex-col gap-3 rounded-lg border border-slate-200 p-4 md:flex-row md:items-center md:justify-between">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="font-bold text-slate-900">{sysUser.name || sysUser.email}</p>
+                          <p className="min-w-0 break-all font-bold text-slate-900">{sysUser.name || sysUser.email}</p>
                           {sysUser.isSuperAdmin && <Badge className="bg-purple-600 hover:bg-purple-700">SuperAdmin</Badge>}
                         </div>
-                        <p className="text-sm text-slate-500">{sysUser.email}</p>
+                        <p className="break-all text-sm text-slate-500">{sysUser.email}</p>
                       </div>
                       <div className="flex gap-2">
                         <Button variant="outline" onClick={() => openUserAccess(sysUser)}>

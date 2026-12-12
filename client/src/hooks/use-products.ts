@@ -86,10 +86,35 @@ export function useProducts(
   });
 }
 
+export class DuplicateProductSkuError extends Error {
+  constructor(productName: string) {
+    super(`This SKU is already used by “${productName}”. Enter a different SKU.`);
+    this.name = "DuplicateProductSkuError";
+  }
+}
+
+async function validateProductSku(companyId: number, sku: string | null | undefined, productId?: number) {
+  const normalizedSku = sku?.trim().toLowerCase();
+  if (!normalizedSku) return;
+
+  const url = buildUrl(api.products.list.path, { companyId });
+  const response = await apiFetch(`${url}?allBranches=true`);
+  if (!response.ok) {
+    throw new Error("Could not check whether this SKU is available. Please try again.");
+  }
+
+  const products = api.products.list.responses[200].parse(await response.json());
+  const duplicate = products.find((product) =>
+    product.id !== productId && product.sku?.trim().toLowerCase() === normalizedSku,
+  );
+  if (duplicate) throw new DuplicateProductSkuError(duplicate.name);
+}
+
 export function useCreateProduct(companyId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (data: Omit<InsertProduct, "companyId">) => {
+      await validateProductSku(companyId, data.sku);
       const url = buildUrl(api.products.create.path, { companyId });
       const res = await apiFetch(url, {
         method: "POST",
@@ -108,6 +133,7 @@ export function useUpdateProduct() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, data, companyId }: { id: number; data: Partial<InsertProduct>; companyId?: number }) => {
+      if (companyId) await validateProductSku(companyId, data.sku, id);
       const url = buildUrl(api.products.update.path, { id });
       const res = await apiFetch(url, {
         method: "PATCH",

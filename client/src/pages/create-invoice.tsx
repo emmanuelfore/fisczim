@@ -1,3 +1,4 @@
+import { getAdjustmentNoteReasonError } from "@shared/adjustment-note";
 import { Layout } from "@/components/layout";
 import { currencySign } from "@shared/currency";
 import { useQuery } from "@tanstack/react-query";
@@ -1107,6 +1108,14 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
     const quotationAction = action === "quote" || action === "quoteDraft";
     const savingRevision = action === "quoteDraft" && revisingQuotation && canReviseQuotation;
     if (!sourceReady || quotationAction !== isQuotation || (quotation && !canIssueQuotation && !savingRevision)) return;
+    if (action === "issue" || action === "issueAndFiscalize") {
+      const reasonError = getAdjustmentNoteReasonError(existingInvoice?.transactionType, notes);
+      if (reasonError) {
+        toast({ title: "Reason required", description: reasonError, variant: "destructive" });
+        document.getElementById("invoice-notes")?.focus();
+        return;
+      }
+    }
     const warnings = validateInvoice(action);
     if (warnings.length > 0) {
       setValidationWarnings(warnings);
@@ -2128,7 +2137,11 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                                                           description: `${newP.name} has been created.`,
                                                         });
                                                       } catch (e) {
-                                                        console.error(e);
+                                                        toast({
+                                                          title: "Could not add product",
+                                                          description: e instanceof Error ? e.message : undefined,
+                                                          variant: "destructive",
+                                                        });
                                                       }
                                                     }}
                                                   >
@@ -2419,6 +2432,8 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                       </div>
                     </div>
                     <Textarea
+                      id="invoice-notes"
+                      aria-label={existingInvoice?.transactionType === "CreditNote" || existingInvoice?.transactionType === "DebitNote" ? "Reason" : "Notes"}
                       placeholder={
                         existingInvoice?.transactionType === "CreditNote" ||
                         existingInvoice?.transactionType === "DebitNote"

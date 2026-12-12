@@ -3,7 +3,7 @@
  * Tracks which products are added to cart most often and surfaces top picks.
  */
 import { useCallback, useEffect, useState } from "react";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { getAccountStorage } from "../lib/accountStorage";
 
 const FREQ_KEY = "@pos_frequent_items";
 const TOP_N = 8;
@@ -17,8 +17,9 @@ export function useFrequentItems(companyId: number | null) {
   const [frequent, setFrequent] = useState<FreqRecord[keyof FreqRecord][]>([]);
 
   const load = useCallback(async () => {
+    const storage = getAccountStorage();
     try {
-      const raw = await AsyncStorage.getItem(storageKey);
+      const raw = await storage.getItem(storageKey);
       if (!raw) return;
       const record: FreqRecord = JSON.parse(raw);
       const sorted = Object.entries(record)
@@ -32,8 +33,9 @@ export function useFrequentItems(companyId: number | null) {
   useEffect(() => { load(); }, [load]);
 
   const recordAdd = useCallback(async (item: { productId: number; name: string; price: number; category?: string }) => {
+    const storage = getAccountStorage();
     try {
-      const raw = await AsyncStorage.getItem(storageKey);
+      const raw = await storage.getItem(storageKey);
       const record: FreqRecord = raw ? JSON.parse(raw) : {};
       const existing = record[item.productId];
       record[item.productId] = {
@@ -42,7 +44,7 @@ export function useFrequentItems(companyId: number | null) {
         price: item.price,
         category: item.category,
       };
-      await AsyncStorage.setItem(storageKey, JSON.stringify(record));
+      await storage.setItem(storageKey, JSON.stringify(record));
       // Refresh the list
       const sorted = Object.entries(record)
         .map(([id, data]) => ({ productId: Number(id), ...data }))

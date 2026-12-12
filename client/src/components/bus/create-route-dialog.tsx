@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useCreateBusRoute, useUpdateBusRoute } from "@/hooks/use-bus-ticketing";
@@ -391,7 +392,7 @@ export function CreateRouteDialog({ companyId, existingRoutes }: { companyId: nu
               {/* Fare matrix */}
               {stopsList.length >= 2 && (
                 <div className="rounded-xl border border-slate-200 overflow-hidden">
-                  <table className="w-full text-sm">
+                  <Table className="w-full text-sm">
                     <thead className="bg-slate-50">
                       <tr>
                         <th className="text-left px-3 py-2 font-semibold text-slate-600 text-xs">From</th>
@@ -423,7 +424,7 @@ export function CreateRouteDialog({ companyId, existingRoutes }: { companyId: nu
                         );
                       })}
                     </tbody>
-                  </table>
+                  </Table>
                 </div>
               )}
             </div>
@@ -778,7 +779,7 @@ export function EditRouteDialog({ companyId, route }: { companyId: number; route
 
               {stopsList.length >= 2 && (
                 <div className="rounded-xl border border-slate-200 overflow-hidden">
-                  <table className="w-full text-sm">
+                  <Table className="w-full text-sm">
                     <thead className="bg-slate-50">
                       <tr>
                         <th className="text-left px-3 py-2 font-semibold text-slate-600 text-xs">From</th>
@@ -810,7 +811,7 @@ export function EditRouteDialog({ companyId, route }: { companyId: number; route
                         );
                       })}
                     </tbody>
-                  </table>
+                  </Table>
                 </div>
               )}
             </div>

@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
@@ -1021,7 +1022,7 @@ export default function ProcurementRequisitionsPage() {
 
           {/* Desktop table */}
           <div className="hidden md:block w-full overflow-x-auto min-w-0">
-            <table className="w-full text-left">
+            <Table className="w-full text-left">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-100 text-[10px] font-black uppercase tracking-widest text-slate-400">
                   <th className="p-4">Requisition</th>
@@ -1090,7 +1091,7 @@ export default function ProcurementRequisitionsPage() {
                   ))
                 )}
               </tbody>
-            </table>
+            </Table>
           </div>
           <ListPagination {...filteredPage.controls} />
         </CardContent>
@@ -1464,7 +1465,7 @@ export default function ProcurementRequisitionsPage() {
               </div>
 
               <div className="mt-5 overflow-hidden rounded-xl border border-slate-200">
-                <table className="w-full text-xs">
+                <Table className="w-full text-xs">
                   <thead>
                     <tr className="bg-blue-600 text-white">
                       {[
@@ -1529,7 +1530,7 @@ export default function ProcurementRequisitionsPage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </Table>
               </div>
 
               <DialogFooter>

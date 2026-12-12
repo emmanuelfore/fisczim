@@ -36,11 +36,7 @@ function getSubtle(): SubtleCrypto | null {
     }
 }
 
-function pemToDer(pem: string): Uint8Array {
-    const b64 = pem
-        .replace(/-----BEGIN [^-]*-----/, "")
-        .replace(/-----END [^-]*-----/, "")
-        .replace(/\s+/g, "");
+function decodeBase64(b64: string): Uint8Array {
     let bin: string;
     if (typeof atob === "function") {
         bin = atob(b64);
@@ -51,6 +47,13 @@ function pemToDer(pem: string): Uint8Array {
     const out = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i) & 0xff;
     return out;
+}
+
+function pemToDer(pem: string): Uint8Array {
+    return decodeBase64(pem
+        .replace(/-----BEGIN [^-]*-----/, "")
+        .replace(/-----END [^-]*-----/, "")
+        .replace(/\s+/g, ""));
 }
 
 class DerReader {
@@ -337,24 +340,10 @@ export async function signDataAsync(data: string, privateKeyPem: string): Promis
  * Takes the base64 signature and returns the MD5 hex snippet.
  */
 export function calculateVerificationCode(signature: string): string {
-    const hash = getHash(signature);
-    let str = "";
-    for (let i = 0; i < hash.length; i++) {
-        const chr = hash.charAt(i);
-        if (chr >= '0' && chr <= '9') {
-            str += chr;
-        } else {
-            str += chr.toUpperCase();
-        }
-    }
-    // Spec: get characters at even indices, up to 16 characters
-    let resultStr = "";
-    for (let i = 0; i < str.length; i += 2) {
-        if (resultStr.length < 16) {
-            resultStr += str.charAt(i);
-        }
-    }
-    return resultStr;
+    const digest = md5Bytes(decodeBase64(signature));
+    return Array.from(digest.subarray(0, 8), (byte) =>
+        byte.toString(16).padStart(2, "0")
+    ).join("").toUpperCase();
 }
 
 /**

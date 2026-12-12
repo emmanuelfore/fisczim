@@ -2,6 +2,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { db } from "../db.js";
 import { storage } from "../storage.js";
 import { invoices, invoiceItems } from "../../shared/schema.js";
+import { exactAdd2, exactMul2 } from "./fiscal-money.js";
 import type { ReceiptData, ZimraConfigResponse } from "../zimra.js";
 
 export type ZimraPreflightIssue = {
@@ -26,47 +27,35 @@ function addIssue(issues: ZimraPreflightIssue[], code: string, message: string) 
   issues.push({ code, message });
 }
 
-function normalizedLineTotal(receipt: ReceiptData, line: any) {
+function normalizedLineTotal(receipt: ReceiptData, line: ReceiptData["receiptLines"][number]): number {
   const quantity = Number(line.receiptLineQuantity);
   const price = Number(line.receiptLinePrice);
-  const calculated = Number((quantity * price).toFixed(4));
-  return receipt.receiptType === "CreditNote" ? -Math.abs(calculated) : calculated;
+  const submittedTotal = Number(line.receiptLineTotal);
+  const total = line.receiptLinePrice == null
+    ? submittedTotal
+    : Number.isFinite(quantity) && Number.isFinite(price) ? exactMul2(quantity, price) : NaN;
+  return receipt.receiptType === "CreditNote" ? -Math.abs(total) : total;
 }
 
-/**
- * Aggregate expected receipt total exactly the way ZIMRA computes it
- * (RCPT027/RCPT037): sum each tax bucket's base amount unrounded, round the
- * tax once per bucket, then sum the buckets. Rounding per line produces
- * totals that ZIMRA rejects as Red.
- */
 export function expectedReceiptTotal(receipt: ReceiptData): number {
-  const buckets = new Map<string, { taxPercent: number; taxID: number; baseTotal: number }>();
+  const buckets = new Map<string, { taxPercent: number; baseTotal: number }>();
 
   for (const line of receipt.receiptLines || []) {
     const lineTotal = normalizedLineTotal(receipt, line);
     const taxPercent = Number(line.taxPercent || 0);
-    const taxID = Number(line.taxID || 0);
-    const key = `${taxPercent}-${taxID}`;
-    if (!buckets.has(key)) {
-      buckets.set(key, { taxPercent, taxID, baseTotal: 0 });
-    }
-    buckets.get(key)!.baseTotal += Math.abs(lineTotal);
+    if (!Number.isFinite(lineTotal) || !Number.isFinite(taxPercent)) return NaN;
+    const key = `${taxPercent}-${line.taxID}-${line.taxCode || ""}`;
+    const bucket = buckets.get(key) || { taxPercent, baseTotal: 0 };
+    bucket.baseTotal = exactAdd2(bucket.baseTotal, lineTotal);
+    buckets.set(key, bucket);
   }
 
-  let expectedTotal = 0;
-  for (const bucket of buckets.values()) {
-    if (receipt.receiptLinesTaxInclusive) {
-      const gross = Number(bucket.baseTotal.toFixed(4));
-      expectedTotal += gross;
-    } else {
-      const netTotal = Number(bucket.baseTotal.toFixed(4));
-      const tax = bucket.taxPercent ? netTotal * (bucket.taxPercent / 100) : 0;
-      expectedTotal += netTotal + tax;
-    }
+  let total = 0;
+  for (const { taxPercent, baseTotal } of buckets.values()) {
+    const tax = receipt.receiptLinesTaxInclusive ? 0 : exactMul2(baseTotal, taxPercent / 100);
+    total = exactAdd2(total, exactAdd2(baseTotal, tax));
   }
-  expectedTotal = roundMoney(expectedTotal);
-  // Credit note totals are negative
-  return receipt.receiptType === "CreditNote" ? -Math.abs(expectedTotal) : expectedTotal;
+  return total;
 }
 
 function parseZimraHarareDate(value?: string | null) {
@@ -192,13 +181,13 @@ export async function assertReceiptPreflight(args: {
       addIssue(issues, "RCPT023", `Line ${lineNo} quantity must be positive.`);
     }
 
-    if (!Number.isFinite(price) || price === 0) {
+    if (line.receiptLinePrice != null && (!Number.isFinite(price) || price === 0)) {
       addIssue(issues, "RCPT022", `Line ${lineNo} price must be non-zero.`);
     }
 
     const calculatedLineTotal = normalizedLineTotal(receiptData, line);
-    const expectedSubmittedTotal = receiptType === "CreditNote" ? Math.abs(calculatedLineTotal) : calculatedLineTotal;
-    if (!approxEqual(Math.abs(submittedLineTotal), Math.abs(expectedSubmittedTotal))) {
+    const expectedSubmittedTotal = receiptType === "CreditNote" ? -Math.abs(submittedLineTotal) : submittedLineTotal;
+    if (!approxEqual(expectedSubmittedTotal, calculatedLineTotal)) {
       addIssue(issues, "RCPT024", `Line ${lineNo} total does not match price times quantity.`);
     }
 
@@ -245,11 +234,11 @@ export async function assertReceiptPreflight(args: {
   const submittedTotal = Number.isFinite(Number(receiptData.receiptTotal))
     ? Number(receiptData.receiptTotal)
     : (receiptType === "CreditNote" ? -Math.abs(Number(invoice.total || 0)) : Math.abs(Number(invoice.total || 0)));
-  if (Number.isFinite(submittedTotal) && !approxEqual(expectedTotal, submittedTotal)) {
+  if (Number.isFinite(expectedTotal) && Number.isFinite(submittedTotal) && !approxEqual(expectedTotal, submittedTotal)) {
     addIssue(issues, "RCPT027", `Receipt calculated total ${expectedTotal.toFixed(2)} does not match submitted receipt total ${submittedTotal.toFixed(2)}.`);
   }
 
-  if (!approxEqual(paymentTotal, expectedTotal)) {
+  if (Number.isFinite(expectedTotal) && !approxEqual(paymentTotal, expectedTotal)) {
     addIssue(issues, "RCPT039", `Payment total ${paymentTotal.toFixed(2)} does not match expected receipt total ${expectedTotal.toFixed(2)}.`);
   }
 

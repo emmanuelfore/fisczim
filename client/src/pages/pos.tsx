@@ -5639,6 +5639,7 @@ export default function POSPage() {
                     {[
                       { id: "CASH", icon: Banknote, label: "Cash" },
                       { id: "CARD", icon: CreditCard, label: "Card" },
+                      { id: "TRANSFER", icon: Banknote, label: "Bank Transfer" },
                       { id: "CREDIT", icon: FileText, label: "Credit" },
                       { id: "LAYBY", icon: Receipt, label: "Lay-by" },
                       { id: "ECOCASH", icon: ShoppingBag, label: "EcoCash" },
@@ -5693,6 +5694,10 @@ export default function POSPage() {
                           >
                             <option value="CASH">Cash</option>
                             <option value="CARD">Card</option>
+                            {(!(company?.posSettings as any)?.allowedPaymentMethods?.length ||
+                              (company?.posSettings as any)?.allowedPaymentMethods?.includes("TRANSFER")) && (
+                              <option value="TRANSFER">Bank Transfer</option>
+                            )}
                             <option value="ECOCASH">EcoCash</option>
                           </select>
                           <Input

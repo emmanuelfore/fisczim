@@ -118,10 +118,10 @@ export function BusTicketingHubScreen({ onClose, busSettings, companyId, company
     />
   );
   if (activeScreen === 'reconciliation') return <ReconciliationScreen companyId={companyId} userRole={userRole} userName={userName} onClose={() => setActiveScreen(null)} />;
-  if (activeScreen === 'dailyReport') return <BusDailyReportScreen userRole={userRole} userName={userName} userId={userId} onClose={() => setActiveScreen(null)} />;
-  if (activeScreen === 'rangeReport') return <BusRangeReportScreen userRole={userRole} userName={userName} userId={userId} onClose={() => setActiveScreen(null)} />;
-  if (activeScreen === 'conductorReport') return <BusConductorReportScreen userRole={userRole} userName={userName} userId={userId} onClose={() => setActiveScreen(null)} />;
-  if (activeScreen === 'manifest') return <TripManifestScreen userRole={userRole} userName={userName} userId={userId} onClose={() => setActiveScreen(null)} />;
+  if (activeScreen === 'dailyReport') return <BusDailyReportScreen companyId={companyId} userRole={userRole} userName={userName} userId={userId} onClose={() => setActiveScreen(null)} />;
+  if (activeScreen === 'rangeReport') return <BusRangeReportScreen companyId={companyId} userRole={userRole} userName={userName} userId={userId} onClose={() => setActiveScreen(null)} />;
+  if (activeScreen === 'conductorReport') return <BusConductorReportScreen companyId={companyId} userRole={userRole} userName={userName} userId={userId} onClose={() => setActiveScreen(null)} />;
+  if (activeScreen === 'manifest') return <TripManifestScreen companyId={companyId} userRole={userRole} userName={userName} userId={userId} onClose={() => setActiveScreen(null)} />;
 
   const todayTickets = getTodaysTickets();
 

@@ -1,7 +1,7 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertProductSchema, type InsertProduct, type TaxType } from "@shared/schema";
-import { useUpdateProduct } from "@/hooks/use-products";
+import { DuplicateProductSkuError, useUpdateProduct } from "@/hooks/use-products";
 import { useCostCenters } from "@/hooks/use-cost-centers";
 import { useTaxConfig } from "@/hooks/use-tax-config";
 import { Button } from "@/components/ui/button";
@@ -139,13 +139,22 @@ export function EditProductDialog({ product, trigger, children }: Props) {
 
   const onSubmit = async (data: InsertProduct) => {
     try {
-      await updateProduct.mutateAsync({ id: product.id, data });
+      const skuChanged = data.sku !== product.sku;
+      await updateProduct.mutateAsync({
+        id: product.id,
+        companyId: product.companyId,
+        data: skuChanged ? data : { ...data, sku: undefined },
+      });
       toast({
         title: "Success",
         description: `${isService ? "Service" : "Product"} updated successfully.`,
       });
       setOpen(false);
     } catch (error: any) {
+      if (error instanceof DuplicateProductSkuError) {
+        form.setError("sku", { type: "duplicate", message: error.message }, { shouldFocus: true });
+        return;
+      }
       console.error("Failed to update product:", error);
       toast({
         title: "Update Failed",
@@ -1021,8 +1030,8 @@ export function EditProductDialog({ product, trigger, children }: Props) {
                     <FormControl>
                       <Input
                         placeholder="Required"
+                        {...field}
                         value={field.value || ""}
-                        onChange={field.onChange}
                         className="rounded-xl bg-slate-50 border-slate-200 focus-visible:ring-primary/20 font-mono"
                       />
                     </FormControl>

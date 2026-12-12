@@ -1,3 +1,4 @@
+import { getAdjustmentNoteReasonError } from "../../../shared/adjustment-note.js";
 import { Router } from "express";
 import { z } from "zod";
 import { storage } from "../../storage.js";
@@ -88,6 +89,8 @@ router.post("/", async (req, res) => {
     }
 
     const body = parsed.data;
+    const reasonError = getAdjustmentNoteReasonError(body.transactionType, body.notes);
+    if (reasonError) return res.status(422).json({ error: "VALIDATION_ERROR", message: reasonError, statusCode: 422 });
     // Company comes from the authenticated API key (or verified user membership),
     // never from the body. Any `companyId` in the body is deliberately ignored.
     const context = resolveInvoiceContext(req, (req.body as any)?.companyId);
@@ -470,6 +473,13 @@ router.put("/:id", async (req, res) => {
     }
 
     const body = parsed.data;
+    const reasonError = getAdjustmentNoteReasonError(
+      body.transactionType ?? invoice.transactionType,
+      body.notes ?? invoice.notes,
+    );
+    if (reasonError && (body.notes !== undefined || body.transactionType !== undefined)) {
+      return res.status(422).json({ error: "VALIDATION_ERROR", message: reasonError, statusCode: 422 });
+    }
 
     let parsedIssueDate: Date | undefined;
     if (body.issueDate) {
@@ -633,6 +643,9 @@ router.post("/:id/fiscalize", async (req, res) => {
     }
 
     // Fiscalization is an issuance action: the central gate must allow it first.
+    const reasonError = getAdjustmentNoteReasonError(invoice.transactionType, invoice.notes);
+    if (reasonError) return res.status(422).json({ error: "VALIDATION_ERROR", message: reasonError, statusCode: 422 });
+
     // A 202 submission means nothing was fiscalized and no job was enqueued.
     const gate = await enforceIssueApproval(context, {
       amount: Number(invoice.total || 0),

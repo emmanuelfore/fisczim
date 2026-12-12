@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { useSalesOrder, useApproveSalesOrder, useRecordLayByPayment, useReceiveGoods } from "@/hooks/use-sales-orders";
 import { Link, useParams, useLocation } from "wouter";
@@ -32,6 +33,19 @@ import { cn } from "@/lib/utils";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
 import { usePermissions } from "@/hooks/use-permissions";
 
+type DeliveryBillingLine = {
+  deliveryId: number;
+  deliveryNumber: string | null;
+  pickNumber: string;
+  lineId: number;
+  description: string;
+  delivered: number;
+  draft: number;
+  invoiced: number;
+  available: number;
+  invoiceId: number | null;
+  invoiceNumber: string | null;
+};
 
 export default function SalesOrderDetailsPage() {
   const params = useParams();
@@ -42,6 +56,7 @@ export default function SalesOrderDetailsPage() {
   const recordPaymentMutation = useRecordLayByPayment();
   const receiveGoodsMutation = useReceiveGoods();
   const [isPicking, setIsPicking] = useState(false);
+  const [startingBatch, setStartingBatch] = useState(false);
   const [pickQuantities, setPickQuantities] = useState<Record<number, string>>({});
   const [pickLocationId, setPickLocationId] = useState<string>("");
   const [deliveryNumber, setDeliveryNumber] = useState("");
@@ -61,6 +76,15 @@ export default function SalesOrderDetailsPage() {
   const { can, canAccessPath } = usePermissions();
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();
+  const { data: billing = [], isError: billingFailed } = useQuery<DeliveryBillingLine[]>({
+    queryKey: ["/api/sales-orders", id, "delivery-billing"],
+    queryFn: async () => {
+      const res = await apiFetch(`/api/sales-orders/${id}/delivery-billing`);
+      if (!res.ok) throw new Error("Could not load delivery billing");
+      return res.json();
+    },
+    enabled: !!id,
+  });
 
   const {
     data: fulfillment,
@@ -79,6 +103,12 @@ export default function SalesOrderDetailsPage() {
   if (isLoading) return <Layout><PageSkeleton stats={0} rows={6} /></Layout>;
   if (error) return <Layout><div className="p-8 text-center text-slate-500">Error loading sales order: {error.message}</div></Layout>;
   if (!order) return <Layout><div className="p-8 text-center text-slate-500">Sales Order not found (ID: {id}). Please check if the sales order exists.</div></Layout>;
+  const deliveries = new Map<number, DeliveryBillingLine[]>();
+  for (const line of billing) {
+    const lines = deliveries.get(line.deliveryId) ?? [];
+    lines.push(line);
+    deliveries.set(line.deliveryId, lines);
+  }
 
   const handleApprove = async () => {
     try {
@@ -121,12 +151,16 @@ export default function SalesOrderDetailsPage() {
     ]);
   };
 
-  const openPickList = async () => {
-    const result = await refetchFulfillment();
-    const data = result.data as any;
+  const openPickList = async (nextBatch = false) => {
+    const result = nextBatch ? await apiFetch(`/api/sales-orders/${id}/pick-list?nextBatch=true`) : null;
+    if (result && !result.ok) {
+      toast({ title: "Could not open picking worksheet", variant: "destructive" });
+      return;
+    }
+    const data = result ? await result.json() : (await refetchFulfillment()).data;
     const quantities: Record<number, string> = {};
     for (const item of data?.items || []) {
-      quantities[item.salesOrderItemId] = String(item.pickedQuantity || item.remainingQuantity || 0);
+      quantities[item.salesOrderItemId] = String(item.pickListItemId ? item.pickedQuantity : item.remainingToDeliver);
     }
     setPickQuantities(quantities);
     setPickLocationId(data?.locationId ? String(data.locationId) : "");
@@ -134,6 +168,7 @@ export default function SalesOrderDetailsPage() {
     setRecipientName(data?.pickList?.recipientName ?? "");
     setPodReference(data?.pickList?.podReference ?? "");
     setPodAttachmentUrl(data?.pickList?.podAttachmentUrl ?? "");
+    setStartingBatch(nextBatch && !data?.pickList);
     setIsPicking(true);
   };
 
@@ -146,7 +181,7 @@ export default function SalesOrderDetailsPage() {
       const res = await apiFetch(`/api/sales-orders/${id}/pick-list`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ locationId: Number(pickLocationId) || undefined, items }),
+        body: JSON.stringify({ locationId: Number(pickLocationId) || undefined, items, nextBatch: startingBatch }),
       });
       if (!res.ok) {
         const err = await res.json();
@@ -154,6 +189,7 @@ export default function SalesOrderDetailsPage() {
       }
       toast({ title: "Pick List Prepared", description: "All order lines are ready for picking." });
       await refreshOrder();
+      setStartingBatch(false);
     } catch (e: any) {
       toast({ title: "Error", description: e.message, variant: "destructive" });
     }
@@ -201,10 +237,12 @@ export default function SalesOrderDetailsPage() {
     }
   };
 
-  const handleCreateDraft = async () => {
+  const handleCreateDraft = async (deliveryId: number) => {
     setIsCreatingDraft(true);
     try {
-      const res = await apiFetch(`/api/sales-orders/${id}/draft-invoice`, { method: "POST" });
+      const res = await apiFetch(`/api/sales-orders/${id}/draft-invoice`, {
+        method: "POST", body: JSON.stringify({ deliveryId }),
+      });
       const invoice = await res.json();
       if (!res.ok) throw new Error(invoice.error || "Could not create a draft invoice");
       await Promise.all([
@@ -272,7 +310,7 @@ export default function SalesOrderDetailsPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={openPickList}
+                onClick={() => openPickList()}
                 disabled={isFulfillmentLoading}
                 className="h-9 gap-1.5 font-medium border-amber-300 text-amber-700 hover:bg-amber-50"
               >
@@ -283,6 +321,10 @@ export default function SalesOrderDetailsPage() {
                     ? "View Pick List"
                     : "Order Picking"}
               </Button>
+            {can("stock.transfer") && fulfillment?.pickList?.status === "DISPATCHED" &&
+              fulfillment.items.some((line: { remainingToDeliver: number }) => line.remainingToDeliver > 0) && (
+                <Button size="sm" variant="outline" onClick={() => openPickList(true)}>Start Next Pick List</Button>
+              )}
 
             <Dialog open={isPicking} onOpenChange={setIsPicking}>
               <DialogContent className="max-w-3xl">
@@ -293,7 +335,7 @@ export default function SalesOrderDetailsPage() {
                   </p>
                 </DialogHeader>
 
-                {fulfillment?.pickList && (
+                {!startingBatch && fulfillment?.pickList && (
                   <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-3 text-xs">
                     <Badge className="bg-blue-100 text-blue-700 border-blue-200">
                       {fulfillment.pickList.pickNumber}
@@ -313,7 +355,7 @@ export default function SalesOrderDetailsPage() {
                 <div className="grid gap-4 py-4">
                   <div className="grid gap-2">
                     <Label>Pick from warehouse</Label>
-                    <Select value={pickLocationId} onValueChange={setPickLocationId} disabled={fulfillment?.pickList?.status === "DISPATCHED"}>
+                    <Select value={pickLocationId} onValueChange={setPickLocationId} disabled={!startingBatch && fulfillment?.pickList?.status === "DISPATCHED"}>
                       <SelectTrigger><SelectValue placeholder="Select warehouse" /></SelectTrigger>
                       <SelectContent>
                         {(fulfillment?.locations || []).map((location: any) => (
@@ -326,7 +368,7 @@ export default function SalesOrderDetailsPage() {
                   </div>
 
                   <div className="overflow-x-auto rounded-lg border border-slate-200">
-                    <table className="w-full text-sm text-left border-collapse">
+                    <Table className="w-full text-sm text-left border-collapse">
                       <thead className="bg-slate-50 text-slate-500">
                         <tr>
                           <th className="py-2 px-3 font-semibold">Item</th>
@@ -351,8 +393,8 @@ export default function SalesOrderDetailsPage() {
                                 type="number"
                                 className="ml-auto h-8 w-24 text-right"
                                 min="0"
-                                max={item.remainingQuantity}
-                                readOnly={fulfillment?.pickList?.status === "DISPATCHED"}
+                                max={item.remainingToDeliver}
+                                readOnly={!startingBatch && fulfillment?.pickList?.status === "DISPATCHED"}
                                 value={pickQuantities[item.salesOrderItemId] ?? "0"}
                                 onChange={(e) => setPickQuantities(prev => ({
                                   ...prev,
@@ -366,7 +408,7 @@ export default function SalesOrderDetailsPage() {
                           <tr><td colSpan={5} className="p-6 text-center text-slate-500">No order lines found.</td></tr>
                         )}
                       </tbody>
-                    </table>
+                    </Table>
                   </div>
 
                   {fulfillment?.pickList?.status === "PICKED" && (
@@ -393,7 +435,7 @@ export default function SalesOrderDetailsPage() {
 
                 <DialogFooter>
                   <Button variant="outline" onClick={() => setIsPicking(false)}>Close</Button>
-                  {(!fulfillment?.pickList || fulfillment.pickList.status === "DRAFT") && (
+                  {(startingBatch || !fulfillment?.pickList || fulfillment.pickList.status === "DRAFT") && (
                     <Button onClick={handlePreparePickList}>Save Pick List</Button>
                   )}
                   {fulfillment?.pickList?.status === "DRAFT" && (
@@ -409,12 +451,6 @@ export default function SalesOrderDetailsPage() {
               </DialogContent>
             </Dialog>
 
-            {can("invoices.create") && fulfillment?.items.some((item: { availableToInvoice: number }) => item.availableToInvoice > 0) && (
-              <Button size="sm" onClick={handleCreateDraft} disabled={isCreatingDraft} className="h-9 gap-1.5">
-                <FileText className="h-4 w-4" />
-                {isCreatingDraft ? "Creating Draft…" : "Create Draft Invoice"}
-              </Button>
-            )}
 
             <Button variant="outline" size="sm" onClick={() => window.print()} className="h-9 gap-1.5 font-medium border-slate-300 text-slate-700 hover:bg-slate-50 ml-2">
               <Printer className="h-4 w-4" />
@@ -432,15 +468,15 @@ export default function SalesOrderDetailsPage() {
               </Button>
             )}
             {fulfillment?.pickList && (
-              <Button size="sm" variant="outline" onClick={openPickList}>Pick list {fulfillment.pickList.pickNumber}</Button>
+              <Button size="sm" variant="outline" onClick={() => openPickList()}>Pick list {fulfillment.pickList.pickNumber}</Button>
             )}
             {fulfillment?.pickList?.deliveryNumber && (
-              <Button size="sm" variant="outline" onClick={openPickList}>Delivery {fulfillment.pickList.deliveryNumber}</Button>
+              <Button size="sm" variant="outline" onClick={() => openPickList()}>Delivery {fulfillment.pickList.deliveryNumber}</Button>
             )}
           </div>
           {fulfillment?.items.length > 0 && (
             <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full text-left text-sm">
+              <Table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 text-slate-700">
                   <tr>
                     {["Item", "Ordered", "Picked", "Delivered", "Invoiced", "To deliver", "To invoice"].map(label => (
@@ -452,15 +488,51 @@ export default function SalesOrderDetailsPage() {
                   {fulfillment.items.map((item: any) => (
                     <tr key={item.salesOrderItemId}>
                       <th scope="row" className="px-3 py-2 font-medium">{item.description}</th>
-                      {[item.orderedQuantity, fulfillment.pickList?.status === "DRAFT" ? 0 : item.pickedQuantity, item.deliveredQuantity, item.invoicedQuantity, item.remainingToDeliver, item.remainingQuantity].map((quantity, i) => (
+                      {[item.orderedQuantity, item.totalPickedQuantity, item.deliveredQuantity, item.invoicedQuantity, item.remainingToDeliver, item.remainingQuantity].map((quantity, i) => (
                         <td key={i} className="px-3 py-2 tabular-nums">{quantity}</td>
                       ))}
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             </div>
           )}
+          {billingFailed && <p className="text-sm text-red-700">Could not load delivery billing.</p>}
+          {[...deliveries.values()].map(lines => {
+            const delivery = lines[0];
+            return (
+              <div key={delivery.deliveryId} id={`delivery-${delivery.deliveryId}`} className="space-y-2 rounded-lg border p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-medium">Delivery {delivery.deliveryNumber || delivery.deliveryId}</h3>
+                    <p className="text-xs text-slate-500">Pick list {delivery.pickNumber}</p>
+                  </div>
+                  {delivery.invoiceId && canAccessPath("/invoices") ? (
+                    <Button asChild size="sm" variant="outline">
+                      <Link href={`/invoices/${delivery.invoiceId}`}>{delivery.invoiceNumber}</Link>
+                    </Button>
+                  ) : !delivery.invoiceId && can("invoices.create") && lines.some(line => line.available > 0) && (
+                    <Button size="sm" disabled={isCreatingDraft} onClick={() => handleCreateDraft(delivery.deliveryId)}>
+                      Create Draft Invoice
+                    </Button>
+                  )}
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead><tr>{["Item", "Delivered", "In draft", "Invoiced", "Available to bill"].map(label =>
+                      <th key={label} scope="col" className="whitespace-nowrap px-2 py-1">{label}</th>)}</tr></thead>
+                    <tbody className="divide-y">{lines.map(line => (
+                      <tr key={line.lineId}>
+                        <th scope="row" className="px-2 py-1 font-medium">{line.description}</th>
+                        {[line.delivered, line.draft, line.invoiced, line.available].map((quantity, index) =>
+                          <td className="px-2 py-1 tabular-nums" key={index}>{quantity}</td>)}
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })}
         </section>
 
         {/* Fulfilment progress — standard ERP order-to-invoice flow */}
@@ -474,7 +546,7 @@ export default function SalesOrderDetailsPage() {
             ].map((step, idx, arr) => {
               const pickStatus = fulfillment?.pickList?.status;
               const currentIndex =
-                fulfillment?.items.some((item: { invoicedQuantity: number }) => item.invoicedQuantity > 0) ? 3
+                order.status === "invoiced" ? 3
                 : pickStatus === "DISPATCHED" || order.status === "dispatched" ? 2
                 : pickStatus === "PICKED" || order.status === "picked" ? 1
                 : 0;
@@ -647,7 +719,7 @@ export default function SalesOrderDetailsPage() {
                 <CardContent className="p-0">
                   {order.layBySchedules && order.layBySchedules.length > 0 ? (
                     <div className="overflow-x-auto">
-                      <table className="w-full text-xs text-left">
+                      <Table className="w-full text-xs text-left">
                         <thead>
                           <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold">
                             <th className="py-2 px-3">#</th>
@@ -692,7 +764,7 @@ export default function SalesOrderDetailsPage() {
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </Table>
                     </div>
                   ) : (
                     <div className="text-xs text-slate-500 px-4 py-3">
@@ -885,7 +957,7 @@ export default function SalesOrderDetailsPage() {
 
               {/* Items Table */}
               <div className="flex-1">
-                <table className="w-full text-sm text-left border-collapse">
+                <Table className="w-full text-sm text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-50 border-y border-slate-200">
                       <th className="py-3 px-4 font-semibold text-slate-700 w-3/5">Description</th>
@@ -908,7 +980,7 @@ export default function SalesOrderDetailsPage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </Table>
               </div>
 
               {/* Totals Section */}

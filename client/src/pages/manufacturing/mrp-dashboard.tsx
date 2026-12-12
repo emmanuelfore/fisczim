@@ -1,4 +1,5 @@
 import { Layout } from "@/components/layout";
+import { Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { apiRequest } from "@/lib/queryClient";
@@ -49,6 +50,7 @@ export default function MrpDashboard() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/manufacturing/mrp/runs/${latestRun?.id}/recommendations`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/manufacturing/production-runs`] });
       toast({ title: "Success", description: "Recommendation approved" });
     },
     onError: (err: any) => {
@@ -59,7 +61,10 @@ export default function MrpDashboard() {
   return (
     <Layout>
       <div className="space-y-6 max-w-6xl mx-auto">
-        <div className="flex justify-between items-center">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Button asChild variant="ghost" size="sm">
+            <Link href="/manufacturing">← Manufacturing overview</Link>
+          </Button>
           <PageHeader 
             title="Material Requirements Planning" 
             subtitle="Analyze supply vs demand and generate purchasing/production recommendations" 
@@ -120,6 +125,11 @@ export default function MrpDashboard() {
                             </Badge>
                           </TableCell>
                           <TableCell className="text-right">
+                            {rec.status === "APPROVED" && rec.type === "PRODUCTION_RUN" && rec.referenceId && (
+                              <Button asChild size="sm" variant="outline">
+                                <Link href={`/manufacturing/production-runs/${rec.referenceId}`}>View PR-{rec.referenceId}</Link>
+                              </Button>
+                            )}
                             {rec.status === "PENDING" && (
                               <Button size="sm" variant="outline" onClick={() => approveMutation.mutate(rec.id)} disabled={approveMutation.isPending}>
                                 <CheckCircle className="mr-2 h-3 w-3" /> Approve

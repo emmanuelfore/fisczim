@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { useState } from "react";
 import {
   Card,
@@ -184,7 +185,7 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
-            <table className="w-full">
+            <Table className="w-full">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50/30">
                   <th className="px-8 py-4 text-left text-[10px] font-black uppercase tracking-widest text-slate-400">
@@ -336,7 +337,7 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
                   ))
                 )}
               </tbody>
-            </table>
+            </Table>
           </div>
         </CardContent>
       </Card>

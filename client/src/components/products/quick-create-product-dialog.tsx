@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import {
+  DuplicateProductSkuError,
   refreshProductQueriesAsync,
   useCreateProduct,
 } from "@/hooks/use-products";
@@ -106,6 +107,10 @@ export function QuickCreateProductDialog({
       });
       onCreated?.(product);
     } catch (error: any) {
+      if (error instanceof DuplicateProductSkuError) {
+        form.setError("sku", { type: "duplicate", message: error.message }, { shouldFocus: true });
+        return;
+      }
       toast({
         title: "Could not create item",
         description: error?.message || "Please check the details and try again.",

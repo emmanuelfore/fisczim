@@ -285,9 +285,11 @@ export function MySalesModal({
     )
       return;
 
+    const reason = window.prompt("Enter a reason for the credit note.")?.trim();
+    if (!reason) return;
     setProcessingIds((prev) => ({ ...prev, [tx.id]: "crediting" }));
     try {
-      await createCreditNote.mutateAsync(tx.id);
+      await createCreditNote.mutateAsync({ invoiceId: tx.id, reason });
       refetch();
       toast({
         title: "Success",

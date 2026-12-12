@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import {
   refreshProductQueriesAsync,
@@ -242,7 +243,7 @@ export default function ServicesPage() {
 
       <Card className="card-depth border-none overflow-hidden">
         <CardContent className="p-0">
-          <table className="w-full text-left">
+          <Table className="w-full text-left">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-100">
                 <th className="p-4 w-12">
@@ -377,7 +378,7 @@ export default function ServicesPage() {
                 })
               )}
             </tbody>
-          </table>
+          </Table>
 
           {/* Pagination Controls */}
           <div className="flex flex-col sm:flex-row items-center justify-between p-4 border-t border-slate-100 gap-4">

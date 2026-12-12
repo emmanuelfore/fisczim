@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
@@ -409,7 +410,7 @@ export default function PurchaseOrdersPage() {
 
           {/* Desktop Table View */}
           <div className="hidden md:block w-full overflow-x-auto min-w-0">
-            <table className="w-full text-left">
+            <Table className="w-full text-left">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-100 text-[10px] font-black uppercase tracking-widest text-slate-400">
                 <th className="p-4">PO Number & Status</th>
@@ -629,7 +630,7 @@ export default function PurchaseOrdersPage() {
               })
               )}
             </tbody>
-            </table>
+            </Table>
           </div>
           <ListPagination {...filteredPage.controls} />
         </CardContent>
@@ -853,7 +854,7 @@ function PrintPODialog({
 
           {/* Items */}
           <div className="rounded-lg border border-slate-100 overflow-hidden">
-            <table className="w-full text-xs">
+            <Table className="w-full text-xs">
               <thead>
                 <tr className="bg-blue-600 text-white">
                   {["#", "Product", "SKU", "Qty", "Unit Cost", "Total"].map((h, i) => (
@@ -882,7 +883,7 @@ function PrintPODialog({
                   <td className="px-3 py-2 text-right font-black text-blue-700">{order.currency || "USD"} {total.toFixed(2)}</td>
                 </tr>
               </tfoot>
-            </table>
+            </Table>
           </div>
 
           {order.notes && (

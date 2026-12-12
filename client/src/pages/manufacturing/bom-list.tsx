@@ -1,14 +1,13 @@
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "wouter";
+import { Link } from "wouter";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { format } from "date-fns";
-import { PageHeader } from "@/components/page-header";
 
 export default function BomList() {
   const { activeCompanyId: companyId } = useActiveCompany();
@@ -22,17 +21,16 @@ export default function BomList() {
   return (
     <Layout>
       <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <PageHeader 
-          title="Bill of Materials" 
-           
-        />
-        <Link href={`/manufacturing/bom/new`}>
-          <Button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Button asChild variant="ghost" size="sm">
+          <Link href="/manufacturing">← Manufacturing overview</Link>
+        </Button>
+        <Button asChild>
+          <Link href="/manufacturing/bom/new">
             <Plus className="mr-2 h-4 w-4" />
             New BOM
-          </Button>
-        </Link>
+          </Link>
+        </Button>
       </div>
 
       <div className="rounded-md border">
@@ -61,7 +59,9 @@ export default function BomList() {
             ) : (
               bomsPage.rows.map((bom: any) => (
                 <TableRow key={bom.id}>
-                  <TableCell className="font-medium">{bom.name}</TableCell>
+                  <TableCell>
+                    <Link href={`/manufacturing/bom/${bom.id}`} className="font-medium text-primary underline-offset-4 hover:underline">{bom.name}</Link>
+                  </TableCell>
                   <TableCell>v{bom.version}</TableCell>
                   <TableCell>{bom.isActive ? "Active" : "Inactive"}</TableCell>
                   <TableCell>{format(new Date(bom.createdAt), "MMM d, yyyy")}</TableCell>

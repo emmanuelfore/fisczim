@@ -13,8 +13,29 @@ vi.mock("../lib/permissions.js", () => ({ userHasPermission: vi.fn() }));
 const { sanitizeManualJournalPayload, sanitizeBankStatementLines, requireAccountingPermission } =
   await import("../lib/accounting-guards.js");
 const { userHasPermission } = await import("../lib/permissions.js");
-const { DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS, mergeAccountingSystemAccounts } =
+const { DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS, isCashbookAccount, isPosBankPayment, mergeAccountingSystemAccounts } =
   await import("../../shared/accounting-defaults.js");
+
+describe("cashbook account selection", () => {
+  test("includes configured settlement accounts and excludes other ledger accounts", () => {
+    const settings = { cashAccountCode: "1003", posBankAccountCode: "1004" };
+    expect(isCashbookAccount({ type: "ASSET", code: "1003", name: "Till" }, settings)).toBe(true);
+    expect(isCashbookAccount({ type: "ASSET", code: "1004", name: "Settlement" }, settings)).toBe(true);
+    expect(isCashbookAccount({ type: "ASSET", code: "1005", name: "Main Bank" }, settings)).toBe(true);
+    expect(isCashbookAccount({ type: "ASSET", code: "1200", name: "Trade Receivables" }, settings)).toBe(false);
+    expect(isCashbookAccount({ type: "EXPENSE", code: "5100", name: "Bank Fees" }, settings)).toBe(false);
+  });
+
+  test.each(["Bank Transfer", "BANK_TRANSFER", "bank-transfer", "BankTransfer", "BANK", "TRANSFER", "EFT", "RTGS", "ZIPIT"])(
+    "recognises %s as a POS bank payment",
+    (method) => expect(isPosBankPayment(method)).toBe(true),
+  );
+
+  test.each(["CASH", "CREDIT", "CARD", "ECOCASH"])(
+    "keeps %s outside POS bank-transfer routing",
+    (method) => expect(isPosBankPayment(method)).toBe(false),
+  );
+});
 
 function mockRes() {
   return {

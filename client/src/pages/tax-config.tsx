@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { useCompanies } from "@/hooks/use-companies";
 import { useProducts } from "@/hooks/use-products";
@@ -214,7 +215,7 @@ export default function TaxConfigPage() {
             </CardHeader>
             <CardContent>
               <div className="overflow-x-auto">
-                <table className="w-full text-left ">
+                <Table className="w-full text-left ">
                   <thead className="bg-slate-50 border-b border-slate-100">
                     <tr>
                       <th className="p-3 font-medium text-slate-500">Name</th>
@@ -269,7 +270,7 @@ export default function TaxConfigPage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </Table>
               </div>
             </CardContent>
           </Card>
@@ -342,7 +343,7 @@ export default function TaxConfigPage() {
                   )}
 
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
+                    <Table className="w-full text-left text-sm">
                       <thead className="bg-slate-50 border-b border-slate-100">
                         <tr>
                           <th className="p-2.5 font-medium text-slate-500">Local Tax Type</th>
@@ -372,7 +373,7 @@ export default function TaxConfigPage() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </Table>
                   </div>
                 </div>
               )}

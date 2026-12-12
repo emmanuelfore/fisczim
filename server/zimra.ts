@@ -1,3 +1,4 @@
+import { getAdjustmentNoteReasonError } from "../shared/adjustment-note.js";
 
 import axios, { AxiosInstance } from 'axios';
 import https from 'https';
@@ -923,10 +924,9 @@ export class ZimraDevice {
                 receipt.creditDebitNote = {};
             }
 
-            // Mandatory Note (RCPT034)
-            if (!receipt.receiptNotes || receipt.receiptNotes.trim() === "") {
-                receipt.receiptNotes = "Correction of data entry error"; // Default reason
-            }
+            const reasonError = getAdjustmentNoteReasonError(receipt.receiptType, receipt.receiptNotes);
+            if (reasonError) throw Object.assign(new Error(reasonError), { statusCode: 422, code: "RCPT034" });
+            receipt.receiptNotes = receipt.receiptNotes?.trim();
         }
 
         return receipt;

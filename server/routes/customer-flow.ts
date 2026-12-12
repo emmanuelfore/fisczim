@@ -457,7 +457,7 @@ export function createCustomerFlowRouter(requireAuth: any) {
     return anyLocation?.id ?? null;
   };
 
-  const loadPickList = async (orderId: number, companyId: number) => {
+  const loadPickList = async (orderId: number, companyId: number, nextBatch = false, includeDeliveryTotals = true) => {
     const order = await db.query.salesOrders.findFirst({
       where: and(eq(salesOrders.id, orderId), eq(salesOrders.companyId, companyId)),
       with: { items: { with: { product: true } } }
@@ -481,7 +481,7 @@ export function createCustomerFlowRouter(requireAuth: any) {
       .where(and(
         eq(salesPickLists.companyId, companyId),
         eq(salesPickLists.salesOrderId, orderId),
-        ne(salesPickLists.status, "CANCELLED")
+        nextBatch ? inArray(salesPickLists.status, ["DRAFT", "PICKED"]) : ne(salesPickLists.status, "CANCELLED")
       ))
       .orderBy(desc(salesPickLists.id))
       .limit(1);
@@ -536,11 +536,18 @@ export function createCustomerFlowRouter(requireAuth: any) {
       });
     }
 
+    const dispatched = includeDeliveryTotals ? await db.execute(sql`
+      SELECT line.sales_order_item_id AS "lineId", SUM(line.picked_quantity) AS quantity
+      FROM sales_pick_list_items line JOIN sales_pick_lists pick ON pick.id = line.pick_list_id
+      WHERE pick.company_id = ${companyId} AND pick.sales_order_id = ${orderId} AND pick.status = 'DISPATCHED'
+      GROUP BY line.sales_order_item_id
+    `) : { rows: [] };
+    const deliveredByLine = new Map(dispatched.rows.map(row => [Number(row.lineId), Number(row.quantity)]));
     const items = order.items.map((item: any) => {
       const remaining = Math.max(Number(item.quantity || 0) - Number(item.invoicedQuantity || 0), 0);
       const saved = pickListItems.find((p: any) => p.salesOrderItemId === item.id);
-      const pickedQuantity = saved ? Number(saved.pickedQuantity || 0) : Number(item.pickedQuantity || 0);
-      const deliveredQuantity = pickList?.status === "DISPATCHED" && saved ? pickedQuantity : 0;
+      const pickedQuantity = saved ? Number(saved.pickedQuantity || 0) : nextBatch ? 0 : Number(item.pickedQuantity || 0);
+      const deliveredQuantity = deliveredByLine.get(item.id) ?? (pickList?.status === "DISPATCHED" && saved ? pickedQuantity : 0);
       const stock = stockByProduct.get(item.productId) || { available: 0, onHand: 0 };
       return {
         salesOrderItemId: item.id,
@@ -552,6 +559,7 @@ export function createCustomerFlowRouter(requireAuth: any) {
         invoicedQuantity: Number(item.invoicedQuantity || 0),
         remainingQuantity: remaining,
         pickedQuantity,
+        totalPickedQuantity: deliveredQuantity + (pickList?.status === "PICKED" ? pickedQuantity : 0),
         deliveredQuantity,
         remainingToDeliver: Math.max(Number(item.quantity) - deliveredQuantity, 0),
         availableToInvoice: activeInvoice ? 0 : Math.min(remaining, Math.max(deliveredQuantity - Number(item.invoicedQuantity), 0)),
@@ -582,9 +590,59 @@ export function createCustomerFlowRouter(requireAuth: any) {
     try {
       const companyId = await companyFor(req, res);
       if (!companyId) return;
-      const data = await loadPickList(Number(req.params.id), companyId);
+      const data = await loadPickList(Number(req.params.id), companyId, req.query.nextBatch === "true");
       if (!data) return res.status(404).json({ error: "Sales Order not found" });
       res.json(data);
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  router.get("/sales-orders/:id/delivery-billing", requireAuth, async (req, res) => {
+    try {
+      const companyId = await companyFor(req, res);
+      if (!companyId) return;
+      const orderId = Number(req.params.id);
+      if (!Number.isInteger(orderId) || orderId <= 0) return res.status(400).json({ error: "Invalid sales order" });
+      const result = await db.execute(sql`
+        SELECT pick.id AS "deliveryId", pick.delivery_number AS "deliveryNumber",
+          pick.pick_number AS "pickNumber", line.id AS "lineId", line.description,
+          line.picked_quantity AS delivered, bill.id AS "invoiceId",
+          bill.invoice_number AS "invoiceNumber", bill.status AS "invoiceStatus",
+          COALESCE(billing.quantity, CASE WHEN EXISTS (
+            SELECT 1 FROM invoice_items linked WHERE linked.invoice_id = bill.id AND linked.source_pick_list_item_id IS NOT NULL
+          ) THEN 0 WHEN bill.status = 'draft' THEN LEAST(line.picked_quantity, COALESCE(legacy_draft.quantity, 0))
+            ELSE LEAST(line.picked_quantity, order_line.invoiced_quantity) END) AS billed
+        FROM sales_pick_lists pick
+        JOIN sales_pick_list_items line ON line.pick_list_id = pick.id
+        JOIN sales_order_items order_line ON order_line.id = line.sales_order_item_id AND order_line.sales_order_id = pick.sales_order_id
+        LEFT JOIN invoices bill ON bill.company_id = pick.company_id
+          AND bill.sales_order_id = pick.sales_order_id AND COALESCE(bill.status, '') <> 'cancelled'
+          AND (bill.source_pick_list_id = pick.id OR (bill.source_pick_list_id IS NULL AND pick.id = (
+            SELECT MIN(first_pick.id) FROM sales_pick_lists first_pick
+            WHERE first_pick.company_id = pick.company_id AND first_pick.sales_order_id = pick.sales_order_id
+              AND first_pick.status = 'DISPATCHED'
+          )))
+        LEFT JOIN LATERAL (
+          SELECT SUM(item.quantity) AS quantity FROM invoice_items item
+          WHERE item.invoice_id = bill.id AND item.source_pick_list_item_id = line.id
+        ) billing ON true
+        LEFT JOIN LATERAL (
+          SELECT SUM(item.quantity) AS quantity FROM invoice_items item
+          WHERE bill.status = 'draft' AND item.invoice_id = bill.id
+            AND item.source_pick_list_item_id IS NULL
+            AND item.product_id IS NOT DISTINCT FROM line.product_id AND item.description = line.description
+        ) legacy_draft ON true
+        WHERE pick.company_id = ${companyId} AND pick.sales_order_id = ${orderId}
+          AND pick.status = 'DISPATCHED' AND line.picked_quantity > 0
+        ORDER BY pick.id, line.id
+      `);
+      res.json(result.rows.map(row => {
+        const delivered = Number(row.delivered);
+        const billed = row.invoiceId ? Number(row.billed) : 0;
+        const draft = row.invoiceStatus === "draft" ? billed : 0;
+        return { ...row, delivered, draft, invoiced: billed - draft, available: Math.max(0, delivered - billed) };
+      }));
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -595,7 +653,11 @@ export function createCustomerFlowRouter(requireAuth: any) {
       const companyId = await companyFor(req, res);
       if (!companyId || !await requireAction(req, res, companyId, "invoices.create")) return;
       const orderId = Number(req.params.id);
+      const requestedDelivery = req.body?.deliveryId == null ? undefined : Number(req.body.deliveryId);
       if (!Number.isInteger(orderId) || orderId <= 0) return res.status(400).json({ error: "Invalid sales order" });
+      if (requestedDelivery !== undefined && (!Number.isInteger(requestedDelivery) || requestedDelivery <= 0)) {
+        return res.status(400).json({ error: "Invalid delivery" });
+      }
       const result = await db.transaction(async tx => {
         const [order] = await tx.select().from(salesOrders)
           .where(and(eq(salesOrders.companyId, companyId), eq(salesOrders.id, orderId))).for("update");
@@ -607,29 +669,36 @@ export function createCustomerFlowRouter(requireAuth: any) {
         const [existing] = await tx.select().from(invoices).where(and(
           eq(invoices.companyId, companyId), eq(invoices.salesOrderId, orderId),
           sql`coalesce(${invoices.status}, '') <> 'cancelled'`,
+          requestedDelivery === undefined ? undefined : or(
+            eq(invoices.sourcePickListId, requestedDelivery),
+            and(isNull(invoices.sourcePickListId), sql`${requestedDelivery} = (SELECT MIN(id) FROM sales_pick_lists WHERE company_id = ${companyId} AND sales_order_id = ${orderId} AND status = 'DISPATCHED')`),
+          ),
         )).limit(1);
         if (existing) return { ...existing, alreadyExists: true };
 
         const [delivery] = await tx.select().from(salesPickLists).where(and(
           eq(salesPickLists.companyId, companyId), eq(salesPickLists.salesOrderId, orderId),
           eq(salesPickLists.status, "DISPATCHED"),
+          requestedDelivery === undefined ? undefined : eq(salesPickLists.id, requestedDelivery),
         )).orderBy(desc(salesPickLists.id)).limit(1);
         if (!delivery) throw fail("Dispatch the order before creating a draft invoice");
 
-        const rows = await tx.select({ line: salesOrderItems, delivered: salesPickListItems.pickedQuantity })
+        const rows = await tx.select({ line: salesOrderItems, delivered: salesPickListItems.pickedQuantity, pickItemId: salesPickListItems.id })
           .from(salesPickListItems)
           .innerJoin(salesOrderItems, and(eq(salesOrderItems.id, salesPickListItems.salesOrderItemId), eq(salesOrderItems.salesOrderId, orderId)))
           .where(eq(salesPickListItems.pickListId, delivery.id)).orderBy(salesOrderItems.id);
         let subtotal = 0;
         let tax = 0;
-        const items = rows.flatMap(({ line, delivered }) => {
-          const quantity = Math.min(Number(delivered), Number(line.quantity)) - Number(line.invoicedQuantity);
+        const items = rows.flatMap(({ line, delivered, pickItemId }) => {
+          const quantity = requestedDelivery === undefined
+            ? Math.min(Number(delivered), Number(line.quantity)) - Number(line.invoicedQuantity)
+            : Math.min(Number(delivered), Number(line.quantity) - Number(line.invoicedQuantity));
           if (quantity <= 0) return [];
           const amount = Math.round(quantity * Number(line.unitPrice) * 100) / 100;
           subtotal += amount;
           tax += Math.round(amount * Number(line.taxRate)) / 100;
           return [{
-            productId: line.productId, description: line.description, quantity: quantity.toFixed(2),
+            sourcePickListItemId: pickItemId, productId: line.productId, description: line.description, quantity: quantity.toFixed(2),
             unitPrice: line.unitPrice, taxRate: line.taxRate, taxTypeId: line.taxTypeId, lineTotal: amount.toFixed(2),
           }];
         });
@@ -661,12 +730,15 @@ export function createCustomerFlowRouter(requireAuth: any) {
       if (!companyId) return;
       if (!await requireAction(req, res, companyId, "stock.transfer")) return;
       const orderId = Number(req.params.id);
-      const data = await loadPickList(orderId, companyId);
+      const data = await loadPickList(orderId, companyId, req.body?.nextBatch === true);
       if (!data) return res.status(404).json({ error: "Sales Order not found" });
       if (!assertApprovedForFulfilment(data.order, res)) return;
 
       if (data.pickList && data.pickList.status !== "DRAFT") {
         return res.status(409).json({ error: "Confirmed pick lists cannot be edited" });
+      }
+      if (req.body?.nextBatch === true && !data.pickList && !data.items.some(item => item.remainingToDeliver > 0)) {
+        return res.status(409).json({ error: "All ordered quantities have already been dispatched" });
       }
 
       const requestedLocationId = Number(req.body?.locationId);
@@ -699,10 +771,11 @@ export function createCustomerFlowRouter(requireAuth: any) {
 
       const requestedItems = Array.isArray(req.body?.items) ? req.body.items : [];
       for (const item of data.items) {
+        const capacity = Math.min(item.remainingQuantity, item.remainingToDeliver);
         const requested = requestedItems.find((r: any) => Number(r.salesOrderItemId) === item.salesOrderItemId);
         const pickedQuantity = requested
-          ? Math.max(0, Math.min(Number(requested.quantity ?? requested.pickedQuantity ?? 0), item.remainingQuantity))
-          : item.pickListItemId ? item.pickedQuantity : item.remainingQuantity;
+          ? Math.max(0, Math.min(Number(requested.quantity ?? requested.pickedQuantity ?? 0), capacity))
+          : item.pickListItemId ? item.pickedQuantity : capacity;
 
         if (item.pickListItemId) {
           await db.update(salesPickListItems)
@@ -754,7 +827,7 @@ export function createCustomerFlowRouter(requireAuth: any) {
         if (!requested || !item.pickListItemId) continue;
         const pickedQuantity = Math.max(
           0,
-          Math.min(Number(requested.quantity ?? requested.pickedQuantity ?? 0), item.remainingQuantity)
+          Math.min(Number(requested.quantity ?? requested.pickedQuantity ?? 0), item.remainingQuantity, item.remainingToDeliver)
         );
         await db.update(salesPickListItems)
           .set({ pickedQuantity: pickedQuantity.toString() })
@@ -1007,7 +1080,7 @@ export function createCustomerFlowRouter(requireAuth: any) {
         return res.json({ ...existingInvoice, alreadyExists: true });
       }
 
-      const fulfillment = await loadPickList(salesOrderId, companyId);
+      const fulfillment = await loadPickList(salesOrderId, companyId, false, false);
       if (!fulfillment?.pickList || fulfillment.pickList.status !== "DISPATCHED") {
         return res.status(400).json({
           error: "Prepare, pick and dispatch the order before generating an invoice"

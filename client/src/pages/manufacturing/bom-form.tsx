@@ -59,10 +59,10 @@ export default function BomForm() {
       const res = await apiRequest("POST", `/api/companies/${companyId}/manufacturing/bom`, data);
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (bom) => {
       queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/manufacturing/bom`] });
       toast({ title: "Success", description: "BOM created successfully" });
-      setLocation("/manufacturing/bom");
+      setLocation(`/manufacturing/bom/${bom.id}`);
     },
     onError: (err: any) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });

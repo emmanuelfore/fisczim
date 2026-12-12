@@ -209,8 +209,9 @@ function WorkspaceShell({
   // Close mobile menu on location change
   useEffect(() => {
     setIsMobileMenuOpen(false);
-  }, [location]);
+  }, [location, search]);
 
+  const closeMobileMenu = () => setIsMobileMenuOpen(false);
 
 
   const handleCompanyChange = (id: number) => {
@@ -1462,6 +1463,7 @@ function WorkspaceShell({
       >
         {/* Primary Navigation Sidebar */}
         <aside
+          id="primary-sidebar"
           className={cn(
             "admin-sidebar bg-[var(--platform-navy,#0f172a)] border-r border-slate-800/60 shadow-[1px_0_10px_rgba(0,0,0,0.02)] flex shrink-0 flex-col overflow-hidden transition-all duration-500 ease-in-out",
             "fixed inset-y-0 left-0 z-50 lg:inset-y-0 lg:h-screen lg:max-h-screen",
@@ -1599,6 +1601,7 @@ function WorkspaceShell({
                                         <Link
                                           key={grandchild.label}
                                           href={grandchild.href}
+                                          onClick={closeMobileMenu}
                                         >
                                           <div
                                             className={cn(
@@ -1628,7 +1631,7 @@ function WorkspaceShell({
 
                             const isChildActive = isHrefActive(child.href);
                             return child.href ? (
-                              <Link key={child.label} href={child.href}>
+                              <Link key={child.label} href={child.href} onClick={closeMobileMenu}>
                                 <div
                                   className={cn(
                                     "flex items-center gap-3 p-2 rounded-lg cursor-pointer transition-all  font-medium mb-1 nav-sub-item",
@@ -1769,6 +1772,7 @@ function WorkspaceShell({
                                               <Link
                                                 key={grandchild.label}
                                                 href={grandchild.href}
+                                                onClick={closeMobileMenu}
                                               >
                                                 <div
                                                   className={cn(
@@ -1802,7 +1806,7 @@ function WorkspaceShell({
 
                               const isChildActive = isHrefActive(child.href);
                               return child.href ? (
-                                <Link key={child.label} href={child.href}>
+                                <Link key={child.label} href={child.href} onClick={closeMobileMenu}>
                                   <div
                                     className={cn(
                                       "flex items-center gap-3 px-2.5 py-2.5 rounded-lg  font-medium transition-all duration-150 cursor-pointer nav-sub-item",
@@ -1837,7 +1841,7 @@ function WorkspaceShell({
 
                 if (isSidebarCollapsed) {
                   return (
-                    <Link key={item.label} href={item.href!}>
+                    <Link key={item.label} href={item.href!} onClick={closeMobileMenu}>
                       <div
                         className={cn(
                           "w-11 h-11 rounded-[10px] flex items-center justify-center cursor-pointer transition-all duration-300 relative group collapsed-item mx-auto mb-1 nav-item",
@@ -1857,7 +1861,7 @@ function WorkspaceShell({
 
                 return (
                   <div key={item.label}>
-                    <Link href={item.href!}>
+                    <Link href={item.href!} onClick={closeMobileMenu}>
                       <div
                         className={cn(
                           "flex items-center gap-3 px-3 py-2.5 rounded-[10px] text-[16px] font-semibold transition-all duration-200 cursor-pointer select-none group nav-item",
@@ -2039,6 +2043,9 @@ function WorkspaceShell({
               variant="ghost"
               size="icon"
               className="mr-auto lg:hidden bg-slate-100 border border-slate-200 rounded-xl"
+              aria-label={t(isMobileMenuOpen ? "Close navigation" : "Open navigation")}
+              aria-controls="primary-sidebar"
+              aria-expanded={isMobileMenuOpen}
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
             >
               {isMobileMenuOpen ? (

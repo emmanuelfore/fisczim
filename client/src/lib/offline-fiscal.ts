@@ -16,6 +16,7 @@
  *     (The server re-signs its own payload but reuses the claimed numbers.)
  */
 import { apiFetch } from "./api";
+import { buildZimraReceiptQrUrl } from "@shared/zimra-receipt-qr";
 import {
   getCachedZimraConfig,
   getCachedFiscalSequence,
@@ -184,7 +185,14 @@ export async function processOfflineFiscalizationInner(
         fiscalSignature: offlineSig.signature,
         receiptDeviceSignature: offlineSig.hash,
         verificationCode: offlineSig.verificationCode,
-        qrCodeData: zimraConfig.qrUrl ? `${zimraConfig.qrUrl}?verify=${offlineSig.verificationCode}` : null,
+        qrCodeData: buildZimraReceiptQrUrl(
+          zimraConfig.qrUrl,
+          zimraConfig.zimraEnvironment,
+          zimraConfig.fdmsDeviceId,
+          receiptDate,
+          nextGlobalNo,
+          offlineSig.verificationCode,
+        ),
         offlinePreviousHash: fiscalSequence.lastFiscalHash || null,
         offlineDate: receiptDate,
         _localSigned: true,

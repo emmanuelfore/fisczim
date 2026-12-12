@@ -1,13 +1,11 @@
 import { Layout } from "@/components/layout";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useParams, useLocation } from "wouter";
+import { Link, useParams } from "wouter";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { apiRequest } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle, Clock, PackageMinus, Clock4, DollarSign } from "lucide-react";
@@ -20,7 +18,6 @@ import { PageSkeleton } from "@/components/ui/page-skeleton";
 
 export default function ProductionRunDetails() {
   const { id } = useParams();
-  const [, setLocation] = useLocation();
   const { activeCompanyId: companyId } = useActiveCompany();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -54,25 +51,31 @@ export default function ProductionRunDetails() {
   });
 
   if (isLoading) return <PageSkeleton stats={0} rows={6} />;
-  if (!wo) return <div>Production Run not found</div>;
+  if (!wo) return (
+    <Layout headerTitle="Production Run">
+      <Button asChild variant="ghost" size="sm">
+        <Link href="/manufacturing/production-runs">← Production Runs</Link>
+      </Button>
+      <p className="mt-4 text-sm text-muted-foreground" role="status">This production run could not be loaded.</p>
+    </Layout>
+  );
 
   return (
-    <Layout>
+    <Layout headerTitle={`Production Run PR-${id}`}>
       <div className="space-y-6 max-w-5xl mx-auto">
-      <div className="flex justify-between items-start">
-        <PageHeader 
-          title={`Production Run #PR-${(wo as any)?.id}`} 
-           
-        />
-        <div className="flex gap-4 items-center">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <Button asChild variant="ghost" size="sm">
+          <Link href="/manufacturing/production-runs">← Production Runs</Link>
+        </Button>
+        <div className="flex flex-wrap items-center gap-2">
           <Badge variant={(wo as any)?.status === "COMPLETED" ? "default" : "secondary"} className="text-sm py-1">
             {(wo as any)?.status === "COMPLETED" ? <CheckCircle className="mr-2 h-4 w-4" /> : <Clock className="mr-2 h-4 w-4" />}
-            {(wo as any)?.status}
+            <span className="capitalize">{(wo as any).status.toLowerCase().replaceAll("_", " ")}</span>
           </Badge>
           <Badge variant="outline" className="text-sm py-1">
             {(wo as any)?.type === "RECIPE" ? "Recipe (BOM)" : "Simple (Manual)"}
           </Badge>
-          {(wo as any)?.status === "PLANNED" && (
+          {["PLANNED", "RELEASED"].includes((wo as any).status) && (
             <Button onClick={() => startMutation.mutate()} disabled={startMutation.isPending || ((wo as any)?.type === "RECIPE" && !bom)} variant="outline" className="border-indigo-600 text-indigo-600 hover:bg-indigo-50">
               {startMutation.isPending ? "Processing..." : "Start Production"}
             </Button>
@@ -137,7 +140,14 @@ export default function ProductionRunDetails() {
           <CardContent className="space-y-2">
             <div className="flex justify-between"><span className="text-muted-foreground">Product</span> <span>{(wo as any)?.product?.name}</span></div>
             {(wo as any)?.type === "RECIPE" ? (
-              <div className="flex justify-between"><span className="text-muted-foreground">Recipe / BOM</span> <span>{(wo as any)?.bom?.name} (v{(wo as any)?.bom?.version})</span></div>
+              <div className="flex justify-between gap-3">
+                <span className="text-muted-foreground">Bill of Materials</span>
+                {(wo as any).bom ? (
+                  <Link href={`/manufacturing/bom/${(wo as any).bom.id}`} className="text-right font-medium text-primary underline-offset-4 hover:underline">
+                    {(wo as any).bom.name} (v{(wo as any).bom.version})
+                  </Link>
+                ) : <span>Unavailable</span>}
+              </div>
             ) : (
               <div className="flex justify-between"><span className="text-muted-foreground">Type</span> <span>Simple (Manual Input/Output)</span></div>
             )}

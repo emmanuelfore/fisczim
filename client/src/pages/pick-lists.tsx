@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useState } from "react";
 import { Link } from "wouter";
@@ -226,7 +227,7 @@ export default function PickListsPage() {
             </div>
           ) : (
             <div className="w-full overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <Table className="w-full text-left border-collapse">
                 <thead>
                   <tr>
                     <th className="data-table-header">Pick #</th>
@@ -260,7 +261,7 @@ export default function PickListsPage() {
                       <td className="px-4 py-3">{statusBadge(pick.status)}</td>
                       <td className="px-4 py-3 text-xs text-slate-600">
                         {pick.deliveryNumber && (
-                          <Link href={`/sales-orders/${pick.salesOrderId}#fulfilment`} className="font-medium text-primary hover:underline">
+                          <Link href={`/sales-orders/${pick.salesOrderId}#delivery-${pick.id}`} className="font-medium text-primary hover:underline">
                             Delivery {pick.deliveryNumber}
                           </Link>
                         )}
@@ -293,7 +294,7 @@ export default function PickListsPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             </div>
           )}
           <ListPagination {...filteredPage.controls} />

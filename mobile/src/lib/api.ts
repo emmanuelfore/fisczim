@@ -1,4 +1,5 @@
 import { auth } from "./auth";
+import { getAccountSession } from "./accountStorage";
 import { ENV } from "./env";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -12,67 +13,15 @@ function joinUrl(base: string, path: string) {
 
 import { getSelectedBranchId } from "./storage";
 
-// ── In-memory Session Cache for Offline-First Speed ──
-let cachedToken: string | null = null;
-let sessionInitialized = false;
-
-// 1. Kick off an initial token fetch
-try {
-  cachedToken = auth.getAccessToken();
-  sessionInitialized = true;
-} catch (e) {
-  sessionInitialized = true;
-}
-
-// 2. Keep the cache perfectly synced with auth events (login, logout, token refresh)
-auth.onAuthStateChange((user) => {
-  cachedToken = auth.getAccessToken();
-  sessionInitialized = true;
-});
-
 export async function apiFetch(path: string, init?: RequestInit & { timeout?: number }) {
-  let token = null;
-  let branchId = null;
-  
-  // Skip session check for health endpoint to speed up online detection
-  if (path !== "/api/health") {
-    try {
-      // Always get a fresh token for write operations to ensure valid token
-      const isWriteOperation = init?.method && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(init.method);
-      
-      if (isWriteOperation || !sessionInitialized || !cachedToken) {
-        // For write ops or if cache not ready, force a fresh token
-        token = auth.getAccessToken();
-        
-        // If token is null or expired, try to refresh it
-        if (!token) {
-          console.warn("[API] No valid token, attempting refresh...");
-          try {
-            const refreshed = await auth.refreshTokens();
-            if (refreshed) {
-              token = refreshed.accessToken;
-              console.log("[API] Token refreshed successfully");
-            }
-          } catch (refreshErr) {
-            console.error("[API] Token refresh exception:", refreshErr);
-          }
-        }
-        
-        if (token) {
-          cachedToken = token;
-          sessionInitialized = true;
-        }
-      } else {
-        token = cachedToken;
-      }
-      
-      // Get branch ID for scoping
-      branchId = await getSelectedBranchId();
-    } catch (e) {
-      console.warn("[API] Context fetch failed:", e);
-    }
-  }
-
+  const session = getAccountSession();
+  const requiresAccount = path !== "/api/health";
+  const checkAccount = () => {
+    if (requiresAccount && session !== getAccountSession()) throw new Error("Account changed. Try again.");
+  };
+  const token = requiresAccount ? auth.getAccessToken() : null;
+  const branchId = requiresAccount ? await getSelectedBranchId().catch(() => null) : null;
+  checkAccount();
 
   const headers = new Headers(init?.headers);
 
@@ -103,38 +52,22 @@ export async function apiFetch(path: string, init?: RequestInit & { timeout?: nu
       signal: init?.signal ?? (controller ? controller.signal : undefined)
     });
     
-    // If we get a 401, try to refresh token and retry once
-    if (response.status === 401) {
-      console.warn("[API] Got 401, attempting token refresh and retry...");
-      try {
-        let refreshed = await auth.refreshTokens();
-        // refreshTokens() will silently re-login if refresh token is expired
-        if (!refreshed) {
-          // Give silent re-login one explicit attempt
-          refreshed = await (auth as any).silentReLogin?.();
-        }
-        if (refreshed) {
-          cachedToken = refreshed.accessToken;
-          sessionInitialized = true;
-          // Retry with fresh token
-          const retryHeaders = new Headers(init?.headers);
-          retryHeaders.set("Authorization", `Bearer ${refreshed.accessToken}`);
-          if (branchId) retryHeaders.set("X-Branch-ID", branchId.toString());
-          if (init?.body && !(init.body instanceof FormData) && !retryHeaders.has("Content-Type")) {
-            retryHeaders.set("Content-Type", "application/json");
-          }
-          console.log("[API] Retrying request with refreshed token...");
-          return await fetch(url, {
-            ...init,
-            headers: retryHeaders,
-            signal: init?.signal ?? (controller ? controller.signal : undefined)
-          });
-        }
-      } catch (retryErr) {
-        console.error("[API] Retry after 401 failed:", retryErr);
+    checkAccount();
+    if (response.status === 401 && session.userId) {
+      const refreshed = await auth.refreshTokens().catch(() => null);
+      checkAccount();
+      if (refreshed) {
+        headers.set("Authorization", `Bearer ${refreshed.accessToken}`);
+        const retry = await fetch(url, {
+          ...init,
+          headers,
+          signal: init?.signal ?? controller?.signal,
+        });
+        checkAccount();
+        return retry;
       }
     }
-    
+
     return response;
   } catch (e: any) {
     if (e.name === 'AbortError' || e.message === 'Aborted') {
@@ -149,6 +82,7 @@ export async function apiFetch(path: string, init?: RequestInit & { timeout?: nu
 }
 
 export async function apiJson<T = Json>(path: string, init?: RequestInit & { timeout?: number }): Promise<T> {
+  const session = getAccountSession();
   try {
     const res = await apiFetch(path, init);
     if (!res.ok) {
@@ -168,7 +102,9 @@ export async function apiJson<T = Json>(path: string, init?: RequestInit & { tim
       }
       throw new Error(errorMsg);
     }
-    return (await res.json()) as T;
+    const data = await res.json() as T;
+    if (session !== getAccountSession()) throw new Error("Account changed. Try again.");
+    return data;
   } catch (e: any) {
     if (e.message === "Aborted" || e.name === "AbortError") {
       throw new Error("Request timed out. Please check your connection.");

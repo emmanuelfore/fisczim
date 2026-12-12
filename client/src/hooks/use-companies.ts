@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { api, buildUrl } from "@shared/routes";
 import { type InsertCompany, type Company } from "@shared/schema";
 import { apiFetch } from "@/lib/api";
@@ -12,65 +13,87 @@ import { getIsOnline } from "@/lib/online-state";
 // so allow 30s before giving up; the server keeps working past this anyway.
 const COMPANY_LOAD_TIMEOUT_MS = 30_000;
 
-function withCompanyLoadTimeout<T>(promise: Promise<T>): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((_, reject) => {
-      window.setTimeout(
-        () => reject(new Error("Company list request timed out")),
-        COMPANY_LOAD_TIMEOUT_MS,
-      );
-    }),
-  ]);
+class CompanyListAccessError extends Error {}
+
+const cachedCompanyReads = new Map<string | number, ReturnType<typeof getCachedCompaniesList>>();
+
+function readScopedCompanies(userId: string | number) {
+  const pending = cachedCompanyReads.get(userId);
+  if (pending) return pending;
+  const read = getCachedCompaniesList(userId)
+    .catch(() => undefined)
+    .finally(() => cachedCompanyReads.delete(userId));
+  cachedCompanyReads.set(userId, read);
+  return read;
 }
 
 export function useCompanies(
   enabled: boolean = true,
   userScopeKey: string | number | null = null,
 ) {
-  return useQuery({
+  const queryClient = useQueryClient();
+  const result = useQuery({
     queryKey: [api.companies.list.path, userScopeKey ?? "anon"],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!getIsOnline()) {
-        const cached = await getCachedCompaniesList(userScopeKey);
-        if (cached && cached.length > 0) return cached;
+        const cached = userScopeKey == null
+          ? await getCachedCompaniesList()
+          : await readScopedCompanies(userScopeKey);
+        if (cached?.length) return cached;
         throw new Error("Offline and no cached companies available");
       }
+
+      const controller = new AbortController();
+      const cancel = () => controller.abort(signal.reason);
+      signal.addEventListener("abort", cancel, { once: true });
+      const timeout = window.setTimeout(
+        () => controller.abort(new DOMException("Company list request timed out", "TimeoutError")),
+        COMPANY_LOAD_TIMEOUT_MS,
+      );
       try {
-        const res = await withCompanyLoadTimeout(apiFetch(api.companies.list.path + api.companies.list.summary.query));
-        if (res.status === 401) {
-          throw new Error("Unauthorized while fetching companies");
+        const res = await apiFetch(api.companies.list.path + api.companies.list.summary.query, {
+          signal: controller.signal,
+        });
+        if (res.status === 401 || res.status === 403) {
+          throw new CompanyListAccessError(`Access denied while fetching companies (${res.status})`);
         }
         if (!res.ok) throw new Error(`Failed to fetch companies (${res.status})`);
         const companies = api.companies.list.summary.response.parse(await res.json());
-        // POS storage is useful offline, but it must never hold the primary
-        // application route in a loading state.
-        if (companies) {
-          void cacheCompaniesList(companies, userScopeKey).catch((error) =>
-            console.warn("Could not update POS company cache:", error),
-          );
-        }
+        if (controller.signal.aborted) throw controller.signal.reason;
+        void cacheCompaniesList(companies, userScopeKey).catch((error) =>
+          console.warn("Could not update company cache:", error),
+        );
         return companies;
-      } catch (err) {
-        // Login can land while the database is still warming up. A failed
-        // membership fetch must not strand the user: the last list cached for
-        // this user is enough to open the workspace and route them. The query
-        // still revalidates on the next mount.
-        console.warn("Companies fetch failed, trying the cached list:", err);
-        const cached = await getCachedCompaniesList(userScopeKey).catch(() => undefined);
-        if (cached && cached.length > 0) return cached;
-        throw err instanceof Error ? err : new Error("Failed to load companies");
+      } finally {
+        window.clearTimeout(timeout);
+        signal.removeEventListener("abort", cancel);
       }
     },
     enabled,
-    retry: (failureCount, error) => {
-      // A rejected session is definitive — apiFetch already refreshed or
-      // redirected to the login screen, so retrying cannot help.
-      if (/Unauthorized/i.test(error?.message ?? "")) return false;
-      return failureCount < 4;
-    },
-    retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 8000),
+    networkMode: "offlineFirst",
+    refetchOnReconnect: "always",
+    retry: (failureCount, error) =>
+      getIsOnline() && !(error instanceof CompanyListAccessError) && failureCount < 1,
   });
+
+  useEffect(() => {
+    if (!enabled || userScopeKey == null) return;
+    const key = [api.companies.list.path, userScopeKey];
+    if (queryClient.getQueryData(key) !== undefined) return;
+
+    let active = true;
+    void readScopedCompanies(userScopeKey).then((cached) => {
+      const state = queryClient.getQueryState(key);
+      if (active && cached?.length && state && state.data === undefined &&
+          !(state.error instanceof CompanyListAccessError)) {
+        // Seed the live query without cancelling its fetch or marking the disk data fresh.
+        queryClient.setQueryData(key, cached, { updatedAt: 0 });
+      }
+    });
+    return () => { active = false; };
+  }, [enabled, queryClient, userScopeKey]);
+
+  return result;
 }
 
 export function useCompany(id: number, repairQrUrl = true) {

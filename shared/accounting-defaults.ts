@@ -7,6 +7,11 @@
  */
 export const DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS = {
   cashAccountCode: "1000",
+  posBankAccountCode: "1080",
+  cardPaymentAccountCode: "1081",
+  mobilePaymentAccountCode: "1082",
+  ecoCashPaymentAccountCode: "1083",
+  oneMoneyPaymentAccountCode: "1084",
   accountsReceivableCode: "1200",
   inventoryAccountCode: "1300",
   inventoryInTransitCode: "1310",
@@ -48,6 +53,34 @@ export const DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS = {
 } as const;
 
 export type AccountingSystemAccountKey = keyof typeof DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS;
+
+export const PAYMENT_ACCOUNT_SETTINGS = {
+  cashAccountCode: { label: "Cash", methods: ["CASH"] },
+  posBankAccountCode: { label: "Bank transfer", methods: ["TRANSFER", "BANK", "BANK_TRANSFER", "BANKTRANSFER", "EFT", "RTGS", "ZIPIT"], clearingName: "POS Bank Transfer Clearing" },
+  cardPaymentAccountCode: { label: "Card", methods: ["CARD", "SWIPE", "DEBIT_CARD", "CREDIT_CARD", "VISA", "MASTERCARD"], clearingName: "Card Payment Clearing" },
+  mobilePaymentAccountCode: { label: "Other mobile wallets", methods: ["MOBILE", "MOBILE_MONEY", "MOBILE_WALLET", "MOBILEWALLET", "TELE_CASH", "TELECASH"], clearingName: "Mobile Wallet Clearing" },
+  ecoCashPaymentAccountCode: { label: "EcoCash", methods: ["ECOCASH", "ECO_CASH"], clearingName: "EcoCash Clearing" },
+  oneMoneyPaymentAccountCode: { label: "OneMoney", methods: ["ONE_MONEY", "ONEMONEY"], clearingName: "OneMoney Clearing" },
+} satisfies Partial<Record<AccountingSystemAccountKey, { label: string; methods: string[]; clearingName?: string }>>;
+
+export type PaymentAccountKey = keyof typeof PAYMENT_ACCOUNT_SETTINGS;
+export const PAYMENT_ACCOUNT_KEYS = Object.keys(PAYMENT_ACCOUNT_SETTINGS) as PaymentAccountKey[];
+
+export function getPaymentAccountKey(method: unknown): PaymentAccountKey {
+  const normalized = String(method ?? "").trim().toUpperCase().replace(/[\s-]+/g, "_");
+  return PAYMENT_ACCOUNT_KEYS.find((key) => PAYMENT_ACCOUNT_SETTINGS[key].methods.includes(normalized)) ?? "cashAccountCode";
+}
+
+export function isCashbookAccount(
+  account: { type: string; code: string; name: string; category?: string | null },
+  settings: unknown,
+): boolean {
+  const systemAccounts = mergeAccountingSystemAccounts(settings);
+  return account.type === "ASSET" && (
+    PAYMENT_ACCOUNT_KEYS.some((key) => account.code === systemAccounts[key] || account.code === DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS[key]) ||
+    /\b(cash|bank)\b/i.test(`${account.category ?? ""} ${account.name}`)
+  );
+}
 
 export function mergeAccountingSystemAccounts(settings: unknown): typeof DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS {
   const raw = settings && typeof settings === "object" ? (settings as Record<string, unknown>) : {};

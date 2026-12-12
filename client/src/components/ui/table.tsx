@@ -2,18 +2,15 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
+type TableProps = React.HTMLAttributes<HTMLTableElement> & {
+  containerClassName?: string;
+  "data-mobile-cards"?: "false";
+};
+
 const Table = React.forwardRef<
   HTMLTableElement,
-  React.HTMLAttributes<HTMLTableElement>
->(({ className, ...props }, ref) => (
-  <ResponsiveTable ref={ref} className={className} {...props} />
-));
-Table.displayName = "Table";
-
-const ResponsiveTable = React.forwardRef<
-  HTMLTableElement,
-  React.HTMLAttributes<HTMLTableElement>
->(({ className, ...props }, forwardedRef) => {
+  TableProps
+>(({ className, containerClassName, ...props }, forwardedRef) => {
   const tableRef = React.useRef<HTMLTableElement | null>(null);
 
   React.useEffect(() => {
@@ -21,27 +18,30 @@ const ResponsiveTable = React.forwardRef<
     if (!table) return;
 
     const applyLabels = () => {
-      const headers = Array.from(table.querySelectorAll("thead th")).map(
-        (header) => (header.textContent || "").replace(/\s+/g, " ").trim(),
+      const headerRow = table.tHead?.rows[0];
+      const headers = Array.from(headerRow?.cells ?? []).flatMap((header) =>
+        Array<string>(header.colSpan).fill(
+          (header.textContent || "").replace(/\s+/g, " ").trim(),
+        ),
       );
-      if (table.getAttribute("data-mobile-cards") !== "false") {
-        table.dataset.mobileCards = headers.some(Boolean) ? "true" : "false";
-      }
+      const sections = [...Array.from(table.tBodies), ...(table.tFoot ? [table.tFoot] : [])];
+      const rows = sections.flatMap((section) => Array.from(section.rows));
+      const canShowCards =
+        props["data-mobile-cards"] !== "false" &&
+        table.tHead?.rows.length === 1 &&
+        headers.some(Boolean) &&
+        rows.every((row) => Array.from(row.cells).every((cell) => cell.rowSpan === 1));
+      table.dataset.mobileCards = String(canShowCards);
+      if (!canShowCards) return;
 
-      Array.from(table.querySelectorAll("tbody tr")).forEach((row) => {
-        Array.from(row.children).forEach((cell, index) => {
-          if (!(cell instanceof HTMLElement)) return;
-          const span = Number(cell.getAttribute("colspan") || "1");
-          if (span > 1) {
-            cell.dataset.mobileFull = "true";
-            return;
-          }
-          const label = headers[index];
-          if (label) {
-            cell.dataset.label = label;
-          }
-        });
-      });
+      for (const row of rows) {
+        let column = 0;
+        for (const cell of Array.from(row.cells)) {
+          cell.dataset.mobileFull = String(cell.colSpan > 1 && cell.colSpan >= headers.length);
+          cell.dataset.label = cell.colSpan === 1 ? headers[column] ?? "" : "";
+          column += cell.colSpan;
+        }
+      }
     };
 
     applyLabels();
@@ -52,9 +52,9 @@ const ResponsiveTable = React.forwardRef<
       characterData: true,
     });
     return () => observer.disconnect();
-  }, [props.children]);
+  }, [props.children, props["data-mobile-cards"]]);
   return (
-    <div className="responsive-table-shell relative w-full overflow-x-auto">
+    <div className={cn("responsive-table-shell relative w-full min-w-0 overflow-x-auto", containerClassName)}>
       <table
         ref={(node) => {
           tableRef.current = node;
@@ -70,7 +70,7 @@ const ResponsiveTable = React.forwardRef<
     </div>
   );
 });
-ResponsiveTable.displayName = "ResponsiveTable";
+Table.displayName = "Table";
 
 const TableHeader = React.forwardRef<
   HTMLTableSectionElement,

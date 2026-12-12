@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import React, { useState } from "react";
 import { Layout } from "@/components/layout";
 import { useActiveCompany } from "@/hooks/use-active-company";
@@ -361,7 +362,7 @@ export default function CreateGrv() {
               </h3>
             </div>
             <CardContent className="p-0">
-              <table className="w-full text-left">
+              <Table className="w-full text-left">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-100">
                     <th className="p-4 text-[10px] font-black uppercase tracking-widest text-slate-400">Type / Item</th>
@@ -529,7 +530,7 @@ export default function CreateGrv() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
               <div className="bg-slate-50 border-t border-slate-100 p-4">
                 <div className="flex justify-end items-center mb-2">
                   <div className="w-64 space-y-2">

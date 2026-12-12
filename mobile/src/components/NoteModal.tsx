@@ -122,6 +122,7 @@ export function NoteModal({
     if (adjustedItems.some((item) => item.unitPrice < 0)) {
       return "Unit prices cannot be negative.";
     }
+    if (!reason.trim()) return `Enter a reason for the ${noteType} note.`;
     return null;
   };
 
@@ -137,7 +138,7 @@ export function NoteModal({
         taxTypeId: item.originalItem.taxTypeId ?? null,
         lineTotal: (item.qty * item.unitPrice).toFixed(2),
       })),
-    reason: reason.trim() || undefined,
+    reason: reason.trim(),
     cashierName: cashierName,
     currency: originalInvoice.currency,
     exchangeRate: originalInvoice.exchangeRate,
@@ -347,7 +348,7 @@ export function NoteModal({
 
           {/* Reason */}
           <View style={styles.reasonContainer}>
-            <Text style={styles.reasonLabel}>Reason (optional)</Text>
+            <Text style={styles.reasonLabel}>Reason (required)</Text>
             <TextInput
               style={styles.reasonInput}
               value={reason}

@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { cn } from "@/lib/utils";
@@ -102,7 +103,7 @@ export default function RecurringInvoicesPage() {
 
         <CardContent className="p-0">
           <div className="w-full overflow-x-auto min-h-[400px]">
-            <table className="w-full text-left border-collapse">
+            <Table className="w-full text-left border-collapse">
               <thead>
                 <tr>
                   <th className="data-table-header">Template Description</th>
@@ -223,7 +224,7 @@ export default function RecurringInvoicesPage() {
                   ))
                 )}
               </tbody>
-            </table>
+            </Table>
           </div>
           <ListPagination {...filteredRecurringPage.controls} />
         </CardContent>

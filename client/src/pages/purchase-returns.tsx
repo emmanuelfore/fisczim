@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
@@ -180,7 +181,7 @@ export default function PurchaseReturnsPage() {
       {/* Table */}
       <Card className="overflow-hidden rounded-[18px] border-slate-200 shadow-sm">
         <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full text-left">
+          <Table className="w-full text-left">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-100 text-[10px] font-black uppercase tracking-widest text-slate-400">
                 <th className="p-4">PR Number</th>
@@ -263,7 +264,7 @@ export default function PurchaseReturnsPage() {
                 ))
               )}
             </tbody>
-          </table>
+          </Table>
           <ListPagination {...filteredPage.controls} />
         </CardContent>
       </Card>

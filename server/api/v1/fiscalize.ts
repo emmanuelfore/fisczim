@@ -130,7 +130,7 @@ export const passThroughFiscalizeSchema = z.object({
 
   // ── Credit / Debit Note fields (required when transactionType ≠ FiscalInvoice) ──
   relatedInvoiceNumber: z.string().optional(), // Invoice number of the original (e.g. "INV-197")
-  creditNoteReason:     z.string().optional(), // Why this correction is being issued
+  creditNoteReason:     z.string().trim().optional(), // Why this correction is being issued
 
   // ── Offline Synchronization fields (used when bridging app signs offline) ──
   offlineSignature:            z.string().optional(),

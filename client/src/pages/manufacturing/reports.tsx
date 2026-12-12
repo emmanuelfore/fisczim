@@ -1,4 +1,5 @@
 import { Layout } from "@/components/layout";
+import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { PageHeader } from "@/components/page-header";
@@ -193,7 +194,7 @@ export default function ManufacturingReports() {
                         : 0;
                       return (
                         <TableRow key={run.id}>
-                          <TableCell className="font-medium">PR-{run.id}</TableCell>
+                          <TableCell><Link href={`/manufacturing/production-runs/${run.id}`} className="font-medium text-primary hover:underline">PR-{run.id}</Link></TableCell>
                           <TableCell>{run.product?.name || `Product #${run.bomId}`}</TableCell>
                           <TableCell className="text-right">{run.plannedQuantity}</TableCell>
                           <TableCell className="text-right">{run.completedQuantity}</TableCell>
@@ -257,7 +258,7 @@ export default function ManufacturingReports() {
                       const totalVar = matVar + laborVar;
                       return (
                         <TableRow key={run.id}>
-                          <TableCell className="font-medium">PR-{run.id}</TableCell>
+                          <TableCell><Link href={`/manufacturing/production-runs/${run.id}`} className="font-medium text-primary hover:underline">PR-{run.id}</Link></TableCell>
                           <TableCell>{run.product?.name || `Product #${run.bomId}`}</TableCell>
                           <TableCell className="text-right">${Number(run.plannedMaterialCost || 0).toFixed(2)}</TableCell>
                           <TableCell className="text-right">${Number(run.actualMaterialCost || 0).toFixed(2)}</TableCell>
@@ -373,7 +374,7 @@ export default function ManufacturingReports() {
                         : 0;
                       return (
                         <TableRow key={run.id}>
-                          <TableCell className="font-medium">PR-{run.id}</TableCell>
+                          <TableCell><Link href={`/manufacturing/production-runs/${run.id}`} className="font-medium text-primary hover:underline">PR-{run.id}</Link></TableCell>
                           <TableCell>{run.product?.name || `Product #${run.bomId}`}</TableCell>
                           <TableCell className="text-right">{run.plannedQuantity}</TableCell>
                           <TableCell className="text-right">{run.completedQuantity}</TableCell>
@@ -439,7 +440,7 @@ export default function ManufacturingReports() {
                       ) || 0;
                       return (
                         <TableRow key={bom.id}>
-                          <TableCell className="font-medium">{bom.name}</TableCell>
+                          <TableCell><Link href={`/manufacturing/bom/${bom.id}`} className="font-medium text-primary hover:underline">{bom.name}</Link></TableCell>
                           <TableCell>{bom.product?.name || "-"}</TableCell>
                           <TableCell>v{bom.version || 1}</TableCell>
                           <TableCell className="text-right">{bom.lines?.length || 0}</TableCell>

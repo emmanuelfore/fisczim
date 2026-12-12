@@ -86,5 +86,5 @@ export function useActiveCompanyDetails() {
         ? { ...details, role: summary.role }
         : null, [details, summary]);
 
-    return { activeCompany, isLoading: isLoading || isLoadingDetails };
+    return { activeCompany, activeCompanyId, isLoading: isLoading || isLoadingDetails };
 }

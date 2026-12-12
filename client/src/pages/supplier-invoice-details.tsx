@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { useState } from "react";
 import { useRoute, useLocation } from "wouter";
 import { Layout } from "@/components/layout";
@@ -305,7 +306,7 @@ export default function SupplierInvoiceDetailsPage() {
                   Line Items
                 </h4>
                 <div className="rounded-xl border border-slate-100 overflow-hidden">
-                  <table className="w-full">
+                  <Table className="w-full">
                     <thead>
                       <tr className="bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400">
                         <th className="p-3 text-left">Description</th>
@@ -333,7 +334,7 @@ export default function SupplierInvoiceDetailsPage() {
                         </tr>
                       )}
                     </tbody>
-                  </table>
+                  </Table>
                 </div>
               </div>
 

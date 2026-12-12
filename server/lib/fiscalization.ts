@@ -1,3 +1,4 @@
+import { getAdjustmentNoteReasonError } from "../../shared/adjustment-note.js";
 import { storage } from "../storage.js";
 import { ZimraDevice, ReceiptData, ZimraConfigResponse, ZimraApiError, ZimraLogger } from "../zimra.js";
 import { LekukaDevice, LekukaConfig, LekukaReceipt, LekukaReceiptLine, LekukaReceiptPayment, LekukaTaxType, prepareLekukaReceipt, getLekukaReceiptSignatureInput, calculateLekukaVerificationCode } from "../lekuka.js";
@@ -399,6 +400,8 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
     if (invoice.fiscalCode) {
         throw new Error(`Invoice ${invoice.invoiceNumber} is already fiscalized and cannot be submitted again.`);
     }
+    const reasonError = getAdjustmentNoteReasonError(invoice.transactionType, invoice.notes);
+    if (reasonError) throw Object.assign(new Error(reasonError), { statusCode: 422, code: "RCPT034" });
     if (invoice.status === "draft" && (invoice.transactionType === "CreditNote" || invoice.transactionType === "DebitNote")) {
         const [posted] = await db.select({ id: journalEntries.id }).from(journalEntries).where(and(
             eq(journalEntries.companyId, invoice.companyId),
@@ -1183,12 +1186,13 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
         if (invoice.offlineDate) {
             const signedAt = parseZimraLocalDate(invoice.offlineDate);
             if (signedAt) {
-                if (dayOpenedAt && signedAt.getTime() <= dayOpenedAt.getTime() + 1000) {
-                    effectiveReceiptDate = formatZimraDate(new Date(dayOpenedAt.getTime() + 2000));
-                    vLog(`[ZIMRA] Guard (offline): signed date ${invoice.offlineDate} predates day open (${dayOpenedAt.toISOString()}). Bumped to ${effectiveReceiptDate}.`);
-                } else if (!(lastRcptAt && lastRcptAt.getTime() > realNow.getTime() + fiveMinutes) && lastRcptAt && signedAt.getTime() <= lastRcptAt.getTime() + 1000) {
-                    effectiveReceiptDate = formatZimraDate(new Date(lastRcptAt.getTime() + 2000));
-                    vLog(`[ZIMRA] Guard (offline): signed date ${invoice.offlineDate} <= last receipt (${lastRcptAt.toISOString()}). Bumped to ${effectiveReceiptDate}.`);
+                const relevantLastReceipt = lastRcptAt && lastRcptAt.getTime() <= realNow.getTime() + fiveMinutes
+                    ? lastRcptAt.getTime()
+                    : 0;
+                const earliestReceiptDate = Math.max(dayOpenedAt?.getTime() || 0, relevantLastReceipt);
+                if (signedAt.getTime() <= earliestReceiptDate + 1000) {
+                    effectiveReceiptDate = formatZimraDate(new Date(earliestReceiptDate + 2000));
+                    vLog(`[ZIMRA] Guard (offline): moved signed date ${invoice.offlineDate} to ${effectiveReceiptDate}.`);
                 }
             }
         }
@@ -1210,9 +1214,7 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
             receiptLinesTaxInclusive: invoice.taxInclusive || false,
             buyerData: buyerData,
             creditDebitNote: creditDebitNote,
-            receiptNotes: invoice.notes
-                ? (creditDebitNote ? `${invoice.notes} (Ref: ${originalInvoice?.invoiceNumber || 'Original'})` : invoice.notes)
-                : (receiptType !== 'FiscalInvoice' ? `Correction of data entry error (Ref: ${originalInvoice?.invoiceNumber || 'Original'})` : undefined),
+            receiptNotes: invoice.notes?.trim() || undefined,
             receiptPrintForm: (isPos || invoice.isPos) ? 'Receipt48' : 'InvoiceA4',
         };
 
@@ -1227,7 +1229,8 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
             await assertReceiptPreflight({
                 company: {
                     ...company,
-                    ...fiscalConfig,
+                    fiscalDayOpenedAt: fiscalState.fiscalDayOpenedAt,
+                    lastReceiptAt: fiscalState.lastReceiptAt,
                     currentFiscalDayNo: receiptData.fiscalDayNo,
                     lastReceiptGlobalNo: receiptData.receiptGlobalNo,
                     dailyReceiptCount: receiptData.receiptCounter,
@@ -1255,7 +1258,7 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
                     }
                     
                     const needsTaxSync = preflightErr.issues.some((issue: any) => issue.code === 'TAX_LIVE_MISSING' || issue.code === 'RCPT025');
-                    if (needsTaxSync && zimraConfig) {
+                    if (needsTaxSync && zimraConfig && !usesBranchFiscalState()) {
                         vLog(`[Fiscalize] Tax error detected (TAX_LIVE_MISSING or RCPT025). Auto-syncing ZIMRA taxes...`);
                         const taxesToSync = zimraConfig.applicableTaxes || zimraConfig.taxLevels || [];
                         if (taxesToSync.length > 0) {
@@ -1381,7 +1384,7 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
                 // Auto-Open Retry Logic: Trigger on ZIMRA error code 310 or RCPT01 (FiscalDayClosed).
                 const errStr = submitErr.toString();
                 const isDayClosedError = errStr.includes('310') || 
-                                         errStr.includes('RCPT01') || 
+                                         /\bRCPT01\b/i.test(errStr) ||
                                          errStr.toLowerCase().includes('fiscal day is closed') ||
                                          (submitErr instanceof ZimraApiError && (submitErr as any).details?.statusCode === 310);
                 
@@ -1417,7 +1420,7 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
                         nextReceiptCounter = newDayClaimed.receiptCounter;
                         receiptData.receiptGlobalNo = newDayClaimed.receiptGlobalNo;
                         receiptData.fiscalDayNo = actualNextDay;
-                        receiptData.receiptDate = formatZimraDate(new Date());
+                        receiptData.receiptDate = formatZimraDate(new Date(Math.max(Date.now(), openedAt.getTime() + 2000)));
                         invoice.issueDate = parseZimraLocalDate(receiptData.receiptDate) || new Date();
                         prevHash = null; // First receipt of new day has no previous hash
 
@@ -1426,7 +1429,8 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
                         await assertReceiptPreflight({
                             company: {
                                 ...company,
-                                ...fiscalConfig,
+                                fiscalDayOpenedAt: fiscalState.fiscalDayOpenedAt,
+                                lastReceiptAt: fiscalState.lastReceiptAt,
                                 currentFiscalDayNo: receiptData.fiscalDayNo,
                                 lastReceiptGlobalNo: receiptData.receiptGlobalNo,
                                 dailyReceiptCount: receiptData.receiptCounter,
@@ -1732,9 +1736,7 @@ export const processInvoiceFiscalizationLEKUKA = async (
             receiptLines: lines,
             receiptPayments: payments,
             buyerData, creditDebitNote,
-            receiptNotes: invoice.notes
-                ? (creditDebitNote ? `${invoice.notes} (Ref: ${invoice.relatedInvoiceId})` : invoice.notes)
-                : (receiptType !== "FiscalInvoice" ? `Correction of data entry error` : undefined),
+            receiptNotes: invoice.notes?.trim() || undefined,
             // Spec TaxRoundingType — stored per company, stable per fiscal day.
             taxRoundingType: (company.lekukaTaxRoundingType === "PerReceiptLine" ? "PerReceiptLine" : "PerReceipt"),
         };

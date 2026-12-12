@@ -1,3 +1,4 @@
+import { getAdjustmentNoteReasonError } from "../shared/adjustment-note.js";
 
 import express, { type Express } from "express";
 import * as XLSX from "xlsx";
@@ -450,6 +451,7 @@ export async function registerRoutes(
       customerId?: number | string | null;
       asOf?: Date;
       priceExchangeRate?: number;
+      preserveSubmittedUnitPrice?: boolean;
       vatRegistered?: boolean;
       allowManualPriceOverride?: boolean;
       declared?: { discountAmount?: unknown };
@@ -525,7 +527,7 @@ export async function registerRoutes(
           raw?.unitPrice !== null && raw?.unitPrice !== "";
         const isManualPriceOverride = options.allowManualPriceOverride &&
           hasRequestedUnitPrice && Number.isFinite(requestedUnitPrice) &&
-          Math.abs(requestedUnitPrice - resolvedDocumentUnitPrice) > 0.01;
+          (options.preserveSubmittedUnitPrice || Math.abs(requestedUnitPrice - resolvedDocumentUnitPrice) > 0.01);
         // The invoice form supports editable line prices. Keep those entered
         // document-currency prices while still computing every total on-server.
         unitPrice = roundMoney(isManualPriceOverride ? requestedUnitPrice : resolvedDocumentUnitPrice);
@@ -6961,6 +6963,9 @@ export async function registerRoutes(
         items: parsedItems
       };
 
+      const reasonError = getAdjustmentNoteReasonError(invoiceData.transactionType, invoiceData.notes);
+      if (reasonError) return res.status(422).json(formatRevMaxResponse("0", reasonError, {}, company));
+
       let invoice = await storage.createInvoice(invoiceData);
 
       // storage.createInvoice always draws a number from the company sequence.
@@ -7226,6 +7231,9 @@ export async function registerRoutes(
         externalRef: requestedNumber,
         items: parsedItems
       };
+
+      const reasonError = getAdjustmentNoteReasonError(invoiceData.transactionType, invoiceData.notes);
+      if (reasonError) return res.status(422).json(formatRevMaxResponse("0", reasonError, {}, company));
 
       let invoice = await storage.createInvoice(invoiceData);
 
@@ -12870,6 +12878,8 @@ export async function registerRoutes(
       const { receipt, previousReceiptHash } = req.body || {};
       if (!receipt) return res.status(400).json({ message: "receipt is required" });
       if (!receipt.receiptType) return res.status(400).json({ message: "receipt.receiptType is required (FiscalInvoice, CreditNote, DebitNote)" });
+      const reasonError = getAdjustmentNoteReasonError(receipt.receiptType, receipt.receiptNotes);
+      if (reasonError) return res.status(422).json({ message: reasonError });
       if (!receipt.invoiceNo) return res.status(400).json({ message: "receipt.invoiceNo is required" });
       if (!receipt.receiptDate) return res.status(400).json({ message: "receipt.receiptDate is required" });
       if (!Array.isArray(receipt.receiptLines) || receipt.receiptLines.length === 0) {
@@ -13225,11 +13235,15 @@ export async function registerRoutes(
       // Money is recomputed after department/customer context is final: line
       // prices come from company price lists, and client totals are only
       // compared. Approval thresholds use the pre-discount gross total.
-      // Invoice forms submit document-currency prices. POS submits catalogue
-      // amounts and handles tender conversion separately.
-      const priceExchangeRate = effectiveIsPos
-        ? undefined
-        : await getInvoicePriceExchangeRate(companyId, input.currency || "USD");
+      // Keep the checkout rate for POS receipts that may have been signed offline.
+      const posAmountsInInvoiceCurrency: boolean = effectiveIsPos && req.body.posAmountsInInvoiceCurrency === true;
+      const capturedRate = Number(input.exchangeRate);
+      if (posAmountsInInvoiceCurrency && (!Number.isFinite(capturedRate) || capturedRate <= 0)) {
+        throw validationFailure("POS sales require a valid exchange rate");
+      }
+      const priceExchangeRate = posAmountsInInvoiceCurrency
+        ? capturedRate
+        : effectiveIsPos ? undefined : await getInvoicePriceExchangeRate(companyId, input.currency || "USD");
       const computed = await computeInvoiceAmountsServer(companyId, input.items, {
         taxInclusive: input.taxInclusive ?? (company as any)?.taxInclusive ?? false,
         vatRegistered: Boolean((company as any)?.vatRegistered),
@@ -13238,6 +13252,7 @@ export async function registerRoutes(
         customerId: input.customerId,
         asOf: input.issueDate instanceof Date ? input.issueDate : new Date(),
         priceExchangeRate,
+        preserveSubmittedUnitPrice: posAmountsInInvoiceCurrency,
         declared: { discountAmount: input.discountAmount },
       });
       if (priceExchangeRate !== undefined) input.exchangeRate = priceExchangeRate.toFixed(6);
@@ -13270,6 +13285,10 @@ export async function registerRoutes(
       // orders. A verified POS cash sale is paid immediately and is the only
       // case we skip: a client-supplied isPos alone must not bypass this.
       const immediatePosCashSale = effectiveIsPos && !isCreditSale;
+      if (!DRAFT_INVOICE_STATUSES.has(initialStatus)) {
+        const reasonError = getAdjustmentNoteReasonError(input.transactionType, input.notes);
+        if (reasonError) return res.status(422).json({ message: reasonError });
+      }
       const createsCustomerExposure = initialStatus !== "draft" &&
         initialStatus !== "quote" &&
         !immediatePosCashSale;
@@ -13819,6 +13838,13 @@ export async function registerRoutes(
       const requestedStatus = input.status ? String(input.status).toLowerCase() : currentStatus;
       const isIssueTransition = requestedStatus === "issued" &&
         DRAFT_INVOICE_STATUSES.has(currentStatus);
+      if (!DRAFT_INVOICE_STATUSES.has(requestedStatus)) {
+        const reasonError = getAdjustmentNoteReasonError(
+          input.transactionType ?? existingInvoice.transactionType,
+          input.notes === undefined ? existingInvoice.notes : input.notes,
+        );
+        if (reasonError) return res.status(422).json({ message: reasonError });
+      }
       const deliveryInvoice = Boolean(existingInvoice.sourcePickListId);
       if (deliveryInvoice && Object.keys(req.body).some(key => !["status", "invoiceNumber"].includes(key))) {
         return res.status(409).json({ message: "This invoice uses the customer and quantities from its delivery." });
@@ -14283,6 +14309,8 @@ export async function registerRoutes(
         });
       }
 
+      if (err.code === "RCPT034") return res.status(422).json({ code: err.code, message });
+
       // Check for specific known errors or return 500
       if (message.includes("Company has not registered")) {
         return res.status(400).json({ message });
@@ -14510,7 +14538,9 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Credit notes can only be created for issued invoices." });
       }
 
-      const { items: bodyItems, reason, cashierName, isPos } = req.body || {};
+      const { items: bodyItems, reason, isPos } = req.body || {};
+      const reasonError = getAdjustmentNoteReasonError("CreditNote", reason);
+      if (reasonError) return res.status(422).json({ message: reasonError });
       const { noteItems, totals } = buildAdjustmentNote(originalInvoice, bodyItems);
 
       const gate = await requireApprovalOrContinue({
@@ -14604,15 +14634,18 @@ export async function registerRoutes(
         }
       }
 
-      const reason = req.body?.reason || "Void transaction";
+      const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
       if (originalInvoice.status === "draft" || originalInvoice.status === "quote") {
-        const cancelled = await storage.updateInvoice(id, { status: "cancelled", notes: reason } as any);
+        const cancelled = await storage.updateInvoice(id, { status: "cancelled", notes: reason || "Void transaction" } as any);
         return sendIdempotent(req, res, idempotencyKey, 200, { invoice: cancelled, action: "cancelled" });
       }
 
       if (originalInvoice.status !== "issued" && originalInvoice.status !== "paid") {
         return res.status(400).json({ message: "Only draft, issued, or paid transactions can be voided." });
       }
+
+      const reasonError = getAdjustmentNoteReasonError("CreditNote", reason);
+      if (reasonError) return res.status(422).json({ message: reasonError });
 
       const activeShift = originalInvoice.isPos
         ? await storage.getActivePosShift(originalInvoice.companyId, (req.user as any)?.id, getBranchId(req))
@@ -14666,7 +14699,9 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Debit notes can only be created for issued invoices." });
       }
 
-      const { items: bodyItems, reason, cashierName, isPos } = req.body || {};
+      const { items: bodyItems, reason, isPos } = req.body || {};
+      const reasonError = getAdjustmentNoteReasonError("DebitNote", reason);
+      if (reasonError) return res.status(422).json({ message: reasonError });
       const { noteItems, totals } = buildAdjustmentNote(originalInvoice, bodyItems);
 
       const dn = await storage.createInvoice({
@@ -17784,7 +17819,10 @@ export async function registerRoutes(
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.view"))) return;
       
-      const { accountId, from, to } = req.query;
+      const { accountId, from, to, scope } = req.query;
+      if (scope !== undefined && scope !== "cashbook" && scope !== "credit-sales") {
+        return res.status(400).json({ message: "Invalid ledger scope" });
+      }
       const accId = accountId && accountId !== 'all' ? Number(accountId) : undefined;
       if (accId !== undefined && (!Number.isInteger(accId) || accId <= 0)) {
         return res.status(400).json({ message: "Invalid accountId" });
@@ -17797,7 +17835,7 @@ export async function registerRoutes(
       
       const branchId = getBranchId(req);
       const costCenterId = await getCostCenterId(req, companyId);
-      const entries = await storage.getLedgerEntries(companyId, accId, dateFrom, dateTo, branchId, costCenterId);
+      const entries = await storage.getLedgerEntries(companyId, accId, dateFrom, dateTo, branchId, costCenterId, scope);
       res.json(entries);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -17842,6 +17880,7 @@ export async function registerRoutes(
         referenceType: "TRANSFER",
         referenceId: reference || `TRF-${Date.now()}`,
         entryDate,
+        branchId: getBranchId(req),
         description: notes || "Funds Transfer",
         currency: curr,
         exchangeRate: parsedRate,

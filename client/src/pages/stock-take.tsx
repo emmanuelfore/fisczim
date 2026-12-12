@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
 import { useState, useRef, useMemo } from "react";
@@ -488,7 +489,7 @@ export default function StockTakePage() {
             </div>
 
             <ScrollArea className="flex-1">
-              <table className="w-full text-left">
+              <Table className="w-full text-left">
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-slate-100">
                     <th className="p-4 font-black text-slate-400 uppercase tracking-widest text-[10px] w-14 text-center">
@@ -571,7 +572,7 @@ export default function StockTakePage() {
                     );
                   })}
                 </tbody>
-              </table>
+              </Table>
             </ScrollArea>
 
             <div className="flex flex-col sm:flex-row items-center justify-between px-6 py-4 border-t border-slate-100 bg-slate-50/30 gap-4">
@@ -601,7 +602,7 @@ export default function StockTakePage() {
               </div>
 
               <ScrollArea className="flex-1">
-                <table className="w-full text-left">
+                <Table className="w-full text-left">
                   <thead>
                     <tr className="bg-slate-50/80 border-b border-slate-100">
                       <th className="p-4 font-black text-slate-400 uppercase tracking-widest text-[10px]">
@@ -661,7 +662,7 @@ export default function StockTakePage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </Table>
               </ScrollArea>
             </CardContent>
           </Card>

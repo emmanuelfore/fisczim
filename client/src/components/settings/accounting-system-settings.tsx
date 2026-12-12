@@ -38,6 +38,11 @@ const SYSTEM_POSTINGS = [
     hint: "Used when payments are recorded without a more specific bank account.",
   },
   {
+    key: "posBankAccountCode",
+    label: "POS bank transfers",
+    hint: "Destination for POS bank transfers, EFT, RTGS and ZIPIT. Defaults to POS Bank Transfer Clearing.",
+  },
+  {
     key: "accountsReceivableCode",
     label: "Customer receivables",
     hint: "Debit on sales invoices, credit when customers pay.",
@@ -218,7 +223,7 @@ export function AccountingSystemSettings({
                   <SelectValue placeholder="Select account" />
                 </SelectTrigger>
                 <SelectContent>
-                  {accounts.map((account) => (
+                  {accounts.filter((account) => item.key !== "posBankAccountCode" || account.type === "ASSET").map((account) => (
                     <SelectItem key={account.id} value={account.code}>
                       {account.code} - {account.name}
                     </SelectItem>

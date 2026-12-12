@@ -5,6 +5,7 @@ import {
   refreshOfflineFiscalCache,
 } from "./fiscalStorage";
 import { generateOfflineFiscalData, resolveTaxCode } from "./fiscalization-offline";
+import { buildZimraReceiptQrUrl } from "../../../shared/zimra-receipt-qr";
 
 export async function processOfflineFiscalization(
   companyId: number,
@@ -82,7 +83,14 @@ export async function processOfflineFiscalization(
         fiscalSignature: offlineSig.signature,
         receiptDeviceSignature: offlineSig.hash,
         verificationCode: offlineSig.verificationCode,
-        qrCodeData: zimraConfig.qrUrl ? `${zimraConfig.qrUrl}?verify=${offlineSig.verificationCode}` : null,
+        qrCodeData: buildZimraReceiptQrUrl(
+          zimraConfig.qrUrl,
+          zimraConfig.zimraEnvironment,
+          zimraConfig.fdmsDeviceId,
+          receiptDate,
+          nextGlobalNo,
+          offlineSig.verificationCode,
+        ),
         // Echoed back on the server POST so ZIMRA chain validation uses the
         // exact previous hash / timestamp this receipt was signed against.
         offlinePreviousHash: fiscalSequence.lastFiscalHash || null,

@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
@@ -256,7 +257,7 @@ export default function CustomerStatements() {
 
           {/* ══ Transaction Ledger ══ */}
           <div className="px-0">
-            <table className="w-full text-sm">
+            <Table className="w-full text-sm">
               <thead>
                 <tr className="bg-slate-800 text-white">
                   <th className="py-3 px-4 text-left text-xs font-bold uppercase tracking-wide w-32">Date</th>
@@ -336,7 +337,7 @@ export default function CustomerStatements() {
                   </td>
                 </tr>
               </tfoot>
-            </table>
+            </Table>
           </div>
 
 
@@ -349,7 +350,7 @@ export default function CustomerStatements() {
                   Exclusive Stock on Hand
                 </h2>
               </div>
-              <table className="w-full text-sm">
+              <Table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
                     <th className="py-2.5 px-4 text-left">Product</th>
@@ -381,7 +382,7 @@ export default function CustomerStatements() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             </div>
           )}
 
@@ -393,7 +394,7 @@ export default function CustomerStatements() {
                   Open Sales Orders
                 </h2>
               </div>
-              <table className="w-full text-sm">
+              <Table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
                     <th className="py-2.5 px-4 text-left">Order #</th>
@@ -428,7 +429,7 @@ export default function CustomerStatements() {
                     );
                   })}
                 </tbody>
-              </table>
+              </Table>
             </div>
           )}
 

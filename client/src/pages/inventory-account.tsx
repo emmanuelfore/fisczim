@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
@@ -147,7 +148,7 @@ function ConfirmGdnModal({
           <div className="space-y-2">
             <Label>Items Received</Label>
             <div className="border rounded-md overflow-hidden">
-              <table className="w-full text-sm">
+              <Table className="w-full text-sm">
                 <thead className="bg-slate-50 text-slate-500">
                   <tr>
                     <th className="px-3 py-2 text-left">Product</th>
@@ -175,7 +176,7 @@ function ConfirmGdnModal({
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </Table>
             </div>
           </div>
 
@@ -297,7 +298,7 @@ export default function InventoryAccountPage() {
           <TooltipProvider>
         <Card className="border-none shadow-xl shadow-slate-200/50 bg-white/80 backdrop-blur-sm rounded-[2rem] overflow-hidden ring-1 ring-slate-100">
           <CardContent className="p-0 overflow-x-hidden">
-            <table className="w-full text-left">
+            <Table className="w-full text-left">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-100">
                   <th className="p-5 font-black text-slate-400 uppercase tracking-widest text-[10px]">
@@ -560,7 +561,7 @@ export default function InventoryAccountPage() {
                 ))
               )}
             </tbody>
-          </table>
+          </Table>
 
           <div className="flex flex-col sm:flex-row items-center justify-between px-6 py-4 border-t border-slate-100 bg-slate-50/30 gap-4">
             <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
@@ -605,7 +606,7 @@ export default function InventoryAccountPage() {
         <TabsContent value="gdns" className="m-0 mt-6">
           <Card className="border-none shadow-xl shadow-slate-200/50 bg-white/80 backdrop-blur-sm rounded-[2rem] overflow-hidden ring-1 ring-slate-100">
             <CardContent className="p-0 overflow-x-hidden">
-              <table className="w-full text-left">
+              <Table className="w-full text-left">
                 <thead>
                   <tr className="bg-slate-50/80 border-b border-slate-100">
                     <th className="p-5 font-black text-slate-400 uppercase tracking-widest text-[10px]">GDN No</th>
@@ -678,7 +679,7 @@ export default function InventoryAccountPage() {
                     ))
                   )}
                 </tbody>
-              </table>
+              </Table>
             </CardContent>
           </Card>
         </TabsContent>

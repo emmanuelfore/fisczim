@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
@@ -59,7 +60,7 @@ function ProductTable({
       <div className="px-4 py-2 bg-slate-50 text-[10px] font-bold uppercase tracking-widest text-slate-500">
         {title}
       </div>
-      <table className="w-full text-xs">
+      <Table className="w-full text-xs">
         <thead>
           <tr className="border-b border-slate-100">
             {columns.map((col) => (
@@ -92,7 +93,7 @@ function ProductTable({
             </tr>
           ))}
         </tbody>
-      </table>
+      </Table>
     </div>
   );
 }
@@ -555,7 +556,7 @@ export function StockMovementReport({ companyId, dateRange, search, hideZeroActi
         </p>
       </div>
       <div className="flex-1 overflow-auto">
-        <table className="w-full text-xs">
+        <Table containerClassName="md:contents" className="w-full text-xs">
           <thead className="sticky top-0 bg-white border-b border-slate-100 z-10">
             <tr>
               {["Product", "SKU", "Opening", "Production", "Purchases", "Sales", "Adjustments", "Closing"].map((h) => (
@@ -593,7 +594,7 @@ export function StockMovementReport({ companyId, dateRange, search, hideZeroActi
               ))
             )}
           </tbody>
-        </table>
+        </Table>
       </div>
     </div>
   );
@@ -648,7 +649,7 @@ export function ProductProfitMarginsReport(props: ReportProps) {
           Profit Margins per Product
         </span>
       </div>
-      <table className="w-full text-xs">
+      <Table containerClassName="md:contents" className="w-full text-xs">
         <thead className="sticky top-0 bg-white border-b border-slate-100">
           <tr>
             {["Product", "Qty Sold", "Revenue", "COGS", "Profit", "Margin %"].map((h, i) => (
@@ -684,7 +685,7 @@ export function ProductProfitMarginsReport(props: ReportProps) {
             ))
           )}
         </tbody>
-      </table>
+      </Table>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useRoute } from "wouter";
@@ -585,7 +586,7 @@ function MiniRankingTable({
             No sales in this period
           </div>
         ) : (
-          <table className="w-full text-sm">
+          <Table className="w-full text-sm">
             <thead>
               <tr className="border-b border-slate-100 text-left text-[10px] font-black uppercase tracking-widest text-slate-400">
                 <th className="py-2">Name</th>
@@ -608,7 +609,7 @@ function MiniRankingTable({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         )}
       </CardContent>
     </Card>
@@ -1027,7 +1028,7 @@ function SalesAbcAnalysisReport({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left">
+            <Table className="w-full text-left">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50 text-xs font-bold uppercase tracking-wider text-slate-500">
                   <th className="px-4 py-3 w-14">#</th>
@@ -1097,7 +1098,7 @@ function SalesAbcAnalysisReport({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </Table>
           </div>
         )}
       </div>

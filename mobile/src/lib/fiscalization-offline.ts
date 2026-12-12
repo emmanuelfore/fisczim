@@ -123,24 +123,9 @@ export function signData(data: string, privateKeyPem: string): string {
  * Takes the base64 signature and returns the MD5 hex snippet.
  */
 export function calculateVerificationCode(signature: string): string {
-    const hash = getHash(signature);
-    let str = "";
-    for (let i = 0; i < hash.length; i++) {
-        const chr = hash.charAt(i);
-        if (chr >= '0' && chr <= '9') {
-            str += chr;
-        } else {
-            str += chr.toUpperCase();
-        }
-    }
-    // Spec: get characters at even indices, up to 16 characters
-    let resultStr = "";
-    for (let i = 0; i < str.length; i += 2) {
-        if (resultStr.length < 16) {
-            resultStr += str.charAt(i);
-        }
-    }
-    return resultStr;
+    const md5 = forge.md.md5.create();
+    md5.update(forge.util.decode64(signature));
+    return md5.digest().toHex().slice(0, 16).toUpperCase();
 }
 
 /**

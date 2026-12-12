@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
@@ -107,7 +108,7 @@ export function SalesReport({ companyId, dateRange, search, hideZeroActivity }: 
         {filtered.length === 0 ? (
           <EmptyState message="No sales in this period" />
         ) : (
-          <table className="w-full text-xs">
+          <Table containerClassName="md:contents" className="w-full text-xs">
             <thead className="sticky top-0 bg-white border-b border-slate-100">
               <tr>
                 <th className="text-left px-4 py-2 font-bold text-slate-500">
@@ -165,7 +166,7 @@ export function SalesReport({ companyId, dateRange, search, hideZeroActivity }: 
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         )}
       </div>
       {/* Detail panel */}
@@ -272,7 +273,7 @@ export function SalesByCustomerReport({
         {filtered.length === 0 ? (
           <EmptyState message="No sales in this period" />
         ) : (
-          <table className="w-full text-xs">
+          <Table containerClassName="md:contents" className="w-full text-xs">
             <thead className="sticky top-0 bg-white border-b border-slate-100">
               <tr>
                 <th className="text-left px-4 py-2 font-bold text-slate-500">
@@ -316,7 +317,7 @@ export function SalesByCustomerReport({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         )}
       </div>
       <div className="flex-1 overflow-auto p-4">
@@ -419,7 +420,7 @@ export function SalesByItemReport({
         {filtered.length === 0 ? (
           <EmptyState message="No sales in this period" />
         ) : (
-          <table className="w-full text-xs">
+          <Table containerClassName="md:contents" className="w-full text-xs">
             <thead className="sticky top-0 bg-white border-b border-slate-100">
               <tr>
                 <th className="text-left px-4 py-2 font-bold text-slate-500">
@@ -463,7 +464,7 @@ export function SalesByItemReport({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         )}
       </div>
       <div className="flex-1 overflow-auto p-4">

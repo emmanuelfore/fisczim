@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { useActiveCompany } from "@/hooks/use-active-company";
@@ -405,7 +406,7 @@ export default function Dashboard() {
               <Link href="/invoices" className="font-semibold text-fs-cobalt hover:underline">{t("View all")}</Link>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <Table className="w-full text-left text-sm">
                 <thead className="bg-fs-tint text-fs-navy"><tr>{["Invoice #", "Customer", "Date", "Amount", "Status"].map((label) => <th key={label} scope="col" className="whitespace-nowrap px-4 py-3">{t(label)}</th>)}</tr></thead>
                 <tbody>
                   {invoices.length === 0 && <tr><td colSpan={5} className="px-4 py-6 text-slate-600">{t("No invoices yet. Create your first invoice to get started.")}</td></tr>}
@@ -422,7 +423,7 @@ export default function Dashboard() {
                     );
                   })}
                 </tbody>
-              </table>
+              </Table>
             </div>
           </div>
           <div className="dashboard-overview-card min-w-0 p-5 sm:p-6">

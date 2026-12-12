@@ -32,13 +32,13 @@ function sortSeat(a: IssuedTicket, b: IssuedTicket): number {
   return new Date(a.issuedAt).getTime() - new Date(b.issuedAt).getTime();
 }
 
-interface Props { onClose: () => void; userRole?: string; userName?: string; userId?: string | null; }
+interface Props { companyId?: number | null; onClose: () => void; userRole?: string; userName?: string; userId?: string | null; }
 
-export function TripManifestScreen({ onClose, userRole, userName, userId }: Props) {
+export function TripManifestScreen({ onClose, userRole, userName, userId, companyId }: Props) {
   const insets = useSafeAreaInsets();
   const C = useBusColors();
   const styles = useMemo(() => makeStyles(C), [C]);
-  const { tickets: allTickets, trips: allTrips, routes, vehicles, activeConductor } = useBusTicketing();
+  const { tickets: allTickets, trips: allTrips, routes, vehicles, activeConductor } = useBusTicketing(companyId);
 
   const [selectedTripId, setSelectedTripId] = useState<string | null>(null);
   const [filterDate, setFilterDate] = useState(new Date());

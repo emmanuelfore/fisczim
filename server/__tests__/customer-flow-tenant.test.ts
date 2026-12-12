@@ -274,6 +274,22 @@ describe("delivery invoice drafts", () => {
     expect(unavailable.status).toBe(409);
     expect(state.writes).toHaveLength(0);
   });
+
+  test("a second delivery creates its own draft and records its exact pick line", async () => {
+    state.quoteQueue = [{ id: 7, companyId: 21, customerId: 4, currency: "USD", status: "partially_invoiced" }];
+    state.selectQueue = [
+      [],
+      [{ id: 22, locationId: 5, status: "DISPATCHED" }],
+      [{ line: { id: 10, productId: 6, description: "Item", quantity: "10", invoicedQuantity: "4", unitPrice: "10", taxRate: "0" }, delivered: "6", pickItemId: 31 }],
+    ];
+
+    const response = await request("POST", "/api/sales-orders/7/draft-invoice", { deliveryId: 22 });
+    expect(response.status).toBe(201);
+    expect(state.writes).toEqual([
+      expect.objectContaining({ values: expect.objectContaining({ sourcePickListId: 22, status: "draft", total: "60.00" }) }),
+      expect.objectContaining({ values: [expect.objectContaining({ sourcePickListItemId: 31, quantity: "6.00" })] }),
+    ]);
+  });
 });
 
 describe("quotation conversion", () => {

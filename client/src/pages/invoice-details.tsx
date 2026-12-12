@@ -300,8 +300,12 @@ export default function InvoiceDetailsPage() {
     if (!invoice || isCreatingCN) return;
     setIsCreatingCN(true);
     try {
-      const n = await createCreditNote.mutateAsync(invoiceId);
-      setLocation(`/invoices/new?edit=${n.id}`);
+      const reason = window.prompt("Enter a reason for the credit note.")?.trim();
+      if (!reason) return;
+      const n = await createCreditNote.mutateAsync({ invoiceId, reason });
+      setLocation(n.approval ? "/approvals" : `/invoices/new?edit=${n.id}`);
+    } catch {
+      // The mutation displays the error.
     } finally {
       setIsCreatingCN(false);
     }
@@ -311,8 +315,12 @@ export default function InvoiceDetailsPage() {
     if (!invoice || isCreatingDN) return;
     setIsCreatingDN(true);
     try {
-      const n = await createDebitNote.mutateAsync(invoiceId);
+      const reason = window.prompt("Enter a reason for the debit note.")?.trim();
+      if (!reason) return;
+      const n = await createDebitNote.mutateAsync({ invoiceId, reason });
       setLocation(`/invoices/new?edit=${n.id}`);
+    } catch {
+      // The mutation displays the error.
     } finally {
       setIsCreatingDN(false);
     }
@@ -1014,7 +1022,7 @@ export default function InvoiceDetailsPage() {
                   )}
                   {invoice.sourceOrder && invoice.sourceDelivery && canAccessPath("/sales-orders") && (
                     <Button asChild variant="outline" size="sm">
-                      <Link href={`/sales-orders/${invoice.sourceOrder.id}#fulfilment`}>
+                      <Link href={`/sales-orders/${invoice.sourceOrder.id}#delivery-${invoice.sourceDelivery.id}`}>
                         {invoice.sourceDelivery.deliveryNumber ? `Delivery ${invoice.sourceDelivery.deliveryNumber}` : `Pick list ${invoice.sourceDelivery.pickNumber}`}
                       </Link>
                     </Button>

@@ -1807,6 +1807,7 @@ export const invoices = pgTable("invoices", {
 export const invoiceItems = pgTable("invoice_items", {
   id: serial("id").primaryKey(),
   invoiceId: integer("invoice_id").references(() => invoices.id).notNull(),
+  sourcePickListItemId: integer("source_pick_list_item_id").references((): AnyPgColumn => salesPickListItems.id),
   productId: integer("product_id").references(() => products.id),
   description: text("description").notNull(),
   quantity: decimal("quantity", { precision: 10, scale: 2 }).notNull(),
@@ -1977,7 +1978,7 @@ export const insertInvoiceSchema = createInsertSchema(invoices).omit({
   isFiscalized: z.boolean().optional(),
 });
 // When creating an invoice, the invoiceId foreign key is added after the invoice record is created.
-export const insertInvoiceItemSchema = createInsertSchema(invoiceItems).omit({ id: true, invoiceId: true });
+export const insertInvoiceItemSchema = createInsertSchema(invoiceItems).omit({ id: true, invoiceId: true, sourcePickListItemId: true });
 
 // TYPES
 export type User = typeof users.$inferSelect;

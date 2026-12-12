@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
 import { useSalesOrderReports } from "@/hooks/use-sales-orders";
@@ -115,7 +116,7 @@ export default function SalesOrderReportsPage() {
                   <CardHeader><CardTitle className="flex items-center gap-2 text-red-600"><AlertTriangle className="w-5 h-5" />Delayed Preorders — Refund Recommendations</CardTitle></CardHeader>
                   <CardContent className="p-0">
                     <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse">
+                      <Table className="w-full text-left border-collapse">
                         <thead><tr><th className="data-table-header">Order #</th><th className="data-table-header">Customer</th><th className="data-table-header">Type</th><th className="data-table-header">Expected Arrival</th><th className="data-table-header">Days Overdue</th><th className="data-table-header">Balance Due</th><th className="data-table-header">Action</th></tr></thead>
                         <tbody>
                           {data.delayed.map((order: any) => (
@@ -130,7 +131,7 @@ export default function SalesOrderReportsPage() {
                             </tr>
                           ))}
                         </tbody>
-                      </table>
+                      </Table>
                     </div>
                   </CardContent>
                 </Card>
@@ -140,7 +141,7 @@ export default function SalesOrderReportsPage() {
                 <CardHeader><CardTitle>All Preorders</CardTitle></CardHeader>
                 <CardContent className="p-0">
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
+                    <Table className="w-full text-left border-collapse">
                       <thead><tr><th className="data-table-header">Order #</th><th className="data-table-header">Customer</th><th className="data-table-header">Type</th><th className="data-table-header">Total</th><th className="data-table-header">Deposit Paid</th><th className="data-table-header">Balance</th><th className="data-table-header">Status</th></tr></thead>
                       <tbody>
                         {data.all?.map((order: any) => (
@@ -155,7 +156,7 @@ export default function SalesOrderReportsPage() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </Table>
                   </div>
                 </CardContent>
               </Card>
@@ -174,7 +175,7 @@ export default function SalesOrderReportsPage() {
                 <CardHeader><CardTitle>All Lay-by Orders</CardTitle></CardHeader>
                 <CardContent className="p-0">
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
+                    <Table className="w-full text-left border-collapse">
                       <thead><tr><th className="data-table-header">Order #</th><th className="data-table-header">Customer</th><th className="data-table-header">Duration</th><th className="data-table-header">Total</th><th className="data-table-header">Paid</th><th className="data-table-header">Balance</th><th className="data-table-header">Status</th></tr></thead>
                       <tbody>
                         {data.all?.map((order: any) => (
@@ -189,7 +190,7 @@ export default function SalesOrderReportsPage() {
                           </tr>
                         ))}
                       </tbody>
-                    </table>
+                    </Table>
                   </div>
                 </CardContent>
               </Card>
@@ -201,7 +202,7 @@ export default function SalesOrderReportsPage() {
               <CardHeader><CardTitle>Compound Products</CardTitle></CardHeader>
               <CardContent className="p-0">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
+                  <Table className="w-full text-left border-collapse">
                     <thead><tr><th className="data-table-header">Bundle Name</th><th className="data-table-header">SKU</th><th className="data-table-header">Components</th><th className="data-table-header">Price</th><th className="data-table-header">Status</th></tr></thead>
                     <tbody>
                       {data.bundles?.map((bundle: any) => (
@@ -214,7 +215,7 @@ export default function SalesOrderReportsPage() {
                         </tr>
                       ))}
                     </tbody>
-                  </table>
+                  </Table>
                 </div>
               </CardContent>
             </Card>

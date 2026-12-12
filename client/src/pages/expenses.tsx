@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { useExpenses } from "@/hooks/use-expenses";
 import { useSuppliers } from "@/hooks/use-suppliers";
@@ -282,7 +283,7 @@ export default function ExpensesPage() {
 
           {/* Desktop Table View */}
           <div className="hidden md:block overflow-x-auto min-w-0">
-            <table className="w-full text-left border-collapse min-w-[600px] md:min-w-full">
+            <Table className="w-full text-left border-collapse min-w-[600px] md:min-w-full">
             <thead>
               <tr className="bg-slate-50/50 border-b border-slate-100 text-[10px] uppercase tracking-widest font-bold text-slate-500">
                 <th className="p-6 font-bold text-slate-400">Date & Desc</th>
@@ -393,7 +394,7 @@ export default function ExpensesPage() {
                 })
               )}
             </tbody>
-          </table>
+          </Table>
           </div>
 
           {/* Pagination Controls */}

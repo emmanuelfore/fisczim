@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { Link } from "wouter";
 import { useState } from "react";
@@ -320,7 +321,7 @@ export default function CustomersPage() {
 
           {/* Desktop Table View */}
           <div className="hidden md:block overflow-x-auto min-w-0">
-            <table className="w-full text-left border-collapse min-w-[600px] md:min-w-full">
+            <Table className="w-full text-left border-collapse min-w-[600px] md:min-w-full">
             <thead>
               <tr className="bg-[var(--platform-canvas,#F8FAFC)] border-b border-[var(--platform-outline,#E5E7EB)] text-[12px] uppercase tracking-wide font-semibold text-[#64748B]">
                 <th className="px-5 py-3 font-semibold">Name</th>
@@ -537,7 +538,7 @@ export default function CustomersPage() {
                 ))
               )}
             </tbody>
-          </table>
+          </Table>
           </div>
 
           {/* Pagination Controls */}

@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
 import { useProducts } from "@/hooks/use-products";
@@ -448,7 +449,7 @@ export default function InventoryAdjustmentsPage() {
 
       <Card className="border-none shadow-xl shadow-slate-200/50 bg-white/80 backdrop-blur-sm rounded-[2rem] overflow-hidden ring-1 ring-slate-100">
         <CardContent className="p-0 overflow-x-hidden">
-          <table className="w-full text-left">
+          <Table className="w-full text-left">
             <thead>
               <tr className="bg-slate-50/80 border-b border-slate-100">
                 <th className="p-5 font-black text-slate-400 uppercase tracking-widest text-[10px]">
@@ -614,7 +615,7 @@ export default function InventoryAdjustmentsPage() {
                 )
               )}
             </tbody>
-          </table>
+          </Table>
 
           <div className="flex flex-col lg:flex-row items-center justify-between px-6 py-4 border-t border-slate-100 bg-slate-50/30 gap-4">
             <div className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">

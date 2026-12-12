@@ -286,9 +286,13 @@
     max-width: 100%;
     overflow-x: hidden;
   }
+}
+
+@media screen and (width < 768px) {
   table[data-mobile-cards="true"] {
     display: block;
     width: 100%;
+    min-width: 0;
     border-collapse: separate;
     border-spacing: 0;
   }
@@ -297,8 +301,9 @@
     display: none;
   }
 
-  table[data-mobile-cards="true"] tbody {
+  table[data-mobile-cards="true"] :is(tbody, tfoot) {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
     padding: 0.5rem 0;
   }
@@ -314,7 +319,7 @@
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
   }
 
-  table[data-mobile-cards="true"] td {
+  table[data-mobile-cards="true"] :is(tbody, tfoot) :is(td, th) {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
@@ -323,10 +328,14 @@
     padding: 0;
     text-align: left;
     white-space: normal;
-    word-break: break-word;
+    min-width: 0;
+    width: auto;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
   }
 
-  table[data-mobile-cards="true"] td::before {
+  table[data-mobile-cards="true"] :is(td, th)[data-label]:not([data-label=""])::before {
     content: attr(data-label);
     display: block;
     font-size: 0.7rem;
@@ -336,19 +345,12 @@
     color: #64748b;
   }
 
-  table[data-mobile-cards="true"] td[data-label=""]::before {
-    display: none;
-  }
-
-  table[data-mobile-cards="true"] td[data-mobile-full="true"] {
+  table[data-mobile-cards="true"] [data-mobile-full="true"] {
     align-items: center;
     padding-top: 0.5rem;
     border-top: 1px dashed #e2e8f0;
   }
 
-  table[data-mobile-cards="true"] td[data-mobile-full="true"]::before {
-    display: none;
-  }
 }
 
 /* Card Depth */

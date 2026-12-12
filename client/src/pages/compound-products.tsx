@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
@@ -99,7 +100,7 @@ export default function CompoundProductsPage() {
 
           {/* Desktop */}
           <div className="hidden md:block overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <Table className="w-full text-left border-collapse">
               <thead>
                 <tr>
                   <th className="data-table-header">Name</th>
@@ -170,7 +171,7 @@ export default function CompoundProductsPage() {
                   ))
                 )}
               </tbody>
-            </table>
+            </Table>
           </div>
           <ListPagination {...filteredPage.controls} />
         </CardContent>

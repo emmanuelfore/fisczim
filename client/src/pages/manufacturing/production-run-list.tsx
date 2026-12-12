@@ -23,17 +23,20 @@ export default function ProductionRunList() {
   return (
     <Layout>
       <div className="space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Button asChild variant="ghost" size="sm">
+          <Link href="/manufacturing">← Manufacturing overview</Link>
+        </Button>
         <PageHeader 
           title="Production Runs" 
            
         />
-        <Link href={`/manufacturing/production-runs/new`}>
-          <Button>
+        <Button asChild>
+          <Link href="/manufacturing/production-runs/new">
             <Plus className="mr-2 h-4 w-4" />
             New Production Run
-          </Button>
-        </Link>
+          </Link>
+        </Button>
       </div>
 
       <div className="rounded-md border">
@@ -46,29 +49,30 @@ export default function ProductionRunList() {
               <TableHead>Completed Qty</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Planned Start</TableHead>
-              <TableHead></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={7}>
+                <TableCell colSpan={6}>
                   <Skeleton className="h-10 w-full" />
                 </TableCell>
               </TableRow>
             ) : (productionRuns as any[])?.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} className="text-center h-32 text-muted-foreground">
+                <TableCell colSpan={6} className="text-center h-32 text-muted-foreground">
                   No production runs found.
                 </TableCell>
               </TableRow>
             ) : (
               productionRunsPage.rows.map((pr: any) => (
                 <TableRow key={pr.id}>
-                  <TableCell className="font-medium">PR-{pr.id}</TableCell>
                   <TableCell>
-                    <div className="font-medium">{pr.product?.name || "Unknown Product"}</div>
-                    <div className="text-xs text-muted-foreground">BOM: {pr.bom?.name} (v{pr.bom?.version})</div>
+                    <Link href={`/manufacturing/production-runs/${pr.id}`} className="font-medium text-primary underline-offset-4 hover:underline">PR-{pr.id}</Link>
+                  </TableCell>
+                  <TableCell>
+                    <div className="font-medium">{pr.product?.name ?? pr.bom?.name ?? (pr.type === "SIMPLE" ? "Manual production" : "Product unavailable")}</div>
+                    {pr.bom && <div className="text-xs text-muted-foreground">{pr.bom.name} (v{pr.bom.version})</div>}
                   </TableCell>
                   <TableCell>{pr.plannedQuantity}</TableCell>
                   <TableCell>{pr.goodQuantity || pr.completedQuantity || 0}</TableCell>
@@ -79,11 +83,6 @@ export default function ProductionRunList() {
                     </Badge>
                   </TableCell>
                   <TableCell>{pr.plannedStart ? format(new Date(pr.plannedStart), "MMM d, yyyy") : "N/A"}</TableCell>
-                  <TableCell>
-                    <Link href={`/manufacturing/production-runs/${pr.id}`}>
-                      <Button variant="outline" size="sm">View</Button>
-                    </Link>
-                  </TableCell>
                 </TableRow>
               ))
             )}

@@ -26,7 +26,10 @@ function withTimeout<T>(promise: Promise<T>, message: string): Promise<T> {
 
 async function fetchCurrentUser() {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS);
+  const timeout = window.setTimeout(
+    () => controller.abort(new DOMException("Current user request timed out", "TimeoutError")),
+    AUTH_REQUEST_TIMEOUT_MS,
+  );
   try {
     return await apiFetch("/api/user", { signal: controller.signal });
   } finally {
@@ -167,7 +170,7 @@ export function useAuth() {
     gcTime: 1000 * 60 * 60,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
+    refetchOnReconnect: "always",
     retry: false,
   });
 

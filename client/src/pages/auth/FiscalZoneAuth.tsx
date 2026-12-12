@@ -35,6 +35,9 @@ export default function AuthPage() {
     password: "",
     confirmPassword: "",
   });
+  const hasConfirmation = signupData.confirmPassword.length > 0;
+  const passwordsMatch = hasConfirmation && signupData.password === signupData.confirmPassword;
+  const passwordsMismatch = hasConfirmation && !passwordsMatch;
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isBrokenStorage, setIsBrokenStorage] = useState(false);
@@ -466,10 +469,14 @@ export default function AuthPage() {
                   />
                 </div>
                 <div className="fg">
-                  <label className="flbl">Confirm Password</label>
+                  <label className="flbl" htmlFor="confirm-password">Confirm Password</label>
                   <input
+                    id="confirm-password"
                     className="finp"
                     type="password"
+                    autoComplete="new-password"
+                    aria-describedby="confirm-password-status"
+                    aria-invalid={passwordsMismatch}
                     placeholder="Repeat your password"
                     value={signupData.confirmPassword}
                     onChange={(e) =>
@@ -481,11 +488,19 @@ export default function AuthPage() {
                     required
                     minLength={6}
                   />
+                  <p
+                    id="confirm-password-status"
+                    role="status"
+                    className={`text-xs ${passwordsMismatch ? "text-red-300" : "text-emerald-300"}`}
+                  >
+                    {passwordsMatch && "Passwords match"}
+                    {passwordsMismatch && "Passwords do not match"}
+                  </p>
                 </div>
                 <button
                   className="btn-sub"
                   type="submit"
-                  disabled={isLoggingIn}
+                  disabled={isLoggingIn || !passwordsMatch}
                 >
                   {isLoggingIn && (
                     <Loader2

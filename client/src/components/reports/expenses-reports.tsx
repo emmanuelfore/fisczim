@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
@@ -136,7 +137,7 @@ export function ExpenseDetailsReport({
         {filtered.length === 0 ? (
           <EmptyState message="No expenses in this period" />
         ) : (
-          <table className="w-full text-xs">
+          <Table containerClassName="md:contents" className="w-full text-xs">
             <thead className="sticky top-0 bg-white border-b border-slate-100">
               <tr>
                 <th className="text-left px-4 py-2 font-bold text-slate-500">
@@ -196,7 +197,7 @@ export function ExpenseDetailsReport({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         )}
       </div>
       <div className="flex-1 overflow-auto p-4">
@@ -297,7 +298,7 @@ export function ExpensesByCategoryReport({
         {filtered.length === 0 ? (
           <EmptyState message="No expense categories in this period" />
         ) : (
-          <table className="w-full text-xs">
+          <Table containerClassName="md:contents" className="w-full text-xs">
             <thead className="sticky top-0 bg-white border-b border-slate-100">
               <tr>
                 <th className="text-left px-4 py-2 font-bold text-slate-500">
@@ -339,7 +340,7 @@ export function ExpensesByCategoryReport({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         )}
       </div>
       <div className="flex-1 overflow-auto p-4">

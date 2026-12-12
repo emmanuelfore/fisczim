@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { useState } from "react";
 import { downloadExcel } from "@/lib/export-utils";
@@ -274,7 +275,7 @@ export default function SuppliersPage() {
 
           {/* Desktop Table View */}
           <div className="hidden md:block overflow-x-auto min-w-0">
-            <table className="w-full text-left border-collapse">
+            <Table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/50 border-b border-slate-100 text-[10px] uppercase tracking-widest font-bold text-slate-500">
                 <th className="p-6 font-bold text-slate-400">Supplier Name</th>
@@ -412,7 +413,7 @@ export default function SuppliersPage() {
                 ))
               )}
             </tbody>
-          </table>
+          </Table>
           </div>
 
           {/* Pagination Controls */}

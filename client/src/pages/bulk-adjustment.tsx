@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { QuantityInput } from "@/components/ui/quantity-input";
 import { Layout } from "@/components/layout";
 import { useState } from "react";
@@ -311,7 +312,7 @@ export default function BulkAdjustmentPage() {
                       </p>
                     </div>
                   ) : (
-                    <table className="w-full text-left border-collapse table-fixed">
+                    <Table containerClassName="md:contents" className="w-full text-left border-collapse table-fixed">
                       <thead className="bg-slate-50/50 sticky top-0 z-10 backdrop-blur-md">
                         <tr className="border-b border-slate-100">
                           <th className="px-6 py-3 font-black text-slate-400 uppercase tracking-[0.2em] text-[9px] w-12 text-center pointer-events-none">
@@ -504,7 +505,7 @@ export default function BulkAdjustmentPage() {
                           );
                         })}
                       </tbody>
-                    </table>
+                    </Table>
                   )}
                 </div>
               </ScrollArea>

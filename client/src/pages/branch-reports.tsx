@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -208,7 +209,7 @@ export default function BranchReportsPage() {
 
       <Card className="overflow-hidden rounded-[14px] border-slate-200 shadow-sm">
         <CardContent className="p-0">
-          <table className="w-full text-left">
+          <Table className="w-full text-left">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400">
                 <th className="p-4">Branch</th>
@@ -289,7 +290,7 @@ export default function BranchReportsPage() {
                 ))
               )}
             </tbody>
-          </table>
+          </Table>
         </CardContent>
       </Card>
 

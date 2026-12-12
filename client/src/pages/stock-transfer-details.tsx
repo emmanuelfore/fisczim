@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { useRoute, useLocation } from "wouter";
 import { useActiveCompany } from "@/hooks/use-active-company";
@@ -631,7 +632,7 @@ export default function StockTransferDetailsPage() {
                   Items Transferring
                 </h4>
                 <div className="rounded-xl border border-slate-100 overflow-hidden">
-                  <table className="w-full text-left">
+                  <Table className="w-full text-left">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-black uppercase tracking-widest text-slate-400">
                         <th className="p-3">Description</th>
@@ -671,7 +672,7 @@ export default function StockTransferDetailsPage() {
                         );
                       })}
                     </tbody>
-                  </table>
+                  </Table>
                 </div>
               </div>
 

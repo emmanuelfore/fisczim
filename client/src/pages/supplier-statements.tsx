@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
 import { currencyLabel } from "@shared/currency";
 import { useQuery } from "@tanstack/react-query";
@@ -250,7 +251,7 @@ export default function SupplierStatements() {
 
           {/* ══ Transaction Ledger ══ */}
           <div className="px-0">
-            <table className="w-full text-sm">
+            <Table className="w-full text-sm">
               <thead>
                 <tr className="bg-slate-800 text-white">
                   <th className="py-3 px-4 text-left text-xs font-bold uppercase tracking-wide w-32">Date</th>
@@ -327,7 +328,7 @@ export default function SupplierStatements() {
                   </td>
                 </tr>
               </tfoot>
-            </table>
+            </Table>
           </div>
 
           {/* Print footer */}

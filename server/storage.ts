@@ -1,5 +1,6 @@
+import { getAdjustmentNoteReasonError } from "../shared/adjustment-note.js";
 
-import { DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS, mergeAccountingSystemAccounts } from "../shared/accounting-defaults.js";
+import { DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS, isCashbookAccount, isPosBankPayment, mergeAccountingSystemAccounts } from "../shared/accounting-defaults.js";
 import { seedCompanyStatutoryConfig } from "./lib/statutory-config-seeding.js";
 import {
   users, companies, customers, products, invoices, invoiceItems, companyUsers, productTaxLevies,
@@ -96,6 +97,7 @@ const DELETABLE_INVOICE_STATUSES = DRAFT_INVOICE_STATUSES;
 // Codes the postings above resolve to that many live charts were seeded without.
 // Created on first use so a missing default cannot abort a posting.
 const SUPPLEMENTAL_SYSTEM_ACCOUNTS = [
+  { code: DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS.posBankAccountCode, name: "POS Bank Transfer Clearing", type: "ASSET", subType: "Current", normalBalance: "DEBIT", ifrsMappingTag: "IAS-7", category: "Current Assets", cashFlowCategory: "Operating", isControlAccount: false, isSystem: true },
   { code: "1310", name: "Inventory In-Transit", type: "ASSET", subType: "Current", normalBalance: "DEBIT", ifrsMappingTag: "IAS-2", category: "Current Assets", cashFlowCategory: "Operating", isControlAccount: true, isSystem: true },
   { code: "2010", name: "Customer Deposits", type: "LIABILITY", subType: "Current", normalBalance: "CREDIT", ifrsMappingTag: "IAS-1", category: "Current Liabilities", isControlAccount: false, isSystem: true },
   { code: "2021", name: "Commission Payable", type: "LIABILITY", subType: "Current", normalBalance: "CREDIT", ifrsMappingTag: "IAS-19", category: "Current Liabilities", isControlAccount: false, isSystem: true },
@@ -571,7 +573,7 @@ export interface IStorage {
   getJournalEntryDrafts(companyId: number): Promise<any[]>;
   createJournalEntryDraft(companyId: number, data: InsertJournalEntryDraft & { lines: LedgerPostLine[] }): Promise<any>;
   postJournalEntryDraft(companyId: number, draftId: number, userId?: string): Promise<JournalEntry>;
-  getLedgerEntries(companyId: number, accountId?: number, dateFrom?: Date, dateTo?: Date, branchId?: number, costCenterId?: number): Promise<any[]>;
+  getLedgerEntries(companyId: number, accountId?: number, dateFrom?: Date, dateTo?: Date, branchId?: number, costCenterId?: number, scope?: "cashbook" | "credit-sales"): Promise<any[]>;
   getTrialBalance(companyId: number, date?: Date, branchId?: number, costCenterId?: number): Promise<any[]>;
   getVatReturn(companyId: number, fromDate?: Date, toDate?: Date): Promise<{ outputVat: number; inputVat: number; netVat: number; outputVatByCurrency: Record<string, number>; inputVatByCurrency: Record<string, number>; netVatByCurrency: Record<string, number>; dailyBreakdown: any[]; inputVatBreakdown?: any[]; outputVatBreakdown?: any[]; includedInvoiceCount: number; availableCurrencies: string[]; }>;
   postToLedger(companyId: number, entryData: LedgerPostData, tx?: any): Promise<JournalEntry>;
@@ -1993,7 +1995,12 @@ export class DatabaseStorage implements IStorage {
       : null;
 
     const execute = async (tx: any) => {
-      const { items, ...invoiceData } = enriched as any;
+      const { items: suppliedItems, ...invoiceData } = enriched as any;
+      let items: any[] = suppliedItems;
+      if (invoiceData.status && !DRAFT_INVOICE_STATUSES.has(invoiceData.status.toLowerCase())) {
+        const reasonError = getAdjustmentNoteReasonError(invoiceData.transactionType, invoiceData.notes);
+        if (reasonError) throw Object.assign(new Error(reasonError), { statusCode: 422 });
+      }
       // Ledger-only hint; it is not a column on the invoices table.
       delete invoiceData.revenueAccountCode;
       delete invoiceData.agencyDisbursements;
@@ -2054,14 +2061,31 @@ export class DatabaseStorage implements IStorage {
               ["pending", "rejected"].includes(order.approvalStatus ?? "none")) {
             throw Object.assign(new Error("The originating delivery is no longer available."), { statusCode: 409 });
           }
-          const rows = await tx.select({ line: salesOrderItems, delivered: salesPickListItems.pickedQuantity })
+          const storedItems: InvoiceItem[] = await tx.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, draft.id));
+          const rows: { line: typeof salesOrderItems.$inferSelect; delivered: string; pickItemId: number }[] =
+            await tx.select({ line: salesOrderItems, delivered: salesPickListItems.pickedQuantity, pickItemId: salesPickListItems.id })
             .from(salesPickListItems)
             .innerJoin(salesOrderItems, and(eq(salesOrderItems.id, salesPickListItems.salesOrderItemId), eq(salesOrderItems.salesOrderId, order.id)))
             .where(eq(salesPickListItems.pickListId, delivery.id));
-          for (const { line, delivered } of rows) {
-            const invoicedQuantity = Math.max(Number(line.invoicedQuantity), Math.min(Number(line.quantity), Number(delivered)));
+          const linkedItems = storedItems.filter(item => item.sourcePickListItemId != null);
+          const quantities = new Map(linkedItems.map(item => [item.sourcePickListItemId, Number(item.quantity)]));
+          if (linkedItems.length && (linkedItems.length !== storedItems.length || quantities.size !== storedItems.length ||
+              linkedItems.some(item => !rows.some(row => row.pickItemId === item.sourcePickListItemId)))) {
+            throw Object.assign(new Error("The draft lines no longer match this delivery."), { statusCode: 409 });
+          }
+          for (const { line, delivered, pickItemId } of rows) {
+            const alreadyInvoiced = Number(line.invoicedQuantity);
+            const quantity = linkedItems.length ? quantities.get(pickItemId) ?? 0
+              : Math.max(0, Math.min(Number(delivered), Number(line.quantity)) - alreadyInvoiced);
+            const invoicedQuantity = alreadyInvoiced + quantity;
+            if (quantity > Number(delivered) || invoicedQuantity - Number(line.quantity) > 0.000001) {
+              throw Object.assign(new Error("The draft exceeds the quantities available on this delivery."), { statusCode: 409 });
+            }
+            if (!quantity) continue;
             await tx.update(salesOrderItems).set({ invoicedQuantity: invoicedQuantity.toFixed(2) }).where(eq(salesOrderItems.id, line.id));
           }
+          items = storedItems.map(({ id: _id, invoiceId: _invoiceId, ...item }) => item);
+          Object.assign(invoiceValues, { subtotal: draft.subtotal, taxAmount: draft.taxAmount, total: draft.total, discountAmount: draft.discountAmount });
           const [remaining] = await tx.select({ id: salesOrderItems.id }).from(salesOrderItems).where(and(
             eq(salesOrderItems.salesOrderId, order.id), sql`${salesOrderItems.invoicedQuantity} < ${salesOrderItems.quantity}`,
           )).limit(1);
@@ -2511,7 +2535,7 @@ export class DatabaseStorage implements IStorage {
       const isCreditNote = invoice.transactionType === 'CreditNote';
       const description = `${isCreditNote ? 'Credit Note' : 'Invoice'} ${invoice.invoiceNumber}`;
       const arAccountCode = await this.getSystemAccountCode(invoice.companyId, "accountsReceivableCode", tx);
-      const cashAccountCode = await this.getSystemAccountCode(invoice.companyId, "cashAccountCode", tx);
+      const isImmediateSale = invoice.isPos && invoice.paymentMethod !== "CREDIT";
       // Agency fee invoices park the fee in deferred revenue until handover;
       // normal invoices recognise sales revenue immediately.
       const salesAccountCode = revenueAccountCodeOverride
@@ -2519,13 +2543,34 @@ export class DatabaseStorage implements IStorage {
       const vatOutputAccountCode = await this.getSystemAccountCode(invoice.companyId, "vatOutputAccountCode", tx);
       const cogsAccountCode = await this.getSystemAccountCode(invoice.companyId, "cogsAccountCode", tx);
       const inventoryAccountCode = await this.getSystemAccountCode(invoice.companyId, "inventoryAccountCode", tx);
-      const isImmediateCashSale = invoice.isPos && invoice.paymentMethod !== "CREDIT";
       const ledgerTotal = this.roundMoney(total);
       const ledgerTaxAmount = this.roundMoney(taxAmount);
       const ledgerSubtotal = this.roundMoney(ledgerTotal - ledgerTaxAmount);
 
+      const settlementType = isCreditNote ? "CREDIT" : "DEBIT";
+      const settlementLines = [];
+      if (isImmediateSale) {
+        const bankTender = invoice.paymentMethod === "SPLIT" && Array.isArray(invoice.splitPayments)
+          ? invoice.splitPayments.reduce((sum, tender: { method: string; amount: number } | null) => {
+            const amount = Number(tender?.amount);
+            return isPosBankPayment(tender?.method) && Number.isFinite(amount) && amount > 0 ? sum + amount : sum;
+          }, 0)
+          : (isPosBankPayment(invoice.paymentMethod) ? ledgerTotal : 0);
+        const bankAmount = Math.min(ledgerTotal, this.roundMoney(bankTender));
+        const cashAmount = this.roundMoney(ledgerTotal - bankAmount);
+        if (bankAmount > 0) {
+          const accountCode = await this.getSystemAccountCode(invoice.companyId, "posBankAccountCode", tx);
+          settlementLines.push({ accountCode, type: settlementType, amount: bankAmount });
+        }
+        if (cashAmount > 0) {
+          const accountCode = await this.getSystemAccountCode(invoice.companyId, "cashAccountCode", tx);
+          settlementLines.push({ accountCode, type: settlementType, amount: cashAmount });
+        }
+      } else {
+        settlementLines.push({ accountCode: arAccountCode, type: settlementType, amount: ledgerTotal });
+      }
       const postLines: any[] = [
-        { accountCode: isImmediateCashSale ? cashAccountCode : arAccountCode, type: isCreditNote ? "CREDIT" : "DEBIT", amount: ledgerTotal },
+        ...settlementLines,
         { accountCode: vatOutputAccountCode, type: isCreditNote ? "DEBIT" : "CREDIT", amount: ledgerTaxAmount },
       ];
 
@@ -2861,8 +2906,12 @@ export class DatabaseStorage implements IStorage {
       
     // Deduplicate by code, preferring company-specific over system defaults
     if (companyId) {
+      const hasCompanyExempt = taxes.some(tax =>
+        tax.companyId === companyId && tax.zimraTaxId && /\bexempt\b/i.test(tax.name),
+      );
       const deduped = new Map<string, TaxType>();
       for (const tax of taxes) {
+        if (hasCompanyExempt && tax.companyId === null && /\bexempt\b/i.test(tax.name)) continue;
         const existing = deduped.get(tax.code);
         if (!existing || (existing.companyId === null && tax.companyId !== null)) {
           deduped.set(tax.code, tax);
@@ -2971,11 +3020,12 @@ export class DatabaseStorage implements IStorage {
   async syncTaxTypes(companyId: number, zimraTaxes: any[]): Promise<TaxType[]> {
     return await db.transaction(async (tx) => {
       // Get company to check VAT registration status
-      const [company] = await tx.select().from(companies).where(eq(companies.id, companyId));
+      const [company] = await tx.select().from(companies).where(eq(companies.id, companyId)).for("update");
       const explicitlyNotVatRegistered = company?.vatRegistered === false || company?.vatEnabled === false;
 
       // Get existing tax types for this company
       const existing = await tx.select().from(taxTypes).where(eq(taxTypes.companyId, companyId));
+      const isExempt = (name: unknown) => typeof name === "string" && /\bexempt\b/i.test(name);
       const existingByZimraId = new Map(existing.map(t => [t.zimraTaxId, t]));
       const zimraTaxIds = new Set(zimraTaxes.filter(t => t.taxID).map(t => t.taxID.toString()));
 
@@ -3009,6 +3059,7 @@ export class DatabaseStorage implements IStorage {
         const exactMatchesRate =
           !!existingTax &&
           !exactIsClaimed &&
+          isExempt(existingTax.name) === isExempt(taxName) &&
           Math.abs(parseFloat(existingTax.rate) - percent) < 0.01;
 
         let match: TaxType | undefined;
@@ -3022,21 +3073,11 @@ export class DatabaseStorage implements IStorage {
           const rateCandidates = existing.filter(
             (t) =>
               !claimedIds.has(t.id) &&
+              isExempt(t.name) === isExempt(taxName) &&
               Math.abs(parseFloat(t.rate) - percent) < 0.01,
           );
           if (rateCandidates.length === 1) {
             match = rateCandidates[0];
-          } else if (rateCandidates.length > 1) {
-            // Multiple local taxes at this rate (e.g. Exempt 0% vs Zero Rated
-            // 0%): disambiguate by name like the deterministic tax mapping.
-            const lowerName = String(taxName).toLowerCase();
-            const exempt = lowerName.includes("exempt");
-            const byName = rateCandidates.filter((t) =>
-              exempt
-                ? String(t.name).toLowerCase().includes("exempt")
-                : !String(t.name).toLowerCase().includes("exempt"),
-            );
-            match = byName.length === 1 ? byName[0] : undefined;
           }
           // If the stored-ID row exists with a different rate, leave it
           // untouched; the live tax at its true rate claims it when processed.
@@ -3077,6 +3118,21 @@ export class DatabaseStorage implements IStorage {
         }
       }
 
+      // A unique Exempt entry in the device config supersedes local duplicates,
+      // including protected default entries. Keep the old rows for historical items.
+      const liveExempt = results.filter(tax => isExempt(tax.name));
+      const duplicateExemptIds = liveExempt.length === 1
+        ? existing.filter(tax => isExempt(tax.name) && !claimedIds.has(tax.id)).map(tax => tax.id)
+        : [];
+      if (duplicateExemptIds.length) {
+        await tx.update(products)
+          .set({ taxTypeId: liveExempt[0].id })
+          .where(and(eq(products.companyId, companyId), inArray(products.taxTypeId, duplicateExemptIds)));
+        await tx.update(taxTypes)
+          .set({ isActive: false })
+          .where(and(eq(taxTypes.companyId, companyId), inArray(taxTypes.id, duplicateExemptIds)));
+      }
+
       // Find Non-VAT 0% tax for non-VAT companies
       let nonVatTaxId: number | null = null;
       if (explicitlyNotVatRegistered) {
@@ -3092,7 +3148,10 @@ export class DatabaseStorage implements IStorage {
       // Handle tax types that are no longer in ZIMRA response
       // Protect default essential tax types from being deleted/deactivated (even if ZIMRA omits them)
       const protectedCodes = new Set(['NON', 'EXE', 'NON-VAT', 'VAT']);
-      const toDelete = existing.filter(t => !zimraTaxIds.has(t.zimraTaxId) && !protectedCodes.has(t.code));
+      const toDelete = existing.filter(t =>
+        !claimedIds.has(t.id) && !duplicateExemptIds.includes(t.id) &&
+        !zimraTaxIds.has(t.zimraTaxId) && !protectedCodes.has(t.code)
+      );
       for (const tax of toDelete) {
         // Check if any product references this tax type
         const [productRefCheck] = await tx.select({ count: sql<number>`count(*)` })
@@ -3113,8 +3172,11 @@ export class DatabaseStorage implements IStorage {
           await tx.delete(taxTypes).where(eq(taxTypes.id, tax.id));
         } else {
           // Find a replacement tax from the new list (same rate)
-          const replacement = results.find(t => parseFloat(t.rate) === parseFloat(tax.rate));
-          const newTaxId = replacement?.id || (explicitlyNotVatRegistered ? nonVatTaxId : null);
+          const replacements = results.filter(t =>
+            parseFloat(t.rate) === parseFloat(tax.rate) && isExempt(t.name) === isExempt(tax.name)
+          );
+          const replacement = replacements.length === 1 ? replacements[0] : undefined;
+          const newTaxId = replacement?.id || (explicitlyNotVatRegistered && !isExempt(tax.name) ? nonVatTaxId : null);
 
           if (newTaxId && (productRefCheck?.count ?? 0) > 0) {
             // Migrate products to the replacement tax type
@@ -9830,9 +9892,10 @@ export class DatabaseStorage implements IStorage {
     });
   }
 
-  async getLedgerEntries(companyId: number, accountId?: number, dateFrom?: Date, dateTo?: Date, branchId?: number, costCenterId?: number): Promise<any[]> {
+  async getLedgerEntries(companyId: number, accountId?: number, dateFrom?: Date, dateTo?: Date, branchId?: number, costCenterId?: number, scope?: "cashbook" | "credit-sales"): Promise<any[]> {
     const filters: any[] = [
       eq(accounts.companyId, companyId),
+      eq(journalEntries.companyId, companyId),
       inArray(journalEntries.status, ["POSTED", "REVERSED"]),
     ];
     if (branchId) {
@@ -9842,6 +9905,20 @@ export class DatabaseStorage implements IStorage {
     if (accountId) filters.push(eq(ledgerEntries.accountId, accountId));
     if (dateFrom) filters.push(gte(journalEntries.entryDate, dateFrom));
     if (dateTo) filters.push(lte(journalEntries.entryDate, throughEndOfDay(dateTo)));
+
+    if (scope) {
+      const company = await this.getCompany(companyId);
+      const settings = company?.accountingSettings;
+      if (scope === "cashbook") {
+        const companyAccounts = await db.select().from(accounts).where(eq(accounts.companyId, companyId));
+        const cashAccounts = companyAccounts.filter((account) => isCashbookAccount(account, settings));
+        if (!cashAccounts.length) return [];
+        filters.push(inArray(ledgerEntries.accountId, cashAccounts.map((account) => account.id)));
+      } else {
+        const { accountsReceivableCode } = mergeAccountingSystemAccounts(settings);
+        filters.push(eq(accounts.code, accountsReceivableCode), eq(journalEntries.referenceType, "INVOICE"));
+      }
+    }
 
     return await db.select({
       id: ledgerEntries.id,
@@ -9860,7 +9937,7 @@ export class DatabaseStorage implements IStorage {
     .innerJoin(journalEntries, eq(ledgerEntries.journalEntryId, journalEntries.id))
     .innerJoin(accounts, eq(ledgerEntries.accountId, accounts.id))
     .where(and(...filters))
-    .orderBy(journalEntries.entryDate);
+    .orderBy(journalEntries.entryDate, journalEntries.id, ledgerEntries.lineOrdinal, ledgerEntries.id);
   }
 
   async getTrialBalance(companyId: number, date?: Date, branchId?: number, costCenterId?: number): Promise<any[]> {

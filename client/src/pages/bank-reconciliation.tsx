@@ -40,7 +40,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useActiveCompany } from "@/hooks/use-active-company";
+import { useActiveCompanyDetails } from "@/hooks/use-active-company";
+import { isCashbookAccount } from "@shared/accounting-defaults";
 import {
   accountingKey,
   fetchAccounting,
@@ -64,7 +65,7 @@ export default function BankReconciliationPage() {
 
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { activeCompany, activeCompanyId: companyId } = useActiveCompany();
+  const { activeCompany, activeCompanyId: companyId } = useActiveCompanyDetails();
   const currency = activeCompany?.currency || "USD";
 
   const { data: accounts } = useQuery<any[]>({
@@ -72,14 +73,7 @@ export default function BankReconciliationPage() {
     enabled: !!companyId,
     queryFn: () => fetchAccounting<any[]>("/api/accounting/accounts"),
   });
-  const bankAccounts = accounts?.filter(
-    (a) =>
-      a.type === "ASSET" &&
-      (a.category?.toLowerCase().includes("cash") ||
-        a.category?.toLowerCase().includes("bank") ||
-        a.name.toLowerCase().includes("bank") ||
-        a.name.toLowerCase().includes("cash"))
-  ) || [];
+  const bankAccounts = accounts?.filter((account) => isCashbookAccount(account, activeCompany?.accountingSettings)) || [];
 
   const { data: statements } = useQuery<any[]>({
     queryKey: accountingKey(

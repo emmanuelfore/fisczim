@@ -222,9 +222,11 @@ export function useCreateCreditNote() {
   const { toast } = useToast();
 
   return useMutation({
-    mutationFn: async (invoiceId: number) => {
+    mutationFn: async ({ invoiceId, reason }: { invoiceId: number; reason: string }) => {
       const res = await apiFetch(`/api/invoices/${invoiceId}/credit-note`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
       });
       if (!res.ok) {
         const error = await res.json();
@@ -265,9 +267,11 @@ export function useCreateDebitNote() {
   const { toast } = useToast();
 
   return useMutation({
-    mutationFn: async (invoiceId: number) => {
+    mutationFn: async ({ invoiceId, reason }: { invoiceId: number; reason: string }) => {
       const res = await apiFetch(`/api/invoices/${invoiceId}/debit-note`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
       });
       if (!res.ok) {
         const error = await res.json();

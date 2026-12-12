@@ -617,6 +617,18 @@ describe("Invoices Router — Property 10: productId causes tax and HS code to b
 });
 
 // ---------------------------------------------------------------------------
+// Adjustment note validation must run before an invoice or fiscal job is created.
+test.each([undefined, "", " \t\n "])("credit note issuance requires a reason (%j)", async (notes) => {
+  vi.clearAllMocks();
+  const { statusCode, responseBody } = await dispatch(
+    "POST", "/", { id: 1 }, minimalBody({ transactionType: "CreditNote", notes }),
+  );
+  expect(statusCode).toBe(422);
+  expect(responseBody.message).toBe("Enter a reason for the credit note.");
+  expect(storage.createInvoice).not.toHaveBeenCalled();
+  expect(processInvoiceFiscalization).not.toHaveBeenCalled();
+});
+
 // Property 11: Re-fiscalizing an already-fiscalized invoice returns 409
 // Validates: Requirements 4.3
 // ---------------------------------------------------------------------------

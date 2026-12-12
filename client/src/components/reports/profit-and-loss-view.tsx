@@ -416,7 +416,7 @@ export function ProfitAndLossView({
             </CardDescription>
           </CardHeader>
           <CardContent className="p-0">
-            <table className="w-full">
+            <TableUI className="w-full">
               <thead>
                 <tr className="bg-slate-50/50 text-[10px] uppercase font-black tracking-widest text-slate-500 border-b border-slate-100">
                   <th className="p-6 text-left">Category</th>
@@ -471,7 +471,7 @@ export function ProfitAndLossView({
                   </tr>
                 )}
               </tbody>
-            </table>
+            </TableUI>
           </CardContent>
         </Card>
       </div>

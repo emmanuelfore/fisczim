@@ -23,13 +23,13 @@ function addDays(d: Date, n: number): Date {
   return copy;
 }
 
-interface Props { onClose: () => void; userRole?: string; userName?: string; userId?: string | null; }
+interface Props { companyId?: number | null; onClose: () => void; userRole?: string; userName?: string; userId?: string | null; }
 
-export function BusDailyReportScreen({ onClose, userRole, userName, userId }: Props) {
+export function BusDailyReportScreen({ onClose, userRole, userName, userId, companyId }: Props) {
   const insets = useSafeAreaInsets();
   const C = useBusColors();
   const styles = useMemo(() => makeStyles(C), [C]);
-  const { tickets: allTickets, activeConductor } = useBusTicketing();
+  const { tickets: allTickets, activeConductor } = useBusTicketing(companyId);
 
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [showPicker, setShowPicker] = useState(false);

@@ -1,7 +1,7 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertProductSchema, type InsertProduct, type TaxType } from "@shared/schema";
-import { useCreateProduct } from "@/hooks/use-products";
+import { DuplicateProductSkuError, useCreateProduct } from "@/hooks/use-products";
 import { useCostCenters } from "@/hooks/use-cost-centers";
 import { useTaxConfig } from "@/hooks/use-tax-config";
 import { Button } from "@/components/ui/button";
@@ -155,6 +155,10 @@ export function CreateProductDialog({
         price: "0.00",
       });
     } catch (error: any) {
+      if (error instanceof DuplicateProductSkuError) {
+        form.setError("sku", { type: "duplicate", message: error.message }, { shouldFocus: true });
+        return;
+      }
       console.error("Failed to create product:", error);
       toast({
         title: "Creation Failed",
@@ -849,8 +853,8 @@ export function CreateProductDialog({
                     <FormControl>
                       <Input
                         placeholder="Required"
+                        {...field}
                         value={field.value || ""}
-                        onChange={field.onChange}
                         className="rounded-xl bg-slate-50 border-slate-200 focus-visible:ring-primary/20 font-mono"
                       />
                     </FormControl>

@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { useState, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
@@ -146,7 +147,7 @@ export function TimeToGetPaidReport({
         {filtered.length === 0 ? (
           <EmptyState message="No payment data in this period" />
         ) : (
-          <table className="w-full text-xs">
+          <Table containerClassName="md:contents" className="w-full text-xs">
             <thead className="sticky top-0 bg-white border-b border-slate-100">
               <tr>
                 <th className="text-left px-4 py-2 font-bold text-slate-500">
@@ -202,7 +203,7 @@ export function TimeToGetPaidReport({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         )}
       </div>
       <div className="flex-1 overflow-auto p-4">
@@ -307,7 +308,7 @@ export function WithholdingTaxReport({
         {filtered.length === 0 ? (
           <EmptyState message="No withholding tax data in this period" />
         ) : (
-          <table className="w-full text-xs">
+          <Table containerClassName="md:contents" className="w-full text-xs">
             <thead className="sticky top-0 bg-white border-b border-slate-100">
               <tr>
                 <th className="text-left px-4 py-2 font-bold text-slate-500">
@@ -357,7 +358,7 @@ export function WithholdingTaxReport({
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         )}
       </div>
       <div className="flex-1 overflow-auto p-4">
@@ -531,7 +532,7 @@ export function PaymentsReceivedReport({
             Collection by Method
           </h3>
           <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-sm">
-            <table className="w-full text-xs text-left">
+            <Table className="w-full text-xs text-left">
               <thead className="bg-slate-50 border-b border-slate-100">
                 <tr>
                   <th className="px-4 py-3 font-bold text-slate-500 uppercase tracking-widest">
@@ -566,7 +567,7 @@ export function PaymentsReceivedReport({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </Table>
           </div>
         </div>
 
@@ -577,7 +578,7 @@ export function PaymentsReceivedReport({
             Daily Collections
           </h3>
           <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-sm">
-            <table className="w-full text-xs text-left">
+            <Table className="w-full text-xs text-left">
               <thead className="bg-slate-50 border-b border-slate-100">
                 <tr>
                   <th className="px-4 py-3 font-bold text-slate-500 uppercase tracking-widest">
@@ -624,7 +625,7 @@ export function PaymentsReceivedReport({
                   </tr>
                 )}
               </tbody>
-            </table>
+            </Table>
           </div>
         </div>
       </div>
@@ -641,7 +642,7 @@ export function PaymentsReceivedReport({
           </p>
         </div>
         <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-2xl shadow-slate-100">
-          <table className="w-full text-[11px] text-left">
+          <Table className="w-full text-[11px] text-left">
             <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
               <tr>
                 <th className="px-4 py-3 font-black uppercase tracking-widest">
@@ -703,7 +704,7 @@ export function PaymentsReceivedReport({
                 </tr>
               )}
             </tbody>
-          </table>
+          </Table>
         </div>
       </div>
     </div>
@@ -958,7 +959,7 @@ export function CashCollectionReport({
           </p>
         </div>
         <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-2xl shadow-slate-100">
-          <table className="w-full text-[11px] text-left">
+          <Table className="w-full text-[11px] text-left">
             <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
               <tr>
                 <th className="px-4 py-3 font-black uppercase tracking-widest">
@@ -1053,7 +1054,7 @@ export function CashCollectionReport({
                 </tr>
               )}
             </tbody>
-          </table>
+          </Table>
         </div>
       </div>
 
@@ -1068,7 +1069,7 @@ export function CashCollectionReport({
           </p>
         </div>
         <div className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-2xl shadow-slate-100">
-          <table className="w-full text-[11px] text-left">
+          <Table className="w-full text-[11px] text-left">
             <thead className="bg-slate-50 text-slate-500 border-b border-slate-100">
               <tr>
                 <th className="px-4 py-3 font-black uppercase tracking-widest">
@@ -1122,7 +1123,7 @@ export function CashCollectionReport({
                 </tr>
               )}
             </tbody>
-          </table>
+          </Table>
         </div>
       </div>
 

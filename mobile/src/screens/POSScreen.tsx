@@ -70,7 +70,9 @@ import { playCheckoutSound, playAddToCartSound } from "../lib/checkoutSound";
 import { resolveMediaUrl } from "../lib/media";
 import { useFrequentItems } from "../hooks/useFrequentItems";
 import { useProducts, useCreateInvoice, useCustomers, useCompany, useCurrencies, useTaxTypes, useBranches } from "../hooks/usePosData";
-import { apiFetch } from "../lib/api";
+import { apiFetch as request } from "../lib/api";
+import { getAccountSession } from "../lib/accountStorage";
+import { CheckoutQuotation, type SavedQuotation } from "../components/CheckoutQuotation";
 import { ensureInvoiceReadyForPrint } from "../lib/fiscal-print";
 import { refreshOfflineFiscalCache, mergeCompanyWithCachedZimraConfig } from "../lib/fiscalStorage";
 import { DoneTextInput as TextInput } from "../ui/DoneTextInput";
@@ -247,6 +249,11 @@ const ProductImage = ({ url, fallbackColor, color }: { url: string; fallbackColo
   );
 };
 export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectionSignal = 0 }: Props) {
+  const accountSession = getAccountSession();
+  const apiFetch: typeof request = async (...args) => {
+    if (accountSession !== getAccountSession()) throw new Error("Account changed.");
+    return request(...args);
+  };
   const insets = useSafeAreaInsets();
   const { theme: C, isDark } = useTheme();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -349,6 +356,9 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   const [orderDiscount, setOrderDiscount] = useState(0);
   const [orderDiscountInput, setOrderDiscountInput] = useState("");
   const [showCheckout, setShowCheckout] = useState(false);
+  const [savedQuotation, setSavedQuotation] = useState<SavedQuotation | null>(null);
+  const [isQuoting, setIsQuoting] = useState(false);
+  const quotationInFlight = useRef(false);
   const [showOfflineQueue, setShowOfflineQueue] = useState(false);
   const [offlineQueueData, setOfflineQueueData] = useState<any[]>([]);
   const [showCustomerPicker, setShowCustomerPicker] = useState(false);
@@ -698,7 +708,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     return {
       code,
       symbol: cur?.symbol || defaultCurrencySymbol(code),
-      rate: isBase ? 1 : Number(cur?.exchangeRate || 1),
+      rate: isBase ? 1 : Number(cur?.exchangeRate),
     };
   }, [selectedCurrency, availableCurrencies, baseCurrencyCode]);
 
@@ -789,14 +799,45 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   }, [cart, taxInclusive]);
 
   const total = Math.max(0, subtotal + taxAmount - orderDiscount);
+  const sale = useMemo(() => {
+    const money = (amount: number) => Math.round((amount + Number.EPSILON) * 100) / 100;
+    let net = 0;
+    let tax = 0;
+    const items = cart.map((item: CartItem) => {
+      const unitPrice = money(item.price * currencyInfo.rate);
+      const discountAmount = money(item.discountAmount * currencyInfo.rate);
+      const lineTotal = item.quantity * unitPrice - discountAmount;
+      const taxRate = company?.vatRegistered ? item.taxRate : 0;
+      const lineNet = taxInclusive ? lineTotal / (1 + taxRate / 100) : lineTotal;
+      net += lineNet;
+      tax += taxInclusive ? lineTotal - lineNet : lineTotal * taxRate / 100;
+      return {
+        productId: item.productId,
+        description: item.name,
+        quantity: String(item.quantity),
+        unitPrice: unitPrice.toFixed(2),
+        discountAmount: discountAmount.toFixed(2),
+        taxRate: String(taxRate),
+        lineTotal: money(lineTotal).toFixed(2),
+        taxTypeId: item.taxTypeId,
+      };
+    });
+    const discount = money(orderDiscount * currencyInfo.rate);
+    const subtotal = money(net);
+    const taxAmount = money(tax);
+    return { items, subtotal, taxAmount, discount, total: money(Math.max(0, subtotal + taxAmount - discount)) };
+  }, [cart, company?.vatRegistered, currencyInfo.rate, orderDiscount, taxInclusive]);
+  const fmtSale = (amount: number) => currencyInfo.symbol + amount.toFixed(2);
+  const invoiceCurrencySymbol = (code: string) =>
+    availableCurrencies.find((currency: any) => currency.code === code)?.symbol || defaultCurrencySymbol(code);
   const isEditingItemPrice = focusedPriceProductId !== null;
 
   // Keep tendered amount aligned when checkout totals change from currency or price edits.
   useEffect(() => {
-    if (showCheckout && !isAmountFocused) {
-      setPaidAmount((total * currencyInfo.rate).toFixed(2));
+    if (showCheckout) {
+      setPaidAmount(sale.total.toFixed(2));
     }
-  }, [showCheckout, selectedCurrency, total, currencyInfo.rate, isAmountFocused]);
+  }, [showCheckout, selectedCurrency, sale.total]);
 
   const selectedCustomer = resolvedCustomers.find((c: any) => c.id === selectedCustomerId);
   const isDefaultCustomerSelected = selectedCustomerId === defaultCustomerId;
@@ -1192,6 +1233,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   };
 
   const syncQueued = async (isManual = false) => {
+    if (accountSession !== getAccountSession()) return;
     if (!isOnlineRef.current || isSyncing) return;
     const shiftActions = await getPendingShiftActions(companyId);
     const sales = await getPendingSales(companyId);
@@ -1251,6 +1293,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
           const res = await apiFetch(endpoint, { method: "POST", body: JSON.stringify(note.payload) });
           if (res.ok) {
             const created = await res.json().catch(() => null);
+            if (accountSession !== getAccountSession()) return;
             await removePendingNote(note.id);
             successCount++;
             // Fiscalise for VAT companies when fiscalisation is enabled
@@ -1378,17 +1421,88 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       }
     }
     setSaleDate(formatLocalDateInput());
-    setPaidAmount((total * currencyInfo.rate).toFixed(2));
+    setShowSaleDatePicker(false);
+    setPaidAmount(sale.total.toFixed(2));
     setShowCheckout(true);
   };
 
-  const processOrder = async () => {
-    if (!selectedCustomerId) return;
+  const createQuotation = async () => {
+    if (quotationInFlight.current || isSubmitting || !cart.length) return;
+    if (!selectedCustomerId) {
+      Alert.alert("Choose a customer", "Select a customer before creating the quotation.");
+      return;
+    }
+    if (!isOnline) {
+      Alert.alert("Connection required", "Connect to the internet to create a quotation.");
+      return;
+    }
 
-    // paid is in local currency, total is in base — compare in same unit
+    const items = cart.flatMap(item => {
+      const line = {
+        productId: item.productId,
+        description: item.name,
+        quantity: String(item.quantity),
+        unitPrice: String(item.price),
+        taxRate: String(item.taxRate),
+        taxTypeId: item.taxTypeId ?? null,
+        lineTotal: (item.quantity * item.price).toFixed(2),
+      };
+      return item.discountAmount > 0 ? [line, {
+        productId: null,
+        description: `Discount · ${item.name}`,
+        quantity: "1",
+        unitPrice: (-item.discountAmount).toFixed(2),
+        taxRate: line.taxRate,
+        taxTypeId: line.taxTypeId,
+        lineTotal: (-item.discountAmount).toFixed(2),
+      }] : [line];
+    });
+    if (orderDiscount > 0) {
+      const amount = (-orderDiscount).toFixed(2);
+      items.push({ productId: null, description: "Order discount", quantity: "1", unitPrice: amount,
+        taxRate: "0", taxTypeId: null, lineTotal: amount });
+    }
+
+    quotationInFlight.current = true;
+    setIsQuoting(true);
+    Keyboard.dismiss();
+    try {
+      const response = await apiFetch("/api/quotations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyId, customerId: selectedCustomerId, branchId: selectedBranchId ?? null,
+          currency: baseCurrencyCode, taxInclusive,
+          subtotal: subtotal.toFixed(2), taxAmount: taxAmount.toFixed(2), total: total.toFixed(2), items,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.message || "Could not create the quotation.");
+      if (response.status === 202) {
+        Alert.alert("Quotation submitted", result?.message || "The quotation is awaiting approval.");
+      } else if (result?.id && result?.quotationNumber) {
+        setSavedQuotation(result);
+      } else {
+        throw new Error("The server did not return the saved quotation.");
+      }
+      setShowCheckout(false);
+    } catch (error) {
+      Alert.alert("Quotation failed", error instanceof Error ? error.message : "Could not create the quotation.");
+    } finally {
+      quotationInFlight.current = false;
+      setIsQuoting(false);
+    }
+  };
+
+  const processOrder = async () => {
+    if (!selectedCustomerId || quotationInFlight.current) return;
+
+    if (!Number.isFinite(currencyInfo.rate) || currencyInfo.rate <= 0) {
+      Alert.alert("Invalid exchange rate", `Set a valid exchange rate for ${currencyInfo.code} before taking payment.`);
+      return;
+    }
     const paid = parseFloat(paidAmount || "0");
-    if (paid < total * currencyInfo.rate - 0.001) return;
-    const currencyObj = availableCurrencies.find((c: any) => c.code === selectedCurrency) || availableCurrencies[0] || { code: baseCurrencyCode, exchangeRate: "1" };
+    if (!Number.isFinite(paid) || paid < sale.total - 0.001) return;
     const issueDate = buildSaleIssueDate(saleDate);
     const todayEnd = new Date();
     todayEnd.setHours(23, 59, 59, 999);
@@ -1404,10 +1518,11 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     const invoiceData = {
       customerId: selectedCustomerId,
       branchId: selectedBranchId,
-      subtotal: subtotal.toFixed(2), taxAmount: taxAmount.toFixed(2), total: total.toFixed(2),
-      currency: currencyObj.code, exchangeRate: currencyObj.exchangeRate,
+      subtotal: sale.subtotal.toFixed(2), taxAmount: sale.taxAmount.toFixed(2), total: sale.total.toFixed(2),
+      currency: currencyInfo.code, exchangeRate: currencyInfo.rate.toFixed(6),
+      posAmountsInInvoiceCurrency: true,
       paymentMethod: "CASH", status: "issued", notes: "POS Transaction (Mobile)",
-      discountAmount: orderDiscount.toFixed(2), taxInclusive,
+      discountAmount: sale.discount.toFixed(2), taxInclusive,
       transactionType: company?.vatRegistered && fiscalizationEnabled ? "FiscalInvoice" : "Invoice",
       isFiscalized: fiscalizationEnabled,
       isPos: true,
@@ -1415,13 +1530,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       invoiceNumber: `POS-${Date.now()}`,
       issueDate: issueDateIso,
       dueDate: issueDateIso,
-      items: cart.map((item: CartItem) => ({
-        productId: item.productId, description: item.name,
-        quantity: item.quantity.toString(), unitPrice: item.price.toString(),
-        discountAmount: item.discountAmount.toString(), taxRate: item.taxRate.toString(),
-        lineTotal: (item.price * item.quantity - item.discountAmount).toFixed(2),
-        taxTypeId: item.taxTypeId
-      }))
+      items: sale.items,
     };
 
     setIsSubmitting(true);
@@ -1644,7 +1753,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       customer: readyInvoice.customerId ? resolvedCustomers?.find((c: any) => c.id === readyInvoice.customerId) : null,
       items: readyInvoice.items || readyInvoice.lineItems || itemsForPrint,
       terminalId: printerConfig.terminalId,
-      currencySymbol: currencyInfo.symbol,
+      currencySymbol: invoiceCurrencySymbol(readyInvoice.currency || baseCurrencyCode),
       cashierName: userName,
       paidAmount: parseFloat(paidAmount || "0"),
       paperWidth: printerConfig.paperWidth
@@ -2758,7 +2867,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       </Modal>
 
       {/* ── CHECKOUT MODAL ─────────────────────────────────────────────────── */}
-      <Modal visible={showCheckout} transparent animationType="slide" onRequestClose={() => setShowCheckout(false)}>
+      <Modal visible={showCheckout} transparent animationType="slide" onRequestClose={() => { if (!isQuoting) setShowCheckout(false); }}>
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"}
           style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.8)", justifyContent: "flex-end" }}>
           <View style={{
@@ -2776,7 +2885,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                   {cartItemCount} item{cartItemCount !== 1 ? "s" : ""} · {selectedCustomer?.name || "No customer"}
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => setShowCheckout(false)}
+              <TouchableOpacity disabled={isQuoting} onPress={() => setShowCheckout(false)}
                 style={{
                   width: 38, height: 38, borderRadius: 12, backgroundColor: C.bg.hover,
                   borderWidth: 1, borderColor: C.border.default, alignItems: "center", justifyContent: "center"
@@ -2911,9 +3020,9 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
 
                 <View style={{ borderTopWidth: 1, borderTopColor: C.border.default, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10 }}>
                   {[
-                    { label: "Subtotal", value: fmt(subtotal) },
-                    { label: "Tax", value: fmt(taxAmount) },
-                    ...(orderDiscount > 0 ? [{ label: "Discount", value: `-${fmt(orderDiscount)}`, accent: C.status.success }] : []),
+                    { label: "Subtotal", value: fmtSale(sale.subtotal) },
+                    { label: "Tax", value: fmtSale(sale.taxAmount) },
+                    ...(orderDiscount > 0 ? [{ label: "Discount", value: `-${fmtSale(sale.discount)}`, accent: C.status.success }] : []),
                   ].map(row => (
                     <View key={row.label} style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 5 }}>
                       <Text style={{ color: C.text.secondary, fontSize: 12 }}>{row.label}</Text>
@@ -2926,7 +3035,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                       Total Due
                     </Text>
                     <Text style={{ color: C.amber.primary, fontSize: 18, fontWeight: "900", letterSpacing: -0.5 }}>
-                      {fmt(total)}
+                      {fmtSale(sale.total)}
                     </Text>
                   </View>
                 </View>
@@ -3023,37 +3132,37 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                 shadowOffset: { width: 0, height: 4 },
                 elevation: 2,
               }}>
-                <TouchableOpacity activeOpacity={0.82} onPress={openSaleDatePicker} style={{
-                  width: 38,
-                  height: 38,
-                  borderRadius: 12,
-                  backgroundColor: hexAlpha(C.amber.primary, 0.10),
-                  borderWidth: 1,
-                  borderColor: hexAlpha(C.amber.primary, 0.28),
+                <TouchableOpacity activeOpacity={0.82} accessibilityRole="button" accessibilityLabel="Choose invoice issue date"
+                  accessibilityState={{ expanded: showSaleDatePicker }} onPress={openSaleDatePicker} style={{
+                  flex: 1,
+                  flexDirection: "row",
                   alignItems: "center",
-                  justifyContent: "center",
+                  gap: 12,
                 }}>
-                  <CalendarDays size={18} color={C.amber.primary} />
+                  <View style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 12,
+                    backgroundColor: hexAlpha(C.amber.primary, 0.10),
+                    borderWidth: 1,
+                    borderColor: hexAlpha(C.amber.primary, 0.28),
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}>
+                    <CalendarDays size={18} color={C.amber.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", marginBottom: 2 }}>
+                      Invoice issue date
+                    </Text>
+                    <Text style={{ color: C.text.primary, fontSize: 18, fontWeight: "800", paddingVertical: 4 }}>
+                      {saleDate}
+                    </Text>
+                  </View>
                 </TouchableOpacity>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", marginBottom: 2 }}>
-                    Invoice issue date
-                  </Text>
-                  <TextInput
-                    value={saleDate}
-                    onChangeText={handleSaleDateChange}
-                    placeholder={formatLocalDateInput()}
-                    placeholderTextColor={C.text.secondary}
-                    keyboardType={Platform.OS === "ios" ? "numbers-and-punctuation" : "numeric"}
-                    returnKeyType="done"
-                    onSubmitEditing={Keyboard.dismiss}
-                    maxLength={10}
-                    style={{ color: C.text.primary, fontSize: 18, fontWeight: "800", paddingVertical: 4 }}
-                  />
-                </View>
                 <TouchableOpacity
                   activeOpacity={0.8}
-                  onPress={() => setSaleDate(formatLocalDateInput())}
+                  onPress={() => selectSaleDate(new Date())}
                   style={{
                     paddingHorizontal: 12,
                     paddingVertical: 8,
@@ -3081,6 +3190,18 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                   shadowOffset: { width: 0, height: 5 },
                   elevation: 4,
                 }}>
+                  <TextInput
+                    accessibilityLabel="Invoice issue date"
+                    value={saleDate}
+                    onChangeText={handleSaleDateChange}
+                    placeholder="YYYY-MM-DD"
+                    placeholderTextColor={C.text.secondary}
+                    keyboardType="number-pad"
+                    returnKeyType="done"
+                    onSubmitEditing={() => setShowSaleDatePicker(false)}
+                    maxLength={10}
+                    style={{ color: C.text.primary, fontSize: 18, fontWeight: "800", marginBottom: 10 }}
+                  />
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
                     <TouchableOpacity
                       activeOpacity={0.82}
@@ -3225,8 +3346,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                 })}
               </View>
               {selectedCurrency !== baseCurrencyCode && (() => {
-                const activeCur = availableCurrencies.find((c: any) => c.code === selectedCurrency);
-                const localTotal = activeCur ? total * Number(activeCur.exchangeRate) : total;
+                const localTotal = sale.total;
                 return (
                   <View style={{
                     flexDirection: "row", justifyContent: "space-between", alignItems: "center",
@@ -3268,12 +3388,14 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                   }}>
                     <Text style={{ color: C.text.secondary, fontSize: 20, marginRight: 6, fontWeight: "300" }}>{currencyInfo.symbol}</Text>
                     <TextInput
+                      accessibilityLabel="Amount received"
                       style={{ flex: 1, color: C.text.primary, fontSize: 26, fontWeight: "800", paddingVertical: 10 }}
-                      placeholder={(total * currencyInfo.rate).toFixed(2)}
+                      placeholder={sale.total.toFixed(2)}
                       placeholderTextColor={C.text.secondary}
                       value={paidAmount}
                       onChangeText={setPaidAmount}
                       keyboardType="decimal-pad"
+                      selectTextOnFocus
                       onFocus={() => setIsAmountFocused(true)}
                       onBlur={() => setIsAmountFocused(false)}
                       returnKeyType="done"
@@ -3281,10 +3403,10 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                     />
                   </View>
                   <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 10, paddingHorizontal: 4 }}>
-                    <Text style={{ color: C.text.secondary, fontSize: 12 }}>Due: {fmt(total)}</Text>
-                    {parseFloat(paidAmount || "0") >= (total * currencyInfo.rate) && (
+                    <Text style={{ color: C.text.secondary, fontSize: 12 }}>Due: {fmtSale(sale.total)}</Text>
+                    {parseFloat(paidAmount || "0") >= sale.total && (
                       <Text style={{ color: C.status.success, fontSize: 13, fontWeight: "700" }}>
-                        Change: {fmt((parseFloat(paidAmount || "0") / currencyInfo.rate) - total)}
+                        Change: {fmtSale(parseFloat(paidAmount || "0") - sale.total)}
                       </Text>
                     )}
                   </View>
@@ -3300,7 +3422,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
               borderTopColor: C.border.default,
               backgroundColor: C.bg.base
             }}>
-              <TouchableOpacity activeOpacity={0.85} disabled={isSubmitting} onPress={processOrder}>
+              <TouchableOpacity activeOpacity={0.85} disabled={isSubmitting || isQuoting} onPress={processOrder}>
                 <LinearGradient colors={[C.amber.primary, C.amber.light]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
                   style={{
                     borderRadius: 20, height: 58, paddingHorizontal: 18,
@@ -3328,16 +3450,32 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                   </View>
                   {!isSubmitting && (
                     <Text style={{ color: "#000", fontSize: 17, fontWeight: "900" }}>
-                      {fmt(total)}
+                      {fmtSale(sale.total)}
                     </Text>
                   )}
                 </LinearGradient>
+              </TouchableOpacity>
+              <TouchableOpacity
+                accessibilityRole="button"
+                activeOpacity={0.85}
+                disabled={isSubmitting || isQuoting || cart.length === 0}
+                onPress={createQuotation}
+                style={{ marginTop: 8, minHeight: 40, alignItems: "center", justifyContent: "center" }}
+              >
+                <Text style={{ color: C.amber.primary, fontSize: 13, fontWeight: "800" }}>
+                  {isQuoting ? "Creating quote…" : `Create quote in ${baseCurrencyCode}`}
+                </Text>
               </TouchableOpacity>
             </View>
             )}
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {savedQuotation && (
+        <CheckoutQuotation quote={savedQuotation} companyName={company?.name || ""}
+          onClose={() => setSavedQuotation(null)} />
+      )}
 
       {/* ── CUSTOMER PICKER MODAL ──────────────────────────────────────────── */}
       <Modal visible={showCustomerPicker} transparent animationType="slide" onRequestClose={() => setShowCustomerPicker(false)}>
@@ -3477,7 +3615,8 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                     {lastInvoice?._offline ? "Queued Amount" : "Amount"}
                   </Text>
                   <Text style={{ color: C.amber.primary, fontSize: 24, fontWeight: "900" }}>
-                    {fmt(Number(lastInvoice?.total || 0))}
+                    {invoiceCurrencySymbol(lastInvoice?.currency || baseCurrencyCode)}
+                    {Number(lastInvoice?.total || 0).toFixed(2)}
                   </Text>
                 </View>
               </View>

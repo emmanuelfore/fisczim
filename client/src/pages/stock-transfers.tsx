@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
@@ -197,7 +198,7 @@ export default function StockTransfersPage() {
             </div>
           </CardHeader>
           <CardContent className="p-0">
-            <table className="w-full text-left">
+            <Table className="w-full text-left">
               <thead>
                 <tr className="border-b border-slate-100 bg-slate-50 text-[10px] font-black uppercase tracking-widest text-slate-400">
                   <th className="p-4 pl-6">Transfer #</th>
@@ -284,7 +285,7 @@ export default function StockTransfersPage() {
                   ))
                 )}
               </tbody>
-            </table>
+            </Table>
             <ListPagination {...filteredTransfersPage.controls} />
           </CardContent>
         </Card>

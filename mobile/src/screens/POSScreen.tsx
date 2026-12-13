@@ -395,6 +395,8 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
   const [holdName, setHoldName] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  const checkoutOpeningRef = useRef(false);
+  const processingOrderRef = useRef(false);
   const { config: printerConfig, print, isPrinting, failedPrints, retryFailedPrints } = usePrinter();
   const { frequent, recordAdd } = useFrequentItems(companyId);
 
@@ -905,7 +907,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
       const { pageX, pageY } = event.nativeEvent;
       const idx = (product.id || 0) % CAT_PALETTE.length;
       const id = Date.now() + Math.random();
-      setFlyingItems(prev => [...prev, { id, x: pageX - 13, y: pageY - 13, color: CAT_PALETTE[idx], emoji: PROD_EMOJIS[idx] }]);
+      setFlyingItems(prev => prev.length >= 8 ? prev : [...prev, { id, x: pageX - 13, y: pageY - 13, color: CAT_PALETTE[idx], emoji: PROD_EMOJIS[idx] }]);
       setTimeout(triggerCartBounce, 640);
     }
 
@@ -966,7 +968,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
       const { pageX, pageY } = event.nativeEvent;
       const idx = productId % CAT_PALETTE.length;
       const id = Date.now() + Math.random();
-      setFlyingItems(prev => [...prev, { id, x: pageX - 13, y: pageY - 13, color: CAT_PALETTE[idx], emoji: PROD_EMOJIS[idx] }]);
+      setFlyingItems(prev => prev.length >= 8 ? prev : [...prev, { id, x: pageX - 13, y: pageY - 13, color: CAT_PALETTE[idx], emoji: PROD_EMOJIS[idx] }]);
       setTimeout(triggerCartBounce, 640);
     }
 
@@ -1414,9 +1416,11 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
   };
 
   const handleCheckout = async (cartOverride?: CartItem[]) => {
+    if (checkoutOpeningRef.current || showCheckout || isSubmitting) return;
+    checkoutOpeningRef.current = true;
     Keyboard.dismiss();
     const checkoutCart = cartOverride ?? cart;
-    if (!checkoutCart.length) return;
+    if (!checkoutCart.length) { checkoutOpeningRef.current = false; return; }
     if (!selectedCustomerId) {
       if (defaultCustomerId) {
         setSelectedCustomerId(defaultCustomerId);
@@ -1442,11 +1446,13 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
           } else {
             Alert.alert("No Customer", "Please select or create a customer before checking out.");
             setIsSubmitting(false);
+            checkoutOpeningRef.current = false;
             return;
           }
         } catch (e) {
           Alert.alert("No Customer", "Please select or create a customer before checking out.");
           setIsSubmitting(false);
+          checkoutOpeningRef.current = false;
           return;
         } finally {
           setIsSubmitting(false);
@@ -1457,9 +1463,11 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
     setPaymentMethod("CASH");
     setPaidAmount((convertMinorUnits(toMinorUnits(total), currencyInfo.rate) / 100).toFixed(2));
     setShowCheckout(true);
+    checkoutOpeningRef.current = false;
   };
 
   const processOrder = async () => {
+    if (processingOrderRef.current) return;
     if (!selectedCustomerId) return;
 
     // paid is in local currency, total is in base — compare in same unit
@@ -1477,6 +1485,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
       Alert.alert("Invalid sale date", "Backdated POS sales cannot be dated in the future.");
       return;
     }
+    processingOrderRef.current = true;
     const issueDateIso = issueDate.toISOString();
     const invoiceData = {
       customerId: selectedCustomerId,
@@ -1537,6 +1546,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
     setShowCheckout(false); setPaidAmount(""); setSaleDate(formatLocalDateInput());
     resetToDefaultCustomer();
     setIsSubmitting(false);
+    processingOrderRef.current = false;
     if (printerConfig.autoShowModal) setShowSuccess(true);
     // Success haptic + sound
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

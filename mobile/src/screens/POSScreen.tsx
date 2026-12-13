@@ -2943,7 +2943,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
                 </ScrollView>
               </>}
 
-              <TouchableOpacity activeOpacity={0.85} disabled={isSubmitting || receivedMinor < checkoutTotalMinor} onPress={processOrder} style={{ minHeight: 52, borderRadius: 14, backgroundColor: receivedMinor < checkoutTotalMinor ? C.bg.card : C.amber.primary, alignItems: "center", justifyContent: "center" }}><Text style={{ color: receivedMinor < checkoutTotalMinor ? C.text.secondary : "#000", fontSize: 14, fontWeight: "900" }}>{isSubmitting ? "Processing…" : receivedMinor < checkoutTotalMinor ? "Amount too low" : `Confirm ${paymentMethod.toLowerCase()} · ${formatMinorUnits(checkoutTotalMinor, currencyInfo.symbol)}`}</Text></TouchableOpacity>
+              <TouchableOpacity activeOpacity={0.85} disabled={isSubmitting || receivedMinor < checkoutTotalMinor} onPress={processOrder} style={{ minHeight: 52, borderRadius: 14, backgroundColor: receivedMinor < checkoutTotalMinor ? C.bg.card : C.amber.primary, alignItems: "center", justifyContent: "center" }}><Text style={{ color: receivedMinor < checkoutTotalMinor ? C.text.secondary : "#000", fontSize: 14, fontWeight: "900" }}>{isSubmitting ? "Processing…" : receivedMinor < checkoutTotalMinor ? "Amount too low" : "Confirm payment"}</Text></TouchableOpacity>
             </View>
           </View>
         </KeyboardAvoidingView>

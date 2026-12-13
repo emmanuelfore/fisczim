@@ -84,6 +84,7 @@ import {
   getBlockOutOfStock,
   setBlockOutOfStock,
   getShowSaleDateOnPos,
+  getAllowPriceEditOnPos,
   getQuickTenders, setQuickTenders, QUICK_TENDER_DENOMINATIONS, DEFAULT_QUICK_TENDERS,
   setShowSaleDateOnPos,
 } from "../lib/storage";
@@ -410,6 +411,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
   const [showStockOnPos, setShowStockOnPosState] = useState<boolean>(true);
   const [blockOutOfStock, setBlockOutOfStockState] = useState<boolean>(false);
   const [showSaleDateOnPos, setShowSaleDateOnPosState] = useState<boolean>(true);
+  const [allowPriceEditOnPos, setAllowPriceEditOnPosState] = useState<boolean>(true);
   const [viewMode, setViewMode] = useState<"list" | "grid">(isTablet || isWide ? "grid" : "list");
 
   useEffect(() => {
@@ -419,13 +421,15 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
       getShowStockOnPos(companyId),
       getBlockOutOfStock(companyId),
       getShowSaleDateOnPos(companyId),
+      getAllowPriceEditOnPos(companyId),
     ])
-      .then(([fiscalEnabled, stockEnabled, blockStock, saleDateEnabled]) => {
+      .then(([fiscalEnabled, stockEnabled, blockStock, saleDateEnabled, priceEditEnabled]) => {
         if (active) {
           setFiscalizationEnabledState(fiscalEnabled);
           setShowStockOnPosState(stockEnabled);
           setBlockOutOfStockState(blockStock);
           setShowSaleDateOnPosState(saleDateEnabled);
+          setAllowPriceEditOnPosState(priceEditEnabled);
         }
       })
       .catch(() => {});
@@ -2848,7 +2852,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
 
               <TouchableOpacity onPress={() => setOrderSummaryExpanded((value) => !value)} activeOpacity={0.8} style={{ minHeight: 52, paddingHorizontal: 14, borderRadius: 14, backgroundColor: C.bg.card, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
                 <View style={{ flex: 1 }}><Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "800" }}>{cartItemCount} item{cartItemCount === 1 ? "" : "s"} · {cart.slice(0, 2).map((item) => item.name).join(", ")}{cart.length > 2 ? ` +${cart.length - 2} more` : ""}</Text><Text style={{ color: C.text.secondary, fontSize: 11, marginTop: 3 }}>{orderSummaryExpanded ? "Tap to collapse" : "Tap to view items"}</Text></View><ChevronRight size={18} color={C.text.secondary} style={{ transform: [{ rotate: orderSummaryExpanded ? "90deg" : "0deg" }] }} /></TouchableOpacity>
-              {orderSummaryExpanded && <View style={{ backgroundColor: C.bg.card, borderRadius: 14, marginBottom: 12, overflow: "hidden" }}>{cart.map((item, index) => <View key={item.productId} style={{ padding: 12, borderBottomWidth: index === cart.length - 1 ? 0 : 1, borderBottomColor: C.border.default }}><View style={{ flexDirection: "row", alignItems: "center" }}><Text style={{ color: C.text.primary, flex: 1, fontWeight: "700" }} numberOfLines={1}>{item.name}</Text><TouchableOpacity onPress={() => removeFromCart(item.productId)} style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: "rgba(255,71,87,0.12)", alignItems: "center", justifyContent: "center" }}><Trash2 size={15} color={C.status.error} /></TouchableOpacity><Text style={{ color: C.text.primary, fontWeight: "800", marginLeft: 9 }}>{formatMinorUnits(convertMinorUnits(toMinorUnits(item.price * item.quantity - item.discountAmount), currencyInfo.rate), currencyInfo.symbol)}</Text></View><View style={{ flexDirection: "row", alignItems: "center", marginTop: 8, gap: 7 }}><TouchableOpacity onPress={() => item.isWeighed ? updateQuantity(item.productId, -1) : (item.quantity > 1 ? updateQuantity(item.productId, -1) : removeFromCart(item.productId))} style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: C.bg.hover, alignItems: "center", justifyContent: "center" }}><Minus size={15} color={C.text.primary} /></TouchableOpacity><Text style={{ color: C.text.primary, minWidth: 30, textAlign: "center", fontWeight: "800" }}>{fmtQty(item)}</Text><TouchableOpacity onPress={() => updateQuantity(item.productId, 1)} style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: C.bg.hover, alignItems: "center", justifyContent: "center" }}><Plus size={15} color={C.amber.primary} /></TouchableOpacity><Text style={{ color: C.text.secondary, fontSize: 11, marginLeft: 4 }}>Unit</Text><Text style={{ color: C.text.secondary }}>{currencyInfo.symbol}</Text><TextInput value={priceInputs[item.productId] ?? (item.price * currencyInfo.rate).toFixed(2)} onFocus={() => handleItemPriceFocus(item)} onChangeText={(value) => handleItemPriceInput(item.productId, value)} onBlur={() => handleItemPriceBlur(item)} selectTextOnFocus keyboardType="decimal-pad" style={{ flex: 1, minHeight: 40, color: C.text.primary, backgroundColor: C.bg.hover, borderRadius: 9, paddingHorizontal: 8, textAlign: "right", fontWeight: "800" }} /></View></View>)}</View>}
+              {orderSummaryExpanded && <View style={{ backgroundColor: C.bg.card, borderRadius: 14, marginBottom: 12, overflow: "hidden" }}>{cart.map((item, index) => <View key={item.productId} style={{ padding: 12, borderBottomWidth: index === cart.length - 1 ? 0 : 1, borderBottomColor: C.border.default }}><View style={{ flexDirection: "row", alignItems: "center" }}><Text style={{ color: C.text.primary, flex: 1, fontWeight: "700" }} numberOfLines={1}>{item.name}</Text><TouchableOpacity onPress={() => removeFromCart(item.productId)} style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: "rgba(255,71,87,0.12)", alignItems: "center", justifyContent: "center" }}><Trash2 size={15} color={C.status.error} /></TouchableOpacity><Text style={{ color: C.text.primary, fontWeight: "800", marginLeft: 9 }}>{formatMinorUnits(convertMinorUnits(toMinorUnits(item.price * item.quantity - item.discountAmount), currencyInfo.rate), currencyInfo.symbol)}</Text></View><View style={{ flexDirection: "row", alignItems: "center", marginTop: 8, gap: 7 }}><TouchableOpacity onPress={() => item.isWeighed ? updateQuantity(item.productId, -1) : (item.quantity > 1 ? updateQuantity(item.productId, -1) : removeFromCart(item.productId))} style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: C.bg.hover, alignItems: "center", justifyContent: "center" }}><Minus size={15} color={C.text.primary} /></TouchableOpacity><Text style={{ color: C.text.primary, minWidth: 30, textAlign: "center", fontWeight: "800" }}>{fmtQty(item)}</Text><TouchableOpacity onPress={() => updateQuantity(item.productId, 1)} style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: C.bg.hover, alignItems: "center", justifyContent: "center" }}><Plus size={15} color={C.amber.primary} /></TouchableOpacity><Text style={{ color: C.text.secondary, fontSize: 11, marginLeft: 4 }}>Unit</Text><Text style={{ color: C.text.secondary }}>{currencyInfo.symbol}</Text><TextInput editable={allowPriceEditOnPos} value={priceInputs[item.productId] ?? (item.price * currencyInfo.rate).toFixed(2)} onFocus={() => allowPriceEditOnPos && handleItemPriceFocus(item)} onChangeText={(value) => allowPriceEditOnPos && handleItemPriceInput(item.productId, value)} onBlur={() => allowPriceEditOnPos && handleItemPriceBlur(item)} selectTextOnFocus={allowPriceEditOnPos} keyboardType="decimal-pad" style={{ flex: 1, minHeight: 40, color: C.text.primary, backgroundColor: C.bg.hover, borderRadius: 9, paddingHorizontal: 8, textAlign: "right", fontWeight: "800", opacity: allowPriceEditOnPos ? 1 : 0.65 }} /></View></View>)}</View>}
 
               <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
                 <TouchableOpacity onPress={openCustomerPicker} style={{ flex: 1, minHeight: 48, borderRadius: 13, backgroundColor: C.bg.card, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 }}><User size={16} color={C.text.primary} /><Text style={{ color: C.text.primary, fontSize: 12, fontWeight: "800" }}>Customer</Text></TouchableOpacity>

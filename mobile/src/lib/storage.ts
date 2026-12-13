@@ -7,7 +7,8 @@ const KEYS = {
   fiscalizationEnabled: "fiscalizationEnabled",
   showStockOnPos: "showStockOnPos",
   blockOutOfStock: "blockOutOfStock",
-  showSaleDateOnPos: "showSaleDateOnPos"
+  showSaleDateOnPos: "showSaleDateOnPos",
+  allowPriceEditOnPos: "allowPriceEditOnPos"
 } as const;
 
 export const DEFAULT_QUICK_TENDERS: Record<string, number[]> = {
@@ -131,4 +132,13 @@ export async function getShowSaleDateOnPos(companyId: number): Promise<boolean> 
 
 export async function setShowSaleDateOnPos(companyId: number, enabled: boolean): Promise<void> {
   await AsyncStorage.setItem(`${KEYS.showSaleDateOnPos}:${companyId}`, enabled ? "true" : "false");
+}
+
+export async function getAllowPriceEditOnPos(companyId: number): Promise<boolean> {
+  const raw = await AsyncStorage.getItem(`${KEYS.allowPriceEditOnPos}:${companyId}`);
+  return raw !== "false";
+}
+
+export async function setAllowPriceEditOnPos(companyId: number, enabled: boolean): Promise<void> {
+  await AsyncStorage.setItem(`${KEYS.allowPriceEditOnPos}:${companyId}`, enabled ? "true" : "false");
 }

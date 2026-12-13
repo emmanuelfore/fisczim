@@ -791,6 +791,13 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   const total = Math.max(0, subtotal + taxAmount - orderDiscount);
   const isEditingItemPrice = focusedPriceProductId !== null;
 
+  const openCustomerPicker = () => {
+    // Android only supports one native Modal window reliably at a time.
+    setCustomerSearch("");
+    setShowCheckout(false);
+    setTimeout(() => setShowCustomerPicker(true), 120);
+  };
+
   // Keep tendered amount aligned when checkout totals change from currency or price edits.
   useEffect(() => {
     if (showCheckout && !isAmountFocused) {
@@ -2759,7 +2766,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
 
       {/* ── CHECKOUT MODAL ─────────────────────────────────────────────────── */}
       <Modal visible={showCheckout} transparent animationType="slide" onRequestClose={() => setShowCheckout(false)}>
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"}
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.8)", justifyContent: "flex-end" }}>
           <View style={{
             backgroundColor: C.bg.base, borderTopLeftRadius: 32, borderTopRightRadius: 32,
@@ -2786,17 +2793,15 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
             </View>
 
             <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}
-              keyboardShouldPersistTaps="handled"
+              keyboardShouldPersistTaps="always"
+              keyboardDismissMode="none"
               contentContainerStyle={{ padding: 18, paddingTop: 12, paddingBottom: 118 }}>
               <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10, marginTop: 6 }}>
                 Order Summary
               </Text>
               <TouchableOpacity
                 activeOpacity={0.85}
-                onPress={() => {
-                  setCustomerSearch("");
-                  setShowCustomerPicker(true);
-                }}
+                onPress={openCustomerPicker}
                 style={{
                   backgroundColor: C.bg.card, borderRadius: 16, borderWidth: 1, borderColor: C.border.default,
                   padding: 14, marginBottom: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between",
@@ -3340,9 +3345,9 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       </Modal>
 
       {/* ── CUSTOMER PICKER MODAL ──────────────────────────────────────────── */}
-      <Modal visible={showCustomerPicker} transparent animationType="slide" onRequestClose={() => setShowCustomerPicker(false)}>
+      <Modal visible={showCustomerPicker} transparent animationType="slide" onRequestClose={() => { setShowCustomerPicker(false); setTimeout(() => setShowCheckout(true), 120); }}>
         <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.8)", justifyContent: "flex-end" }}
         >
           <View style={{
@@ -3401,7 +3406,11 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                 const isDefault = item.id === defaultCustomerId;
                 return (
                   <TouchableOpacity
-                    onPress={() => { setSelectedCustomerId(item.id); setShowCustomerPicker(false); }}
+                    onPress={() => {
+                      setSelectedCustomerId(item.id);
+                      setShowCustomerPicker(false);
+                      setTimeout(() => setShowCheckout(true), 120);
+                    }}
                     style={{
                       padding: 14, borderRadius: 16, marginBottom: 8,
                       flexDirection: "row", alignItems: "center", borderWidth: 1,
@@ -4353,4 +4362,3 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     </View>
   );
 }
-

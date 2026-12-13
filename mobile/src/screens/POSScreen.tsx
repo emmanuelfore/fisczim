@@ -390,6 +390,16 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
     setShowCheckout(false);
     setTimeout(() => setShowQuickTenderSettings(true), 140);
   };
+  const appendTenderKey = (key: string) => {
+    if (key === "clear") return setPaidAmount("");
+    if (key === "backspace") return setPaidAmount((value) => value.slice(0, -1));
+    setPaidAmount((value) => {
+      const current = value.replace(",", ".");
+      if (key === "." && current.includes(".")) return value;
+      if (current === "0" && key !== ".") return key;
+      return `${value}${key}`;
+    });
+  };
   const [saleDate, setSaleDate] = useState(formatLocalDateInput());
   const [showSaleDatePicker, setShowSaleDatePicker] = useState(false);
   const [datePickerMonth, setDatePickerMonth] = useState(() => {
@@ -2904,8 +2914,25 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
 
               {paymentMethod === "CASH" && <>
                 <View style={{ flexDirection: "row", gap: 8, marginBottom: 8 }}>
-                  <View style={{ flex: 1, minHeight: 58, borderRadius: 13, backgroundColor: C.bg.card, borderWidth: 2, borderColor: isAmountFocused ? C.amber.primary : C.border.default, paddingHorizontal: 12, justifyContent: "center" }}><Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "800" }}>Amount received</Text><View style={{ flexDirection: "row", alignItems: "center" }}><Text style={{ color: C.text.primary, fontSize: 16, fontWeight: "800" }}>{currencyInfo.symbol}</Text><NativeTextInput value={paidAmount} onChangeText={(value) => setPaidAmount(value.replace(/[^0-9.,]/g, ""))} onFocus={() => setIsAmountFocused(true)} onBlur={() => setIsAmountFocused(false)} selectTextOnFocus keyboardType="decimal-pad" returnKeyType="done" blurOnSubmit={false} autoCorrect={false} autoCapitalize="none" style={{ flex: 1, color: C.text.primary, fontSize: 20, fontWeight: "900", paddingVertical: 2, marginLeft: 5 }} /></View></View>
+                  <View style={{ flex: 1, minHeight: 58, borderRadius: 13, backgroundColor: C.bg.card, borderWidth: 2, borderColor: isAmountFocused ? C.amber.primary : C.border.default, paddingHorizontal: 12, justifyContent: "center" }}><Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "800" }}>Amount received</Text><View style={{ flexDirection: "row", alignItems: "center" }}><Text style={{ color: C.text.primary, fontSize: 16, fontWeight: "800" }}>{currencyInfo.symbol}</Text><NativeTextInput value={paidAmount} onChangeText={(value) => setPaidAmount(value.replace(/[^0-9.,]/g, ""))} onFocus={() => setIsAmountFocused(true)} onBlur={() => setIsAmountFocused(false)} selectTextOnFocus showSoftInputOnFocus={false} keyboardType="decimal-pad" returnKeyType="done" blurOnSubmit={false} autoCorrect={false} autoCapitalize="none" style={{ flex: 1, color: C.text.primary, fontSize: 20, fontWeight: "900", paddingVertical: 2, marginLeft: 5 }} /></View></View>
                   <View style={{ width: 118, minHeight: 58, borderRadius: 13, backgroundColor: C.bg.card, paddingHorizontal: 10, justifyContent: "center" }}><Text style={{ color: stillOwedMinor ? C.status.error : C.status.success, fontSize: 10, fontWeight: "800" }}>{stillOwedMinor ? "Still owed" : "Change due"}</Text><Text style={{ color: stillOwedMinor ? C.status.error : C.status.success, fontSize: 16, fontWeight: "900", marginTop: 4 }}>{formatMinorUnits(stillOwedMinor || tenderChangeMinor, currencyInfo.symbol)}</Text></View>
+                </View>
+                <View style={{ marginBottom: 8 }}>
+                  <View style={{ flexDirection: "row", gap: 7, marginBottom: 7 }}>
+                    {["1", "2", "3"].map((key) => <TouchableOpacity key={key} onPress={() => appendTenderKey(key)} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.card, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.text.primary, fontSize: 17, fontWeight: "800" }}>{key}</Text></TouchableOpacity>)}
+                  </View>
+                  <View style={{ flexDirection: "row", gap: 7, marginBottom: 7 }}>
+                    {["4", "5", "6"].map((key) => <TouchableOpacity key={key} onPress={() => appendTenderKey(key)} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.card, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.text.primary, fontSize: 17, fontWeight: "800" }}>{key}</Text></TouchableOpacity>)}
+                  </View>
+                  <View style={{ flexDirection: "row", gap: 7, marginBottom: 7 }}>
+                    {["7", "8", "9"].map((key) => <TouchableOpacity key={key} onPress={() => appendTenderKey(key)} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.card, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.text.primary, fontSize: 17, fontWeight: "800" }}>{key}</Text></TouchableOpacity>)}
+                  </View>
+                  <View style={{ flexDirection: "row", gap: 7 }}>
+                    <TouchableOpacity onPress={() => appendTenderKey("clear")} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.hover, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.text.secondary, fontSize: 12, fontWeight: "800" }}>Clear</Text></TouchableOpacity>
+                    <TouchableOpacity onPress={() => appendTenderKey("0")} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.card, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.text.primary, fontSize: 17, fontWeight: "800" }}>0</Text></TouchableOpacity>
+                    <TouchableOpacity onPress={() => appendTenderKey(".")} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.card, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.text.primary, fontSize: 17, fontWeight: "800" }}>.</Text></TouchableOpacity>
+                    <TouchableOpacity onPress={() => appendTenderKey("backspace")} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.hover, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.text.secondary, fontSize: 16, fontWeight: "800" }}>⌫</Text></TouchableOpacity>
+                  </View>
                 </View>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7, paddingBottom: 10 }}>
                   <TouchableOpacity onPress={openQuickTenderSettings} style={{ width: 46, height: 42, borderRadius: 11, borderWidth: 1, borderStyle: "dashed", borderColor: C.text.secondary, alignItems: "center", justifyContent: "center" }}><Settings size={17} color={C.text.secondary} /></TouchableOpacity>

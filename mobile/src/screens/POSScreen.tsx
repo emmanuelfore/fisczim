@@ -12,6 +12,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
+  TextInput as NativeTextInput,
   Alert,
   Animated,
   Easing,
@@ -2885,7 +2886,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
 
               {paymentMethod === "CASH" && <>
                 <View style={{ flexDirection: "row", gap: 8, marginBottom: 8 }}>
-                  <View style={{ flex: 1, minHeight: 58, borderRadius: 13, backgroundColor: C.bg.card, borderWidth: 2, borderColor: isAmountFocused ? C.amber.primary : C.border.default, paddingHorizontal: 12, justifyContent: "center" }}><Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "800" }}>Amount received</Text><View style={{ flexDirection: "row", alignItems: "center" }}><Text style={{ color: C.text.primary, fontSize: 16, fontWeight: "800" }}>{currencyInfo.symbol}</Text><TextInput value={paidAmount} onChangeText={(value) => setPaidAmount(value.replace(/[^0-9.,]/g, ""))} onFocus={() => setIsAmountFocused(true)} onBlur={() => setIsAmountFocused(false)} selectTextOnFocus keyboardType="decimal-pad" style={{ flex: 1, color: C.text.primary, fontSize: 20, fontWeight: "900", paddingVertical: 2, marginLeft: 5 }} /></View></View>
+                  <View style={{ flex: 1, minHeight: 58, borderRadius: 13, backgroundColor: C.bg.card, borderWidth: 2, borderColor: isAmountFocused ? C.amber.primary : C.border.default, paddingHorizontal: 12, justifyContent: "center" }}><Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "800" }}>Amount received</Text><View style={{ flexDirection: "row", alignItems: "center" }}><Text style={{ color: C.text.primary, fontSize: 16, fontWeight: "800" }}>{currencyInfo.symbol}</Text><NativeTextInput value={paidAmount} onChangeText={(value) => setPaidAmount(value.replace(/[^0-9.,]/g, ""))} onFocus={() => setIsAmountFocused(true)} onBlur={() => setIsAmountFocused(false)} selectTextOnFocus keyboardType="decimal-pad" returnKeyType="done" blurOnSubmit={false} autoCorrect={false} autoCapitalize="none" style={{ flex: 1, color: C.text.primary, fontSize: 20, fontWeight: "900", paddingVertical: 2, marginLeft: 5 }} /></View></View>
                   <View style={{ width: 118, minHeight: 58, borderRadius: 13, backgroundColor: C.bg.card, paddingHorizontal: 10, justifyContent: "center" }}><Text style={{ color: stillOwedMinor ? C.status.error : C.status.success, fontSize: 10, fontWeight: "800" }}>{stillOwedMinor ? "Still owed" : "Change due"}</Text><Text style={{ color: stillOwedMinor ? C.status.error : C.status.success, fontSize: 16, fontWeight: "900", marginTop: 4 }}>{formatMinorUnits(stillOwedMinor || tenderChangeMinor, currencyInfo.symbol)}</Text></View>
                 </View>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7, paddingBottom: 10 }}>

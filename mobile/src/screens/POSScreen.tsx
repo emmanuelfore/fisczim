@@ -83,6 +83,8 @@ import {
   setShowStockOnPos,
   getBlockOutOfStock,
   setBlockOutOfStock,
+  getShowSaleDateOnPos,
+  setShowSaleDateOnPos,
 } from "../lib/storage";
 import { supabase } from "../lib/supabase";
 import { ManagerPinModal } from "../ui/ManagerPinModal";
@@ -381,6 +383,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   const [fiscalizationEnabled, setFiscalizationEnabledState] = useState<boolean>(true);
   const [showStockOnPos, setShowStockOnPosState] = useState<boolean>(true);
   const [blockOutOfStock, setBlockOutOfStockState] = useState<boolean>(false);
+  const [showSaleDateOnPos, setShowSaleDateOnPosState] = useState<boolean>(true);
   const [viewMode, setViewMode] = useState<"list" | "grid">(isTablet || isWide ? "grid" : "list");
 
   useEffect(() => {
@@ -389,12 +392,14 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       getFiscalizationEnabled(companyId),
       getShowStockOnPos(companyId),
       getBlockOutOfStock(companyId),
+      getShowSaleDateOnPos(companyId),
     ])
-      .then(([fiscalEnabled, stockEnabled, blockStock]) => {
+      .then(([fiscalEnabled, stockEnabled, blockStock, saleDateEnabled]) => {
         if (active) {
           setFiscalizationEnabledState(fiscalEnabled);
           setShowStockOnPosState(stockEnabled);
           setBlockOutOfStockState(blockStock);
+          setShowSaleDateOnPosState(saleDateEnabled);
         }
       })
       .catch(() => {});
@@ -425,6 +430,15 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     setBlockOutOfStockState((prev) => {
       const next = typeof nextValue === "boolean" ? nextValue : !prev;
       setBlockOutOfStock(companyId, next).catch(() => {});
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      return next;
+    });
+  };
+
+  const toggleShowSaleDateOnPos = (nextValue?: boolean) => {
+    setShowSaleDateOnPosState((prev) => {
+      const next = typeof nextValue === "boolean" ? nextValue : !prev;
+      setShowSaleDateOnPos(companyId, next).catch(() => {});
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       return next;
     });
@@ -3008,6 +3022,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
               </>
               )}
 
+              {showSaleDateOnPos && <>
               <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>
                 Sale Date
               </Text>
@@ -3169,6 +3184,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                   </View>
 </View>
             )}
+              </>}
 
               {/*
               <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>
@@ -3194,6 +3210,29 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                 </View>
               </View>
               */}
+
+              {/* Amount received stays above the fold for reliable mobile entry. */}
+              <View style={{ marginBottom: 12 }}>
+                <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1, marginBottom: 7 }}>
+                  Amount Received
+                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: C.bg.hover, borderWidth: 2, borderColor: isAmountFocused ? C.amber.primary : C.border.default, borderRadius: 14, paddingHorizontal: 12, minHeight: 54 }}>
+                  <Text style={{ color: C.text.secondary, fontSize: 19, marginRight: 6 }}>{currencyInfo.symbol}</Text>
+                  <TextInput
+                    style={{ flex: 1, color: C.text.primary, fontSize: 22, fontWeight: "800", paddingVertical: 8 }}
+                    placeholder={(total * currencyInfo.rate).toFixed(2)}
+                    placeholderTextColor={C.text.secondary}
+                    value={paidAmount}
+                    onChangeText={setPaidAmount}
+                    keyboardType="decimal-pad"
+                    onFocus={() => setIsAmountFocused(true)}
+                    onBlur={() => setIsAmountFocused(false)}
+                    returnKeyType="done"
+                    blurOnSubmit={false}
+                  />
+                </View>
+                <Text style={{ color: C.text.secondary, fontSize: 11, marginTop: 5 }}>Due: {fmt(total)}</Text>
+              </View>
 
               {/* Currency Selector */}
               <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>
@@ -3255,7 +3294,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                 );
               })()}
 
-              <View style={{ marginBottom: 12 }}>
+              {false && <View style={{ marginBottom: 12 }}>
                   <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>
                     Amount Received
                   </Text>
@@ -3293,7 +3332,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                       </Text>
                     )}
                   </View>
-                </View>
+                </View>}
             </ScrollView>
 
             {!isEditingItemPrice && (
@@ -4254,6 +4293,35 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                     onValueChange={(val) => toggleShowStockOnPos(val)}
                     trackColor={{ false: "rgba(255,255,255,0.15)", true: hexAlpha(C.amber.primary, 0.45) }}
                     thumbColor={showStockOnPos ? C.amber.primary : C.text.secondary}
+                  />
+                </TouchableOpacity>
+
+                {/* Sale date visibility toggle */}
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  onPress={() => toggleShowSaleDateOnPos()}
+                  style={{
+                    flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14,
+                    backgroundColor: C.bg.hover, marginBottom: 8
+                  }}>
+                  <View style={{
+                    width: 36, height: 36, borderRadius: 10,
+                    backgroundColor: showSaleDateOnPos ? hexAlpha(C.amber.primary, 0.14) : "rgba(255,255,255,0.05)",
+                    alignItems: "center", justifyContent: "center", marginRight: 14
+                  }}>
+                    <CalendarDays size={18} color={showSaleDateOnPos ? C.amber.primary : C.text.secondary} />
+                  </View>
+                  <View style={{ flex: 1, marginRight: 10 }}>
+                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>Allow Previous Sale Dates</Text>
+                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>
+                      {showSaleDateOnPos ? "Sale date is available at checkout" : "Checkout uses today and saves space"}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={showSaleDateOnPos}
+                    onValueChange={(val) => toggleShowSaleDateOnPos(val)}
+                    trackColor={{ false: "rgba(255,255,255,0.15)", true: hexAlpha(C.amber.primary, 0.45) }}
+                    thumbColor={showSaleDateOnPos ? C.amber.primary : C.text.secondary}
                   />
                 </TouchableOpacity>
 

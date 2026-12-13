@@ -6,7 +6,8 @@ const KEYS = {
   pausedState: "pausedState",
   fiscalizationEnabled: "fiscalizationEnabled",
   showStockOnPos: "showStockOnPos",
-  blockOutOfStock: "blockOutOfStock"
+  blockOutOfStock: "blockOutOfStock",
+  showSaleDateOnPos: "showSaleDateOnPos"
 } as const;
 
 export async function getSelectedCompanyId(): Promise<number | null> {
@@ -96,3 +97,11 @@ export async function setBlockOutOfStock(companyId: number, enabled: boolean): P
   await AsyncStorage.setItem(`${KEYS.blockOutOfStock}:${companyId}`, enabled ? "true" : "false");
 }
 
+export async function getShowSaleDateOnPos(companyId: number): Promise<boolean> {
+  const raw = await AsyncStorage.getItem(`${KEYS.showSaleDateOnPos}:${companyId}`);
+  return raw !== "false";
+}
+
+export async function setShowSaleDateOnPos(companyId: number, enabled: boolean): Promise<void> {
+  await AsyncStorage.setItem(`${KEYS.showSaleDateOnPos}:${companyId}`, enabled ? "true" : "false");
+}

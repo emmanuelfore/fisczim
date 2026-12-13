@@ -21,7 +21,7 @@ import { useTheme, hexAlpha } from "./PremiumColors";
 import { normalizeBusSettings, type BusSettings } from "../lib/busSettings";
 import { normalizeAppMode, type AppMode } from "../lib/appMode";
 
-type ScreenName = "dashboard" | "pos" | "reports" | "profile" | "inventory" | "stockin" | "stockops" | "customers" | "suppliers" | "expenses" | "cashiers" | "stocktake" | "busTicketing";
+type ScreenName = "dashboard" | "pos" | "posSettings" | "reports" | "profile" | "inventory" | "stockin" | "stockops" | "customers" | "suppliers" | "expenses" | "cashiers" | "stocktake" | "busTicketing";
 
 interface BottomTabsProps {
   currentScreen: ScreenName;

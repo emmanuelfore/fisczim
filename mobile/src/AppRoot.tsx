@@ -15,6 +15,7 @@ import { SignUpScreen } from "./screens/SignUpScreen";
 
 import { CompanySelectScreen } from "./screens/CompanySelectScreen";
 import { POSScreen } from "./screens/POSScreen";
+import { POSSettingsScreen } from "./screens/POSSettingsScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { ReportsScreen } from "./screens/ReportsScreen";
 import { ProfileScreen } from "./screens/ProfileScreen";
@@ -40,7 +41,7 @@ import { UpdateBanner } from "./components/UpdateBanner";
 
 type Stage = "boot" | "login" | "signup" | "forgot-password" | "onboarding" | "company" | "main";
 
-type ScreenName = "dashboard" | "pos" | "reports" | "profile" | "inventory" | "stockin" | "stockops" | "customers" | "suppliers" | "expenses" | "cashiers" | "stocktake" | "busTicketing";
+type ScreenName = "dashboard" | "pos" | "posSettings" | "reports" | "profile" | "inventory" | "stockin" | "stockops" | "customers" | "suppliers" | "expenses" | "cashiers" | "stocktake" | "busTicketing";
 
 function getCompanyBusSettings(company: any) {
   return company?.busSettings ?? company?.bus_settings;
@@ -746,8 +747,12 @@ export function AppRoot() {
             companyId={companyId} 
             userName={userName}
             onOpenDrawer={() => setShowDrawer(true)} 
+            onOpenSettings={() => setCurrentScreen("posSettings")}
             openCashCollectionSignal={openCashCollectionSignal}
           />
+        )}
+        {currentScreen === "posSettings" && (
+          <POSSettingsScreen companyId={companyId} onOpenDrawer={() => setShowDrawer(true)} onBack={() => setCurrentScreen("pos")} />
         )}
         {currentScreen === "reports" && (
           effectiveAppMode === "bus_ticketing" ? (

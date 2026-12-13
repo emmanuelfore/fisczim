@@ -57,11 +57,11 @@ import {
   Pause,
   MonitorSmartphone,
   Package,
+  Settings,
   FileText,
   ArrowRight
 } from "lucide-react-native";
 import { usePrinter } from "../hooks/usePrinter";
-import { PrinterSettingsModal } from "../ui/PrinterSettingsModal";
 import { StatusBar } from "expo-status-bar";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { useTheme, hexAlpha } from "../ui/PremiumColors";
@@ -190,6 +190,7 @@ type Props = {
   companyId: number;
   userName?: string;
   onOpenDrawer: () => void;
+  onOpenSettings?: () => void;
   openCashCollectionSignal?: number;
 };
 
@@ -248,7 +249,7 @@ const ProductImage = ({ url, fallbackColor, color }: { url: string; fallbackColo
     />
   );
 };
-export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectionSignal = 0 }: Props) {
+export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, openCashCollectionSignal = 0 }: Props) {
   const insets = useSafeAreaInsets();
   const { theme: C, isDark } = useTheme();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -367,7 +368,6 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   const [holdName, setHoldName] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
-  const [showPrinterSettings, setShowPrinterSettings] = useState(false);
   const { config: printerConfig, print, isPrinting, failedPrints, retryFailedPrints } = usePrinter();
   const { frequent, recordAdd } = useFrequentItems(companyId);
 
@@ -4218,9 +4218,9 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                   </TouchableOpacity>
                 )}
 
-                {/* Printer Settings */}
+                {/* POS Settings */}
                 <TouchableOpacity
-                  onPress={() => { setShowQuickMenu(false); setShowPrinterSettings(true); }}
+                  onPress={() => { setShowQuickMenu(false); onOpenSettings?.(); }}
                   style={{
                     flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14,
                     backgroundColor: C.bg.hover, marginBottom: 8
@@ -4229,155 +4229,13 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                     width: 36, height: 36, borderRadius: 10, backgroundColor: hexAlpha(C.amber.primary, 0.1),
                     alignItems: "center", justifyContent: "center", marginRight: 14
                   }}>
-                    <Printer size={18} color={printerConfig.macAddress || printerConfig.targetPrinter ? C.status.success : C.text.secondary} />
+                    <Settings size={18} color={C.amber.primary} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>Printer</Text>
-                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>
-                      {printerConfig.macAddress || printerConfig.targetPrinter ? "Connected" : "Not connected"}
-                    </Text>
+                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>POS Settings</Text>
+                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>Checkout, inventory and printer settings</Text>
                   </View>
-                  {(!!printerConfig.macAddress || !!printerConfig.targetPrinter) && (
-                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: C.status.success }} />
-                  )}
-                </TouchableOpacity>
-
-                {/* Fiscalisation toggle */}
-                <TouchableOpacity
-                  activeOpacity={0.82}
-                  onPress={() => toggleFiscalization()}
-                  style={{
-                    flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14,
-                    backgroundColor: C.bg.hover, marginBottom: 8
-                  }}>
-                  <View style={{
-                    width: 36, height: 36, borderRadius: 10,
-                    backgroundColor: fiscalizationEnabled
-                      ? hexAlpha(C.status.success, 0.14)
-                      : "rgba(255,255,255,0.05)",
-                    alignItems: "center", justifyContent: "center", marginRight: 14
-                  }}>
-                    {fiscalizationEnabled ? (
-                      <ToggleRight size={20} color={C.status.success} />
-                    ) : (
-                      <ToggleLeft size={20} color={C.text.secondary} />
-                    )}
-                  </View>
-                  <View style={{ flex: 1, marginRight: 10 }}>
-                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>
-                      Fiscalisation
-                    </Text>
-                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>
-                      {fiscalizationEnabled
-                        ? "Enabled — sales are fiscalised"
-                        : "Disabled — non-fiscal receipts"}
-                    </Text>
-                  </View>
-                  <Switch
-                    value={fiscalizationEnabled}
-                    onValueChange={(val) => toggleFiscalization(val)}
-                    trackColor={{ false: "rgba(255,255,255,0.15)", true: hexAlpha(C.status.success, 0.45) }}
-                    thumbColor={fiscalizationEnabled ? C.status.success : C.text.secondary}
-                  />
-                </TouchableOpacity>
-
-                {/* Stock Quantity display toggle */}
-                <TouchableOpacity
-                  activeOpacity={0.82}
-                  onPress={() => toggleShowStockOnPos()}
-                  style={{
-                    flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14,
-                    backgroundColor: C.bg.hover, marginBottom: 8
-                  }}>
-                  <View style={{
-                    width: 36, height: 36, borderRadius: 10,
-                    backgroundColor: showStockOnPos
-                      ? hexAlpha(C.amber.primary, 0.14)
-                      : "rgba(255,255,255,0.05)",
-                    alignItems: "center", justifyContent: "center", marginRight: 14
-                  }}>
-                    <Package size={18} color={showStockOnPos ? C.amber.primary : C.text.secondary} />
-                  </View>
-                  <View style={{ flex: 1, marginRight: 10 }}>
-                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>
-                      Show Stock Quantity
-                    </Text>
-                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>
-                      {showStockOnPos
-                        ? "Stock count visible on POS items"
-                        : "Stock count hidden on POS items"}
-                    </Text>
-                  </View>
-                  <Switch
-                    value={showStockOnPos}
-                    onValueChange={(val) => toggleShowStockOnPos(val)}
-                    trackColor={{ false: "rgba(255,255,255,0.15)", true: hexAlpha(C.amber.primary, 0.45) }}
-                    thumbColor={showStockOnPos ? C.amber.primary : C.text.secondary}
-                  />
-                </TouchableOpacity>
-
-                {/* Sale date visibility toggle */}
-                <TouchableOpacity
-                  activeOpacity={0.82}
-                  onPress={() => toggleShowSaleDateOnPos()}
-                  style={{
-                    flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14,
-                    backgroundColor: C.bg.hover, marginBottom: 8
-                  }}>
-                  <View style={{
-                    width: 36, height: 36, borderRadius: 10,
-                    backgroundColor: showSaleDateOnPos ? hexAlpha(C.amber.primary, 0.14) : "rgba(255,255,255,0.05)",
-                    alignItems: "center", justifyContent: "center", marginRight: 14
-                  }}>
-                    <CalendarDays size={18} color={showSaleDateOnPos ? C.amber.primary : C.text.secondary} />
-                  </View>
-                  <View style={{ flex: 1, marginRight: 10 }}>
-                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>Allow Previous Sale Dates</Text>
-                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>
-                      {showSaleDateOnPos ? "Sale date is available at checkout" : "Checkout uses today and saves space"}
-                    </Text>
-                  </View>
-                  <Switch
-                    value={showSaleDateOnPos}
-                    onValueChange={(val) => toggleShowSaleDateOnPos(val)}
-                    trackColor={{ false: "rgba(255,255,255,0.15)", true: hexAlpha(C.amber.primary, 0.45) }}
-                    thumbColor={showSaleDateOnPos ? C.amber.primary : C.text.secondary}
-                  />
-                </TouchableOpacity>
-
-                {/* Block Out-of-Stock toggle */}
-                <TouchableOpacity
-                  activeOpacity={0.82}
-                  onPress={() => toggleBlockOutOfStock()}
-                  style={{
-                    flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14,
-                    backgroundColor: C.bg.hover, marginBottom: 8
-                  }}>
-                  <View style={{
-                    width: 36, height: 36, borderRadius: 10,
-                    backgroundColor: blockOutOfStock
-                      ? hexAlpha(C.status.error, 0.14)
-                      : "rgba(255,255,255,0.05)",
-                    alignItems: "center", justifyContent: "center", marginRight: 14
-                  }}>
-                    <Package size={18} color={blockOutOfStock ? C.status.error : C.text.secondary} />
-                  </View>
-                  <View style={{ flex: 1, marginRight: 10 }}>
-                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>
-                      Block Out-of-Stock
-                    </Text>
-                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>
-                      {blockOutOfStock
-                        ? "Prevent selling tracked items at 0 stock"
-                        : "Allow selling even at 0 stock"}
-                    </Text>
-                  </View>
-                  <Switch
-                    value={blockOutOfStock}
-                    onValueChange={(val) => toggleBlockOutOfStock(val)}
-                    trackColor={{ false: "rgba(255,255,255,0.15)", true: hexAlpha(C.status.error, 0.45) }}
-                    thumbColor={blockOutOfStock ? C.status.error : C.text.secondary}
-                  />
+                  <ChevronRight size={18} color={C.text.secondary} />
                 </TouchableOpacity>
 
                 {/* Currency toggle */}
@@ -4443,10 +4301,6 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
         </TouchableWithoutFeedback>
       </Modal>
 
-      <PrinterSettingsModal
-        visible={showPrinterSettings}
-        onClose={() => setShowPrinterSettings(false)}
-      />
     </View>
   );
 }

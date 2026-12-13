@@ -24,6 +24,7 @@ import {
   Activity,
   AlertTriangle,
   UserCog,
+  Settings,
 } from "lucide-react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -33,7 +34,7 @@ import { normalizeAppMode, type AppMode } from "../lib/appMode";
 
 import { useTheme, hexAlpha } from "./PremiumColors";
 
-type ScreenName = "dashboard" | "pos" | "reports" | "profile" | "inventory" | "stockin" | "stockops" | "customers" | "suppliers" | "expenses" | "cashiers" | "stocktake" | "busTicketing";
+type ScreenName = "dashboard" | "pos" | "posSettings" | "reports" | "profile" | "inventory" | "stockin" | "stockops" | "customers" | "suppliers" | "expenses" | "cashiers" | "stocktake" | "busTicketing";
 type MenuItem = { icon: any; label: string; id: ScreenName; isMCI?: boolean; section?: string };
 
 interface AppDrawerProps {
@@ -75,6 +76,7 @@ export function AppDrawer({
   const posMenuItems: MenuItem[] = [
     { icon: LayoutDashboard, label: "Dashboard", id: "dashboard", section: "Overview" },
     { icon: Receipt, label: "Sales", id: "pos", section: "Sales" },
+    { icon: Settings, label: "POS Settings", id: "posSettings", section: "Sales" },
     { icon: Users, label: "Customers", id: "customers", section: "Sales" },
     { icon: PieChart, label: "Reports", id: "reports", section: "Sales" },
     { icon: Package, label: "Products", id: "inventory", section: "Inventory" },
@@ -90,6 +92,7 @@ export function AppDrawer({
   const restaurantMenuItems: MenuItem[] = [
     { icon: LayoutDashboard, label: "Dashboard", id: "dashboard", section: "Overview" },
     { icon: Receipt, label: "Restaurant POS", id: "pos", section: "Service" },
+    { icon: Settings, label: "POS Settings", id: "posSettings", section: "Service" },
     { icon: Package, label: "Menu Items", id: "inventory", section: "Service" },
     { icon: Users, label: "Customers", id: "customers", section: "Service" },
     { icon: PieChart, label: "Reports", id: "reports", section: "Reports" },
@@ -114,8 +117,8 @@ export function AppDrawer({
       const allowed = mode === "bus_ticketing"
         ? ["busTicketing", "reports", "profile"]
         : mode === "restaurant"
-          ? ["pos", "reports", "profile"]
-          : ["pos", "stockin", "customers", "profile", "reports"];
+          ? ["pos", "posSettings", "reports", "profile"]
+          : ["pos", "posSettings", "stockin", "customers", "profile", "reports"];
       return allowed.includes(item.id);
     }
 
@@ -123,7 +126,7 @@ export function AppDrawer({
     if (role === "accountant") {
       const allowed = mode === "bus_ticketing"
         ? ["busTicketing", "reports", "profile"]
-        : ["dashboard", "reports", "inventory", "stockin", "stockops", "suppliers", "expenses", "profile", "busTicketing"];
+        : ["dashboard", "reports", "inventory", "stockin", "stockops", "suppliers", "expenses", "posSettings", "profile", "busTicketing"];
       return allowed.includes(item.id);
     }
 

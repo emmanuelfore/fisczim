@@ -185,11 +185,11 @@ export function AppRoot() {
     if (stage !== "main") return;
     const allowedScreens: Record<typeof effectiveAppMode, ScreenName[]> = {
       pos: isCashierRole
-        ? ["pos", "stockin", "customers", "reports", "profile"]
-        : ["dashboard", "pos", "reports", "profile", "inventory", "stockin", "stockops", "customers", "suppliers", "expenses", "cashiers", "stocktake"],
+        ? ["pos", "posSettings", "stockin", "customers", "reports", "profile"]
+        : ["dashboard", "pos", "posSettings", "reports", "profile", "inventory", "stockin", "stockops", "customers", "suppliers", "expenses", "cashiers", "stocktake"],
       restaurant: isCashierRole
-        ? ["pos", "reports", "profile"]
-        : ["dashboard", "pos", "reports", "profile", "inventory", "customers", "expenses", "cashiers"],
+        ? ["pos", "posSettings", "reports", "profile"]
+        : ["dashboard", "pos", "posSettings", "reports", "profile", "inventory", "customers", "expenses", "cashiers"],
       bus_ticketing: ["busTicketing", "reports", "profile"],
     };
     if (!allowedScreens[effectiveAppMode].includes(currentScreen)) {

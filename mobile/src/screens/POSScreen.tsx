@@ -2839,6 +2839,27 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                 </View>
                 <ChevronRight size={18} color={C.text.secondary} />
               </TouchableOpacity>
+              <View style={{ marginBottom: 12 }}>
+                <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1, marginBottom: 7 }}>
+                  Amount Received
+                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: C.bg.hover, borderWidth: 2, borderColor: isAmountFocused ? C.amber.primary : C.border.default, borderRadius: 14, paddingHorizontal: 12, minHeight: 54 }}>
+                  <Text style={{ color: C.text.secondary, fontSize: 19, marginRight: 6 }}>{currencyInfo.symbol}</Text>
+                  <TextInput
+                    style={{ flex: 1, color: C.text.primary, fontSize: 22, fontWeight: "800", paddingVertical: 8 }}
+                    placeholder={(total * currencyInfo.rate).toFixed(2)}
+                    placeholderTextColor={C.text.secondary}
+                    value={paidAmount}
+                    onChangeText={setPaidAmount}
+                    keyboardType="decimal-pad"
+                    onFocus={() => setIsAmountFocused(true)}
+                    onBlur={() => setIsAmountFocused(false)}
+                    returnKeyType="done"
+                    blurOnSubmit={false}
+                  />
+                </View>
+                <Text style={{ color: C.text.secondary, fontSize: 11, marginTop: 5 }}>Due: {fmt(total)}</Text>
+              </View>
               <View style={{
                 backgroundColor: C.bg.card, borderRadius: 20, borderWidth: 1,
                 borderColor: C.border.default, overflow: "hidden", marginBottom: 18,
@@ -3211,8 +3232,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
               </View>
               */}
 
-              {/* Amount received stays above the fold for reliable mobile entry. */}
-              <View style={{ marginBottom: 12 }}>
+              {false && <View style={{ marginBottom: 12 }}>
                 <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1, marginBottom: 7 }}>
                   Amount Received
                 </Text>
@@ -3232,7 +3252,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                   />
                 </View>
                 <Text style={{ color: C.text.secondary, fontSize: 11, marginTop: 5 }}>Due: {fmt(total)}</Text>
-              </View>
+              </View>}
 
               {/* Currency Selector */}
               <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>

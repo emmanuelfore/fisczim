@@ -49,6 +49,11 @@ export const workspaceSections = {
     ["Stock Take", "/inventory/stock-take"],
   ] },
   inventoryReports: { label: "Inventory Reports", pages: [
+    ["Valuation & Summary", "/reports/inventory"],
+    ["Projected Sales", "/inventory/reports/projected-sales"],
+    ["Replenishment", "/inventory/reports/replenishment"],
+    ["Stock Take Reports", "/inventory/reports/stock-takes"],
+    ["Transfer Reports", "/inventory/reports/transfers"],
     ["Stock Overview", "/inventory/reports/overview"],
     ["Transaction Ledger", "/inventory/reports/ledger"],
     ["Past Adjustments", "/inventory/adjustments/report"],

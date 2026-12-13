@@ -170,12 +170,20 @@ class AuthClient {
   }
 
   async login(email: string, password: string, signal?: AbortSignal): Promise<AuthResponse> {
-    const response = await fetch(`${API_URL}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-      signal,
-    });
+    const request = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }), signal };
+    let response: Response;
+    try {
+      response = await fetch(`${API_URL}/api/auth/login`, request);
+    } catch (error) {
+      // Some embedded browsers fail a same-subdomain request before exposing the
+      // response. Retry through the canonical API host; the server explicitly
+      // allows Payroll and Bus Ticketing origins and returns token auth.
+      if (!API_URL && typeof window !== 'undefined' && /^(payroll|busticketing)\.fiscalstack\.co\.zw$/.test(window.location.hostname)) {
+        response = await fetch('https://fiscalstack.co.zw/api/auth/login', request);
+      } else {
+        throw error;
+      }
+    }
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({} as any));

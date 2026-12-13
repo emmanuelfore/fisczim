@@ -1,3 +1,4 @@
+import { isHrPermission, isHrRole } from "../shared/hr-access";
 import { creditCollectionInput, validateCreditCollection, creditCollectionShiftNote } from "./lib/pos-credit.js";
 
 import express, { type Express } from "express";
@@ -5351,6 +5352,20 @@ export async function registerRoutes(
   });
 
   // 2. Add User
+  app.use("/api/companies/:companyId/users", requireAuthOrApiKey, async (req, res, next) => {
+    if (req.hostname !== "payroll.fiscalstack.co.zw" || !["POST", "PATCH"].includes(req.method)) return next();
+    try {
+      if (req.body.role || req.body.ownerGroupScope !== undefined) return res.status(403).json({ message: "Platform roles cannot be assigned from Payroll" });
+      const roleId = req.method === "POST" ? req.body.roleId : req.body.accessRoleId;
+      if (req.method === "POST" || roleId !== undefined) {
+        const [role] = await db.select().from(companyRoles).where(and(eq(companyRoles.id, Number(roleId) || 0), eq(companyRoles.companyId, Number(req.params.companyId)))).limit(1);
+        const permissions = role ? await storage.getRolePermissions(role.id) : [];
+        if (!role || !isHrRole({ ...role, permissions })) return res.status(400).json({ message: "Choose an HR-only role before assigning this user" });
+      }
+      next();
+    } catch { res.status(500).json({ message: "Could not validate HR access" }); }
+  });
+
   app.post("/api/companies/:companyId/users", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
@@ -5370,7 +5385,7 @@ export async function registerRoutes(
       const me = companyUsersList.find(u => u.id === userId);
       const isSuperAdmin = (req as any).user?.isSuperAdmin;
 
-      if (!isSuperAdmin && (!me || (me.role !== 'owner' && me.role !== 'admin'))) {
+      if (!isSuperAdmin && (!me || (me.role !== 'owner' && me.role !== 'admin' && !(await userHasPermission(userId, companyId, 'users.manage', false))))) {
         return res.status(403).json({ message: "Insufficient permissions" });
       }
 
@@ -7445,6 +7460,8 @@ export async function registerRoutes(
     }
   });
 
+  const isPayrollSurface = (req: any) => req.hostname === "payroll.fiscalstack.co.zw";
+  // Apply before role/user handlers, including validation before any mutation.
   app.get("/api/companies/:companyId/access-roles", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
@@ -7474,7 +7491,7 @@ export async function registerRoutes(
         });
       }
 
-      res.json(result);
+      res.json(isPayrollSurface(req) ? result.filter(isHrRole) : result);
     } catch (err: any) {
       res.status(500).json({ message: err.message || "Failed to list access roles" });
     }
@@ -7484,7 +7501,7 @@ export async function registerRoutes(
     try {
       const companyId = Number(req.params.companyId);
       const currentRole = await storage.getCompanyUserRole((req as any).user.id, companyId);
-      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin") {
+      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin" && !(await userHasPermission((req as any).user.id, companyId, "roles.manage", false))) {
         return res.status(403).json({ message: "Insufficient permissions" });
       }
 
@@ -7494,6 +7511,9 @@ export async function registerRoutes(
         permissions: z.array(z.string()).default([]),
       }).parse(req.body);
 
+      if (isPayrollSurface(req) && body.permissions.some(p => !isHrPermission(p))) {
+        return res.status(400).json({ message: "Payroll roles can only contain HR permissions" });
+      }
       // Drop unknown/stale permission keys (e.g. legacy keys no longer in the
       // catalog) instead of failing the whole save.
       body.permissions = body.permissions.filter((p) => ALL_PERMISSION_KEYS.includes(p));
@@ -7510,7 +7530,7 @@ export async function registerRoutes(
       const companyId = Number(req.params.companyId);
       const roleId = Number(req.params.roleId);
       const currentRole = await storage.getCompanyUserRole((req as any).user.id, companyId);
-      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin") {
+      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin" && !(await userHasPermission((req as any).user.id, companyId, "roles.manage", false))) {
         return res.status(403).json({ message: "Insufficient permissions" });
       }
 
@@ -7525,6 +7545,13 @@ export async function registerRoutes(
         body.permissions = body.permissions.filter((p) => ALL_PERMISSION_KEYS.includes(p));
       }
 
+      if (isPayrollSurface(req)) {
+        const [existing] = await db.select().from(companyRoles).where(and(eq(companyRoles.id, roleId), eq(companyRoles.companyId, companyId))).limit(1);
+        const permissions = await storage.getRolePermissions(roleId);
+        if (!existing || !isHrRole({ ...existing, permissions }) || body.permissions?.some(p => !isHrPermission(p))) {
+          return res.status(403).json({ message: "Only HR roles can be edited from Payroll" });
+        }
+      }
       const updated = await storage.updateCompanyRole(roleId, companyId, body);
       res.json(updated);
     } catch (err: any) {
@@ -7537,10 +7564,14 @@ export async function registerRoutes(
       const companyId = Number(req.params.companyId);
       const roleId = Number(req.params.roleId);
       const currentRole = await storage.getCompanyUserRole((req as any).user.id, companyId);
-      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin") {
+      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin" && !(await userHasPermission((req as any).user.id, companyId, "roles.manage", false))) {
         return res.status(403).json({ message: "Insufficient permissions" });
       }
 
+      if (isPayrollSurface(req)) {
+        const role = await storage.getCompanyRole(roleId, companyId);
+        if (!role || !isHrRole(role)) return res.status(403).json({ message: "Only HR roles can be deleted from Payroll" });
+      }
       await storage.deleteCompanyRole(roleId, companyId);
       res.sendStatus(204);
     } catch (err: any) {
@@ -11943,6 +11974,21 @@ export async function registerRoutes(
   });
 
   // Report Routes
+  // Use the same company and owner scope for demand history and current stock.
+  app.get("/api/companies/:companyId/reports/inventory-projection-data", requireAuthOrApiKey, async (req, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const ownerGroupScope = await getUserOwnerGroupScope((req.user as any)?.id);
+      const [stock, movements] = await Promise.all([
+        storage.getStockValuationReport(companyId, ownerGroupScope),
+        storage.getInventoryTransactions(companyId, undefined, ownerGroupScope),
+      ]);
+      res.json({ stock, movements, records: [] });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/companies/:companyId/reports/stock-valuation", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = parseInt(req.params.companyId);

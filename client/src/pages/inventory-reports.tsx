@@ -1,5 +1,7 @@
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useState } from "react";
+import { useActiveCompany } from "@/hooks/use-active-company";
+import { PageHeader } from "@/components/page-header";
 import {
   useStockValuation,
   useStockAdjustmentsReport,
@@ -49,9 +51,10 @@ import { format } from "date-fns";
 import { LoadingRows } from "@/components/ui/page-skeleton";
 
 export default function InventoryReportsPage() {
-  const companyId = parseInt(localStorage.getItem("selectedCompanyId") || "0");
+  const { activeCompanyId } = useActiveCompany();
+  const companyId = activeCompanyId || 0;
   const [searchTerm, setSearchTerm] = useState("");
-  const { data: products, isLoading } = useStockValuation(companyId);
+  const { data: products, isLoading, error } = useStockValuation(companyId);
   const valuationMethod =
     products?.find((p: any) => p.valuationMethod)?.valuationMethod || "WAC";
   const [adjustmentSearch, setAdjustmentSearch] = useState("");
@@ -80,7 +83,7 @@ export default function InventoryReportsPage() {
 
   // Valuation by Product for Chart (top 5)
   const chartData =
-    products?.slice(0, 5).map((p) => ({
+    products?.slice().sort((a, b) => b.totalValuation - a.totalValuation).slice(0, 5).map((p) => ({
       name: p.name,
       value: p.totalValuation,
     })) || [];
@@ -125,7 +128,7 @@ export default function InventoryReportsPage() {
     const csvContent = [
       headers.join(","),
       ...rows.map((row: any[]) =>
-        row.map((cell) => `"${cell || ""}"`).join(","),
+        row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(","),
       ),
     ].join("\n");
 
@@ -140,6 +143,7 @@ export default function InventoryReportsPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const handleExportAdjustmentsCsv = () => {
@@ -169,7 +173,7 @@ export default function InventoryReportsPage() {
     const csvContent = [
       headers.join(","),
       ...rows.map((row: any[]) =>
-        row.map((cell) => `"${cell || ""}"`).join(","),
+        row.map((cell) => `"${String(cell ?? "").replace(/"/g, '""')}"`).join(","),
       ),
     ].join("\n");
 
@@ -184,6 +188,7 @@ export default function InventoryReportsPage() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const filteredAdjustments =
@@ -219,6 +224,8 @@ export default function InventoryReportsPage() {
   return (
     <Layout>
       <div className="space-y-6">
+        <PageHeader title="Inventory Valuation & Summary" subtitle="Review stock value, replenishment warnings, expiring batches and adjustments." />
+        {error && <p role="alert" className="text-destructive">Unable to load inventory valuation. Please reload to try again.</p>}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
             <Button

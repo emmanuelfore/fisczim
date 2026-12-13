@@ -1121,3 +1121,28 @@ describe("company payroll element rules", () => {
     expect(rule.appliesToAll).toBe(false);
   });
 });
+
+describe('payroll launch empty states', () => {
+  test('an unconfigured employer has no fabricated scheduled period', async () => {
+    script('payroll_company_settings', []);
+    script('payroll_runs', []);
+    const { status, body } = await call('GET', '/api/companies/12/payroll/pending-runs');
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ configured: false, count: 0, runs: [], currentPeriod: null });
+  });
+  test('existing unfinished work remains visible without calendar settings', async () => {
+    script('payroll_company_settings', []);
+    script('payroll_runs', [{id:40, status:'DRAFT',periodStart:'2026-12-01',periodEnd:'2026-12-31',payFrequency:'MONTHLY',currency:'USD'}]);
+    const { status, body } = await call('GET', '/api/companies/12/payroll/pending-runs');
+    expect(status).toBe(200);
+    expect(body.count).toBe(1);
+    expect(body.currentPeriod).toBeNull();
+    expect(readParamsFor('payroll_runs')).toContain('12');
+  });
+  test('activity requires payroll approval permission', async () => {
+    state.permissions = new Set(['payroll.view']);
+    const { status } = await call('GET', '/api/companies/12/payroll/operations');
+    expect(status).toBe(403);
+    expect(readSqlFor('audit_logs')).toHaveLength(0);
+  });
+});

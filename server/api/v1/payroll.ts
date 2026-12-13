@@ -6245,8 +6245,9 @@ async function loadPayrollSettings(companyId: number) {
   const [row] = await db.select().from(payrollCompanySettings)
     .where(eq(payrollCompanySettings.companyId, companyId))
     .limit(1);
-  if (!row) return { ...PAYROLL_SETTINGS_FALLBACK };
+  if (!row) return { ...PAYROLL_SETTINGS_FALLBACK, configured: false };
   return {
+    configured: true,
     staffNumberPrefix: row.staffNumberPrefix ?? "",
     staffNumberDigits: Number(row.staffNumberDigits) || PAYROLL_SETTINGS_FALLBACK.staffNumberDigits,
     staffNumberNext: Number(row.staffNumberNext) || 1,
@@ -6354,6 +6355,20 @@ router.patch("/settings", requirePayrollApproval, async (req, res) => {
   }
 });
 
+// HR administrators can inspect delivery readiness and tenant-scoped payroll activity.
+router.get("/operations", requirePayrollApproval, async (req, res) => {
+  try {
+    const companyId = getTargetCompanyId(req);
+    const [company] = await db.select({ emailSettings: companies.emailSettings }).from(companies).where(eq(companies.id, companyId)).limit(1);
+    const settings = company?.emailSettings as { apiKey?: string; fromEmail?: string } | null;
+    const sender = settings?.fromEmail || process.env.PAYROLL_FROM_EMAIL || "";
+    const emailConfigured = Boolean(settings?.apiKey || process.env.RESEND_API_KEY) && Boolean(sender) && !sender.includes("@resend.dev");
+    const activity = await db.select({ id: auditLogs.id, action: auditLogs.action, entityType: auditLogs.entityType, entityId: auditLogs.entityId, createdAt: auditLogs.createdAt })
+      .from(auditLogs).where(and(eq(auditLogs.companyId, companyId), sql`left(${auditLogs.action}, 8) = 'PAYROLL_'`)).orderBy(desc(auditLogs.createdAt)).limit(100);
+    res.json({ emailConfigured, activity });
+  } catch (err: any) { respondPayrollError(res, err); }
+});
+
 // GET /pending-runs - unfinished runs for the header bell and HR dashboard.
 // Due dates come from the company's payroll calendar, not from a hardcoded rule.
 router.get("/pending-runs", async (req, res) => {
@@ -6361,7 +6376,8 @@ router.get("/pending-runs", async (req, res) => {
     const companyId = getTargetCompanyId(req);
     const settings = await loadPayrollSettings(companyId);
     const runs = await listPendingPayrollRuns(companyId, settings);
-    res.json({ runs, count: runs.length, currentPeriod: currentPayPeriod(settings) });
+    res.json({ runs, count: runs.length, configured: settings.configured,
+      currentPeriod: settings.configured ? currentPayPeriod(settings) : null });
   } catch (err: any) {
     respondPayrollError(res, err);
   }

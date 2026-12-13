@@ -11,3 +11,18 @@ html[data-product-scope]:not([data-product-scope="full"]) .admin-sidebar a[aria-
 html[data-product-scope]:not([data-product-scope="full"]) .admin-sidebar [class*="text-[#2563EB]"] { color: hsl(var(--primary)) !important; }
 html[data-product-scope]:not([data-product-scope="full"]) .admin-sidebar .bg-slate-900 { background: hsl(var(--primary) / .2) !important; }
 html[data-product-scope]:not([data-product-scope="full"]) .admin-header [class*="bg-[#2563EB]"] { background: hsl(var(--primary)) !important; }
+/* Payroll keeps its dedicated HR navigation; hide only the shared platform drawer. */
+html[data-product-scope="hr"] .admin-shell > .admin-sidebar { display: none !important; }
+html[data-product-scope="hr"] .admin-shell > div:not(.admin-sidebar) { margin-left: 0 !important; width: 100% !important; }
+html[data-product-scope="hr"] .admin-shell .sidebar-company-switcher { display: none !important; }
+html[data-product-scope="hr"] .hr-product-sidebar { padding-top: 0.25rem; }
+html[data-product-scope="hr"] .hr-dashboard { padding-top: 1.25rem; }
+html[data-product-scope="hr"] .hr-dashboard-logo { filter: drop-shadow(0 3px 8px rgb(101 69 223 / 0.16)); }
+/* Keep the dedicated HR navigation aligned to the Payroll purple palette. */
+html[data-product-scope="hr"] .admin-shell .bg-blue-50\/60 { background-color: #f4efff !important; }
+html[data-product-scope="hr"] .admin-shell .text-blue-700,
+html[data-product-scope="hr"] .admin-shell .text-blue-600 { color: #6545df !important; }
+html[data-product-scope="hr"] .admin-shell .bg-blue-600 { background-color: #6545df !important; }
+html[data-product-scope="hr"] .admin-shell .ring-blue-500\/10 { --tw-ring-color: rgb(101 69 223 / 0.1) !important; }
+html[data-product-scope="hr"] .admin-shell .from-indigo-50 { --tw-gradient-from: #f4efff var(--tw-gradient-from-position) !important; }
+html[data-product-scope="hr"] .admin-shell .to-blue-50 { --tw-gradient-to: #eee8ff var(--tw-gradient-to-position) !important; }

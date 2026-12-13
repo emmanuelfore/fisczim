@@ -1,4 +1,9 @@
+import { usePermissions } from "@/hooks/use-permissions";
+import { useState } from "react";
+import { Layers3, PanelLeftClose, PanelLeftOpen, Menu, LogOut } from "lucide-react";
+import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { isHrOnly } from "@/lib/product-scope";
+import { useAuth } from "@/hooks/use-auth";
 import { Link, useLocation } from "wouter";
 import {
   Users,
@@ -6,6 +11,7 @@ import {
   Banknote,
   FileSpreadsheet,
   Settings,
+  UserCog,
   PieChart,
   Briefcase,
   FileBarChart2,
@@ -31,16 +37,56 @@ const hrNavigation = [
 
 const hrSetupNav = [
   { name: "Settings", href: "/hr/setup", icon: Settings },
+  { name: "Users & Roles", href: "/team-settings", icon: UserCog },
+  { name: "Activity & Support", href: "/hr/operations", icon: ClipboardCheck },
 ];
 
 export function HRLayout({ children }: { children: React.ReactNode }) {
   const [location, setLocation] = useLocation();
   const fa = useFiscalAuthority();
+  const { logout } = useAuth();
+  const { can } = usePermissions();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   const hrReportsNav = [
     { name: `${fa.authorityShortName} Compliance`, href: "/hr/reports/zimra", icon: FileBarChart2 },
     { name: "Statutory Remittances", href: "/hr/reports/remittances", icon: Landmark },
   ];
+
+  const groups = [{ name: "Workspace", items: hrNavigation }, { name: "Administration", items: hrSetupNav.filter(item => item.href === "/team-settings" ? can("users.view") || can("users.manage") : item.href === "/hr/operations" ? can("payroll.approve") : true) }, { name: "Reports", items: hrReportsNav }];
+  const active = [...hrNavigation, ...hrSetupNav, ...hrReportsNav].filter(item => location === item.href || (item.href !== "/hr" && location.startsWith(item.href + "/"))).sort((a, b) => b.href.length - a.href.length)[0];
+  const branding = (compact = false) => <Link href="/hr" aria-label="FiscalStack Payroll home" className="flex items-center gap-3 shrink-0">
+    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#6545df] text-white"><Layers3 size={24} /></span>
+    {!compact && <span className="leading-tight"><b className="text-[23px] tracking-[-1px] text-slate-900">FiscalStack<span className="text-[#6545df]">.</span></b><small className="mt-1 block text-xs tracking-widest text-slate-500">Payroll</small></span>}
+  </Link>;
+  const navigation = (compact = false) => <nav aria-label="HR navigation" className="flex-1 overflow-y-auto px-3 py-5 space-y-6">
+    {groups.map(group => <section key={group.name}>
+      {!compact && <h2 className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-widest text-slate-500">{group.name}</h2>}
+      <div className="space-y-1">{group.items.map(item => <Link key={item.href} href={item.href} onClick={() => setMobileOpen(false)} aria-label={item.name} title={compact ? item.name : undefined} aria-current={active?.href === item.href ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#6545df]", compact && "justify-center", active?.href === item.href ? "bg-[#6545df] text-white" : "text-slate-600 hover:bg-[#f4efff] hover:text-[#6545df]")}>
+        <item.icon size={19} className="shrink-0" />{!compact && <span>{item.name}</span>}
+      </Link>)}</div>
+    </section>)}
+  </nav>;
+  if (isHrOnly) return <div className="min-h-screen bg-[#f8f7fc] text-slate-900">
+    <aside id="hr-desktop-sidebar" className={cn("fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-purple-100 bg-white md:flex", collapsed ? "w-20" : "w-64")}>
+      <div className="flex h-20 shrink-0 items-center px-4 border-b border-purple-100">{branding(collapsed)}</div>
+      {navigation(collapsed)}
+      <button type="button" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed} aria-controls="hr-desktop-sidebar" className="m-3 flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-purple-100 text-[#6545df] hover:bg-purple-50">{collapsed ? <PanelLeftOpen size={20}/> : <><PanelLeftClose size={20}/><span>Collapse sidebar</span></>}</button>
+    </aside>
+    <Sheet open={mobileOpen} onOpenChange={setMobileOpen}><SheetContent side="left" className="flex w-72 flex-col bg-white p-0">
+      <SheetTitle className="sr-only">HR navigation</SheetTitle><SheetDescription className="sr-only">Payroll workspace navigation</SheetDescription>
+      <div className="flex h-20 shrink-0 items-center px-4 border-b border-purple-100">{branding()}</div>{navigation()}
+    </SheetContent></Sheet>
+    <div className={cn("min-w-0", collapsed ? "md:ml-20" : "md:ml-64")}>
+      <header className="sticky top-0 z-30 flex h-20 items-center gap-3 border-b border-purple-100 bg-white px-4 sm:px-6">
+        <button type="button" aria-label="Open HR menu" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)} className="rounded-lg p-2 text-[#6545df] hover:bg-purple-50 md:hidden"><Menu size={22}/></button>
+        <div className="min-w-0 flex-1"><p className="text-xs text-slate-500">HR &amp; Payroll</p><p className="truncate text-lg font-semibold">{active?.name || "Payroll workspace"}</p></div>
+        <button type="button" onClick={() => void logout()} aria-label="Sign out" className="rounded-lg p-2 text-slate-500 hover:bg-purple-50"><LogOut size={20}/></button>
+      </header>
+      <main className="min-w-0 p-4 sm:p-6 lg:p-8">{children}</main>
+    </div>
+  </div>;
 
   function NavItem({ item }: { item: { name: string; href: string; icon: any } }) {
     const isActive = location === item.href || (item.href !== "/hr" && location.startsWith(item.href + "/"));
@@ -60,13 +106,16 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (isHrOnly) return <Layout>{children}</Layout>;
 
   return (
     <Layout>
-      <div className="flex flex-col md:flex-row gap-6 min-h-[calc(100vh-8rem)]">
+      <div className="hr-dashboard relative flex flex-col md:flex-row gap-6 min-h-[calc(100vh-8rem)]">
+        <img src="/logo.svg" alt="FiscalStack" className="hr-dashboard-logo absolute right-6 top-2 hidden sm:block h-8 w-auto object-contain" />
         {/* Sidebar */}
-        <aside className="w-full md:w-56 shrink-0">
+        <aside className="hr-product-sidebar w-full md:w-56 shrink-0">
+          <div className="hidden md:flex h-14 items-center px-3 mb-3">
+            <img src="/logo.svg" alt="FiscalStack" className="h-9 w-auto object-contain" />
+          </div>
           {/* Mobile Navigation */}
           <div className="md:hidden sticky top-4 z-10 mb-4 bg-white/80 backdrop-blur-md rounded-2xl p-4 shadow-sm border border-slate-200">
             <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 py-1 mb-2">HR Menu</h4>
@@ -121,14 +170,6 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
               </nav>
             </div>
 
-            <div className="mt-6 mx-3 px-4 py-5 bg-gradient-to-br from-indigo-50 to-blue-50 dark:from-indigo-950/30 dark:to-blue-950/30 rounded-xl border border-indigo-100 dark:border-indigo-900/50 relative overflow-hidden">
-              <div className="absolute top-0 right-0 -mt-4 -mr-4 w-20 h-20 bg-blue-500/10 rounded-full blur-2xl" />
-              <Briefcase className="h-5 w-5 text-indigo-600 dark:text-indigo-400 mb-2" />
-              <h3 className="font-semibold text-indigo-900 dark:text-indigo-300 text-xs">Need help?</h3>
-              <p className="text-xs text-indigo-700/70 dark:text-indigo-400/70 mt-1 leading-relaxed">
-                Statutory defaults (PAYE tables, NSSA, NEC) are pre-loaded. Review them in Settings before the first payroll run.
-              </p>
-            </div>
           </div>
         </aside>
 
@@ -140,4 +181,3 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
     </Layout>
   );
 }
-

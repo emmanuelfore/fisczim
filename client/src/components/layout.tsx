@@ -1277,10 +1277,11 @@ function WorkspaceShell({
     ? getFinanceSection(location, search)
     : undefined;
   const standardWorkspace = !isCashier && allNavItems === posNavItems;
-  const workspacePage = standardWorkspace && !financeSection ? getWorkspacePage(location) : undefined;
-  const workspaceTabs = workspacePage && navItems.some((item) =>
+  const matchedWorkspacePage = getWorkspacePage(location);
+  const workspacePage = !financeSection && (standardWorkspace || matchedWorkspacePage?.section === "inventoryReports") ? matchedWorkspacePage : undefined;
+  const workspaceTabs = workspacePage && (workspacePage.section === "inventoryReports" || navItems.some((item) =>
     item.children?.some((child) => child.label === workspaceSections[workspacePage.section].label),
-  ) ? workspaceSections[workspacePage.section] : undefined;
+  )) ? workspaceSections[workspacePage.section] : undefined;
   const supplierPages = [
     ["Suppliers", "/suppliers"],
     ["Supplier Bills", financeHref("payable", "/supplier-invoices")],

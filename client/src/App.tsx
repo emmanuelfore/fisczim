@@ -1,3 +1,4 @@
+import HROperations from "@/pages/hr/operations";
 import { Suspense, lazy, useEffect, useRef, useState, Component, type ReactNode } from "react";
 
 const HRPayslips = lazy(() => import("@/pages/hr/payslips"));
@@ -88,6 +89,7 @@ const QuotationsPage = lazy(() => import("@/pages/quotations"));
 const CreateQuotationPage = lazy(() => import("@/pages/create-quotation"));
 const FinancialReportsPage = lazy(() => import("@/pages/financial-reports"));
 const DailySalesLedgerPage = lazy(() => import("@/pages/daily-sales-ledger"));
+const InventoryAnalysisPage = lazy(() => import("@/pages/inventory/reports/analysis"));
 const InventoryReportsPage = lazy(() => import("@/pages/inventory-reports"));
 const RecurringInvoicesPage = lazy(() => import("@/pages/recurring-invoices"));
 const ZimraLogsPage = lazy(() => import("@/pages/zimra-logs"));
@@ -523,6 +525,18 @@ function Router() {
       </Route>
       <Route path="/expenses">
         {() => <ProtectedRoute component={ExpensesPage} />}
+      </Route>
+      <Route path="/inventory/reports/projected-sales">
+        {() => <ProtectedRoute component={InventoryAnalysisPage} />}
+      </Route>
+      <Route path="/inventory/reports/replenishment">
+        {() => <ProtectedRoute component={InventoryAnalysisPage} />}
+      </Route>
+      <Route path="/inventory/reports/stock-takes">
+        {() => <ProtectedRoute component={InventoryAnalysisPage} />}
+      </Route>
+      <Route path="/inventory/reports/transfers">
+        {() => <ProtectedRoute component={InventoryAnalysisPage} />}
       </Route>
       <Route path="/inventory/reports/ledger">
         {() => <ProtectedRoute component={MaterialDocumentLedger} />}
@@ -993,6 +1007,7 @@ function Router() {
       <Route path="/hr">
         {() => <ProtectedRoute component={HRDashboard} />}
       </Route>
+      <Route path="/hr/operations">{() => <ProtectedRoute component={HROperations} />}</Route>
       <Route path="/hr/payroll">
         {() => <ProtectedRoute component={HRPayrollRuns} />}
       </Route>

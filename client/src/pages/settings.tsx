@@ -120,7 +120,6 @@ export default function SettingsPage() {
           fromName: activeCompany.name || ''
         },
         posSettings: activeCompany.posSettings || {
-          fiscalizationEnabled: true,
           terminalId: "",
           receiptHeader: "",
           receiptFooter: "",

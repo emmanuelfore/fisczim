@@ -462,7 +462,6 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
       .then((response) => response.ok ? response.json() : null)
       .then((company) => {
         const settings = company?.posSettings || {};
-        if (typeof settings.fiscalizationEnabled === "boolean") setFiscalizationEnabledState(settings.fiscalizationEnabled);
         if (typeof settings.showStockOnPos === "boolean") setShowStockOnPosState(settings.showStockOnPos);
         if (typeof settings.blockOutOfStock === "boolean") setBlockOutOfStockState(settings.blockOutOfStock);
         if (typeof settings.allowPreviousSaleDates === "boolean") setShowSaleDateOnPosState(settings.allowPreviousSaleDates);

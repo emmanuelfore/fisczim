@@ -129,7 +129,6 @@ export function PosTerminalSettings({
   ];
 
   const posSettings = formData.posSettings || {
-    fiscalizationEnabled: true,
     terminalId: "",
     receiptHeader: "",
     receiptFooter: "",
@@ -660,19 +659,6 @@ export function PosTerminalSettings({
 
             <Card className="card-depth border-none">
               <CardContent className="pt-6 space-y-6">
-                <div className="flex items-center justify-between p-4 bg-slate-50/50 rounded-2xl border border-slate-100">
-                  <div className="space-y-0.5">
-                    <Label className="font-bold text-slate-700">Fiscalisation</Label>
-                    <p className="text-xs text-slate-500">
-                      Send POS sales for fiscal processing when enabled.
-                    </p>
-                  </div>
-                  <Switch
-                    checked={posSettings.fiscalizationEnabled !== false}
-                    onCheckedChange={(v) => updatePosSetting("fiscalizationEnabled", v)}
-                  />
-                </div>
-
                 <div className="space-y-2">
                   <Label className="text-xs font-bold uppercase tracking-wider text-slate-500">
                     Default POS Customer

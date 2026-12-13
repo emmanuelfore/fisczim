@@ -45,7 +45,6 @@ export function POSSettingsScreen({ companyId, userRole, onOpenDrawer, onBack }:
       .then((company) => {
         const settings = company?.posSettings || {};
         setRemoteSettings(settings);
-        if (typeof settings.fiscalizationEnabled === "boolean") setFiscalization(settings.fiscalizationEnabled);
         if (typeof settings.showStockOnPos === "boolean") setStock(settings.showStockOnPos);
         if (typeof settings.blockOutOfStock === "boolean") setBlockStock(settings.blockOutOfStock);
         if (typeof settings.allowPreviousSaleDates === "boolean") setSaleDate(settings.allowPreviousSaleDates);
@@ -77,7 +76,7 @@ export function POSSettingsScreen({ companyId, userRole, onOpenDrawer, onBack }:
     </View>
     <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 40 }}>
       <Text style={{ color: C.text.secondary, fontSize: 11, fontWeight: "800", letterSpacing: 1, textTransform: "uppercase", marginBottom: 10 }}>Sales</Text>
-      {row(<ToggleRight size={20} color={C.amber.primary} />, "Fiscalisation", fiscalization ? "Sales are fiscalised" : "Non-fiscal receipts", fiscalization, v => { if (!canEditRemote) return; setFiscalization(v); setFiscalizationEnabled(companyId, v); changeSetting("fiscalizationEnabled", v); })}
+      {row(<ToggleRight size={20} color={C.amber.primary} />, "Fiscalisation", fiscalization ? "This terminal fiscalises sales" : "This terminal uses non-fiscal receipts", fiscalization, v => { setFiscalization(v); setFiscalizationEnabled(companyId, v); })}
       {row(<CalendarDays size={20} color={C.amber.primary} />, "Allow Previous Sale Dates", saleDate ? "Sale date is available at checkout" : "Checkout uses today only", saleDate, v => { if (!canEditRemote) return; setSaleDate(v); setShowSaleDateOnPos(companyId, v); changeSetting("allowPreviousSaleDates", v); })}
       {row(<Receipt size={20} color={C.amber.primary} />, "Allow Unit Price Editing", priceEdit ? "Cashiers can edit item prices" : "Item prices are read-only", priceEdit, v => { if (!canEditRemote) return; setPriceEdit(v); setAllowPriceEditOnPos(companyId, v); changeSetting("allowPriceEditOnPos", v); })}
       <Text style={{ color: C.text.secondary, fontSize: 11, fontWeight: "800", letterSpacing: 1, textTransform: "uppercase", marginTop: 14, marginBottom: 10 }}>Inventory</Text>

@@ -60,11 +60,11 @@ export function POSSettingsScreen({ companyId, userRole, onOpenDrawer, onBack }:
     apiFetch(`/api/companies/${companyId}`, { method: "PATCH", body: JSON.stringify({ posSettings: next }) }).catch(() => {});
   };
 
-  const row = (icon: React.ReactNode, title: string, description: string, value: boolean, change: (v: boolean) => void) => (
+  const row = (icon: React.ReactNode, title: string, description: string, value: boolean, change: (v: boolean) => void, editable = canEditRemote) => (
     <View style={{ flexDirection: "row", alignItems: "center", padding: 15, borderRadius: 16, backgroundColor: C.bg.hover, marginBottom: 10 }}>
       <View style={{ width: 40, height: 40, borderRadius: 12, backgroundColor: value ? hexAlpha(C.amber.primary, 0.14) : C.bg.card, alignItems: "center", justifyContent: "center", marginRight: 13 }}>{icon}</View>
       <View style={{ flex: 1, marginRight: 10 }}><Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "800" }}>{title}</Text><Text style={{ color: C.text.secondary, fontSize: 11, marginTop: 3 }}>{description}</Text></View>
-      <Switch disabled={!canEditRemote} value={value} onValueChange={change} trackColor={{ false: C.border.default, true: hexAlpha(C.amber.primary, 0.45) }} thumbColor={value ? C.amber.primary : C.text.secondary} />
+      <Switch disabled={!editable} value={value} onValueChange={change} trackColor={{ false: C.border.default, true: hexAlpha(C.amber.primary, 0.45) }} thumbColor={value ? C.amber.primary : C.text.secondary} />
     </View>
   );
 
@@ -76,7 +76,7 @@ export function POSSettingsScreen({ companyId, userRole, onOpenDrawer, onBack }:
     </View>
     <ScrollView contentContainerStyle={{ padding: 18, paddingBottom: 40 }}>
       <Text style={{ color: C.text.secondary, fontSize: 11, fontWeight: "800", letterSpacing: 1, textTransform: "uppercase", marginBottom: 10 }}>Sales</Text>
-      {row(<ToggleRight size={20} color={C.amber.primary} />, "Fiscalisation", fiscalization ? "This terminal fiscalises sales" : "This terminal uses non-fiscal receipts", fiscalization, v => { setFiscalization(v); setFiscalizationEnabled(companyId, v); })}
+      {row(<ToggleRight size={20} color={C.amber.primary} />, "Fiscalisation", fiscalization ? "This terminal fiscalises sales" : "This terminal uses non-fiscal receipts", fiscalization, v => { setFiscalization(v); setFiscalizationEnabled(companyId, v); }, true)}
       {row(<CalendarDays size={20} color={C.amber.primary} />, "Allow Previous Sale Dates", saleDate ? "Sale date is available at checkout" : "Checkout uses today only", saleDate, v => { if (!canEditRemote) return; setSaleDate(v); setShowSaleDateOnPos(companyId, v); changeSetting("allowPreviousSaleDates", v); })}
       {row(<Receipt size={20} color={C.amber.primary} />, "Allow Unit Price Editing", priceEdit ? "Cashiers can edit item prices" : "Item prices are read-only", priceEdit, v => { if (!canEditRemote) return; setPriceEdit(v); setAllowPriceEditOnPos(companyId, v); changeSetting("allowPriceEditOnPos", v); })}
       <Text style={{ color: C.text.secondary, fontSize: 11, fontWeight: "800", letterSpacing: 1, textTransform: "uppercase", marginTop: 14, marginBottom: 10 }}>Inventory</Text>

@@ -705,7 +705,9 @@ function formatMoney(
 function invoiceDisplayAmount(invoice: any, field: "subtotal" | "taxAmount" | "total") {
   const amount = Number(invoice?.[field] || 0);
   const rate = Number(invoice?.exchangeRate || 1);
-  return amount / (Number.isFinite(rate) && rate > 0 ? rate : 1);
+  // Invoice monetary columns are stored in the company/base currency. Match
+  // the mobile POS and display the amount in the invoice's recorded currency.
+  return amount * (Number.isFinite(rate) && rate > 0 ? rate : 1);
 }
 
 function paymentStatusLabel(status: "paid" | "partial" | "unpaid") {

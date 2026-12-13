@@ -5,7 +5,7 @@ import { currencyLabel, formatCurrencyAmount } from "@shared/currency";
 function displayInvoiceAmount(invoice: any, value: unknown) {
   const amount = Number(value || 0);
   const rate = Number(invoice?.exchangeRate || 1);
-  return amount / (Number.isFinite(rate) && rate > 0 ? rate : 1);
+  return amount * (Number.isFinite(rate) && rate > 0 ? rate : 1);
 }
 import { isQuotationDocument } from "@shared/quotation-document";
 import { useQuotationLogo } from "@/hooks/use-quotation-logo";

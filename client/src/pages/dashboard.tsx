@@ -65,6 +65,13 @@ function addCurrencyAmount(totals: CurrencyAmounts, code: unknown, amount: unkno
   return totals;
 }
 
+function dashboardInvoiceAmount(invoice: any, value: unknown) {
+  const amount = Number(value || 0);
+  const rate = Number(invoice?.exchangeRate || 1);
+  const converted = amount * (Number.isFinite(rate) && rate > 0 ? rate : 1);
+  return Math.round((converted + Number.EPSILON) * 100) / 100;
+}
+
 function amountLines(amounts: CurrencyAmounts, empty = "No sales yet", includeCodes: string[] = []) {
   const normalizedAmounts = Object.entries(amounts || {}).reduce((acc, [code, amount]) => {
     acc[String(code || "USD").toUpperCase()] = Number(amount || 0);
@@ -416,7 +423,7 @@ export default function Dashboard() {
                         <td className="whitespace-nowrap px-4 py-3"><Link href={`/invoices/${invoice.id}`} className="font-bold text-fs-cobalt hover:underline">{invoice.invoiceNumber || `INV-${invoice.id}`}</Link></td>
                         <td className="px-4 py-3">{invoice.customer?.name || t("Walk In Customer")}</td>
                         <td className="whitespace-nowrap px-4 py-3 text-slate-600">{invoice.issueDate ? new Date(invoice.issueDate).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "–"}</td>
-                        <td className="whitespace-nowrap px-4 py-3 font-semibold">{currency(Number(invoice.total || 0), invoice.currency || "USD")}</td>
+                        <td className="whitespace-nowrap px-4 py-3 font-semibold">{currency(dashboardInvoiceAmount(invoice, invoice.total), invoice.currency || "USD")}</td>
                         <td className="whitespace-nowrap px-4 py-3"><span className={`rounded-full px-2 py-1 text-xs font-bold ${status === "FISCALIZED" ? "bg-emerald-100 text-emerald-800" : status === "PENDING" ? "bg-amber-100 text-amber-900" : status === "FAILED" ? "bg-red-100 text-red-800" : "bg-fs-tint text-fs-cobalt"}`}>{t(status)}</span></td>
                       </tr>
                     );

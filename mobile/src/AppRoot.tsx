@@ -94,6 +94,8 @@ export function AppRoot() {
   const [diagRunning, setDiagRunning] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const explicitLogoutRef = useRef(false);
+  const foregroundRefreshRef = useRef<Promise<any> | null>(null);
+  const lastForegroundRefreshRef = useRef(0);
 
   const runDiagnostics = async () => {
     setDiagRunning(true);
@@ -217,8 +219,13 @@ export function AppRoot() {
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextAppState: AppStateStatus) => {
       if (nextAppState === "active" && stage === "main") {
+        const now = Date.now();
+        if (foregroundRefreshRef.current || now - lastForegroundRefreshRef.current < 30000) return;
+        lastForegroundRefreshRef.current = now;
         console.log("[Sync] App returned to foreground, performing silent refresh...");
-        fetchUser(false).catch(() => {});
+        foregroundRefreshRef.current = fetchUser(false).catch(() => null).finally(() => {
+          foregroundRefreshRef.current = null;
+        });
       }
     });
 

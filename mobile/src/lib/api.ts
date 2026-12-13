@@ -157,7 +157,15 @@ export async function apiFetch(path: string, init?: RequestInit & { timeout?: nu
             setNativeHeader(retryHeaders, "Content-Type", "application/json");
           }
           console.log("[API] Retrying request with refreshed token...");
-          return await fetch(url, nativeRequestInit(init, retryHeaders, init?.signal ?? controller?.signal));
+          // Do not reuse the first request's timeout signal: a slow token refresh
+          // can otherwise abort the retry immediately and leave the screen waiting.
+          const retryController = init?.signal ? null : new AbortController();
+          const retryTimeoutId = retryController ? setTimeout(() => retryController.abort(), timeoutMs) : null;
+          try {
+            return await fetch(url, nativeRequestInit(init, retryHeaders, init?.signal ?? retryController?.signal));
+          } finally {
+            if (retryTimeoutId) clearTimeout(retryTimeoutId);
+          }
         }
       } catch (retryErr) {
         console.error("[API] Retry after 401 failed:", retryErr);

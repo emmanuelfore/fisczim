@@ -6602,7 +6602,9 @@ export class DatabaseStorage implements IStorage {
     ] as any[];
 
     if (branchId) {
-      conditions.push(eq(invoices.branchId, branchId));
+      // Company-level POS invoices may have no branch assigned. They remain
+      // visible to every branch, just like the paginated invoice endpoint.
+      conditions.push(or(eq(invoices.branchId, branchId), isNull(invoices.branchId)));
     }
 
     if (cashierId && cashierId !== 'all') {

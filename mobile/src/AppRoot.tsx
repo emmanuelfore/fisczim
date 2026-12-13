@@ -759,7 +759,7 @@ export function AppRoot() {
           />
         )}
         {currentScreen === "posSettings" && (
-          <POSSettingsScreen companyId={companyId} onOpenDrawer={() => setShowDrawer(true)} onBack={() => setCurrentScreen("pos")} />
+          <POSSettingsScreen companyId={companyId} userRole={userRole} onOpenDrawer={() => setShowDrawer(true)} onBack={() => setCurrentScreen("pos")} />
         )}
         {currentScreen === "reports" && (
           effectiveAppMode === "bus_ticketing" ? (

@@ -13119,7 +13119,10 @@ export async function registerRoutes(
       const companyId = Number(req.params.companyId);
       const userId = (req.user as any)?.id;
       const isSuperAdmin = !!(req.user as any)?.isSuperAdmin;
-      const requestBranchId = getBranchId(req);
+      // Mobile POS sends the selected branch in the validated invoice body.
+      // Prefer the authenticated branch context, but retain that explicit
+      // branch when the session does not carry a branch header.
+      const requestBranchId = getBranchId(req) ?? (input.branchId != null ? Number(input.branchId) : undefined);
       const company = await storage.getCompany(companyId);
 
       // Use invoice, product, or dispatch warehouse dimensions when available.

@@ -57,6 +57,7 @@ import {
   Play,
   Pause,
   MonitorSmartphone,
+  MapPin,
   Package,
   Settings,
   FileText,
@@ -342,7 +343,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
 
   useEffect(() => {
     const branch = branchesData?.length === 1 ? branchesData[0] : undefined;
-    if (!branch?.productCatalogEnabled || selectedBranchId === branch.id) return;
+    if (!branch || selectedBranchId === branch.id) return;
     setInternalBranchId(branch.id);
     void setSelectedBranchId(branch.id);
   }, [branchesData, selectedBranchId]);
@@ -354,6 +355,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
     refresh: refreshProducts,
     decrementLocalStock
   } = useProducts(companyId, selectedBranchId);
+  const selectedBranch = branchesData?.find((branch: any) => branch.id === selectedBranchId) || null;
   const { data: customersData, fromCache: customersFromCache, refresh: refreshCustomers } = useCustomers(companyId);
   const { data: company } = useCompany(companyId);
   const { data: currencies } = useCurrencies(companyId);
@@ -2040,6 +2042,33 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
               </View>
             </TouchableOpacity>
           </View>
+
+          {branchesData && branchesData.length > 0 && (
+            <TouchableOpacity
+              activeOpacity={0.82}
+              onPress={() => setShowBranchPicker(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`Current branch ${selectedBranch?.name || "Select branch"}`}
+              style={{
+                minHeight: 38,
+                paddingHorizontal: 11,
+                borderRadius: 11,
+                backgroundColor: POS_SURFACE_RAISED,
+                borderWidth: 1,
+                borderColor: selectedBranch ? POS_BORDER : hexAlpha(C.amber.primary, 0.45),
+                flexDirection: "row",
+                alignItems: "center",
+                marginBottom: 8,
+              }}
+            >
+              <MapPin size={15} color={selectedBranch ? C.amber.primary : C.status.error} />
+              <Text style={{ flex: 1, color: C.text.primary, fontSize: 12, fontWeight: "800", marginLeft: 7 }} numberOfLines={1}>
+                {selectedBranch?.name || "Select branch"}
+              </Text>
+              <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "800" }}>{branchesData.length > 1 ? "Switch" : "Branch"}</Text>
+              <ChevronRight size={15} color={C.text.secondary} />
+            </TouchableOpacity>
+          )}
 
           {scanFeedback && (
             <View

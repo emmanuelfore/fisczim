@@ -134,7 +134,7 @@ class AuthClient {
   async register(email: string, password: string, name: string): Promise<AuthTokens> {
     const response = await fetch(`${getApiUrl()}/api/auth/register`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: [['Content-Type', 'application/json']],
       body: JSON.stringify({ email, password, name }),
     });
 
@@ -156,7 +156,7 @@ class AuthClient {
   async login(email: string, password: string): Promise<AuthTokens> {
     const response = await fetch(`${getApiUrl()}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: [['Content-Type', 'application/json']],
       body: JSON.stringify({ email, password }),
     });
 
@@ -209,7 +209,7 @@ class AuthClient {
       if (this.refreshToken) {
         await fetch(`${getApiUrl()}/api/auth/logout`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: [['Content-Type', 'application/json']],
           body: JSON.stringify({ refreshToken: this.refreshToken }),
         });
       }
@@ -246,7 +246,7 @@ class AuthClient {
     try {
       const response = await fetch(`${getApiUrl()}/api/auth/refresh`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: [['Content-Type', 'application/json']],
         body: JSON.stringify({ refreshToken: this.refreshToken }),
       });
 
@@ -280,9 +280,7 @@ class AuthClient {
 
     try {
       const response = await fetch(`${getApiUrl()}/api/auth/me`, {
-        headers: {
-          'Authorization': `Bearer ${this.accessToken}`,
-        },
+        headers: [['Authorization', `Bearer ${this.accessToken}`]],
       });
 
       if (!response.ok) {
@@ -313,10 +311,10 @@ class AuthClient {
 
     const response = await fetch(`${getApiUrl()}/api/auth/change-password`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${this.accessToken}`,
-      },
+      headers: [
+        ['Content-Type', 'application/json'],
+        ['Authorization', `Bearer ${this.accessToken}`],
+      ],
       body: JSON.stringify({ currentPassword, newPassword }),
     });
 

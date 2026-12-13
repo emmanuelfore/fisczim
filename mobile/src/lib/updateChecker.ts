@@ -39,7 +39,7 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
     try {
       res = await fetch(`${ENV.apiBaseUrl}/api/mobile/version`, {
         method: "GET",
-        headers: { "Cache-Control": "no-store" },
+        headers: [["Cache-Control", "no-store"]],
         signal: controller.signal,
       });
     } finally {

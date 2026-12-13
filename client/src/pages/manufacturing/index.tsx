@@ -31,15 +31,28 @@ export default function ManufacturingDashboard() {
   return (
     <Layout>
       <div className="space-y-6 max-w-6xl mx-auto">
-        <div className="flex justify-between items-center">
-          <PageHeader title="Manufacturing Dashboard" subtitle="Overview of production and manufacturing operations" />
-          <div className="flex gap-2">
+        <div className="flex flex-wrap gap-4 justify-between items-center">
+          <PageHeader title="Manufacturing Overview" subtitle="Overview of production and manufacturing operations" />
+          <div className="flex flex-wrap gap-2">
             <Link href="/manufacturing/reports"><Button variant="outline"><BarChart3 className="mr-2 h-4 w-4" /> Reports</Button></Link>
-            <Link href="/manufacturing/standard-costs"><Button variant="outline"><DollarSign className="mr-2 h-4 w-4" /> Standard Costs</Button></Link>
-            <Link href="/manufacturing/mrp"><Button variant="outline"><TrendingUp className="mr-2 h-4 w-4" /> MRP Run</Button></Link>
+            <Link href="/manufacturing/standard-costs"><Button variant="outline"><DollarSign className="mr-2 h-4 w-4" /> Planned Costs</Button></Link>
+            <Link href="/manufacturing/mrp"><Button variant="outline"><TrendingUp className="mr-2 h-4 w-4" /> Check Material Needs</Button></Link>
             <Link href="/manufacturing/production-runs/new"><Button><Wrench className="mr-2 h-4 w-4" /> New Production Run</Button></Link>
           </div>
         </div>
+
+        <Card>
+          <CardHeader><CardTitle>How to get started</CardTitle></CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <ol className="list-decimal pl-5 space-y-2">
+              <li><Link href="/manufacturing/bom" className="font-medium underline">Create a product recipe</Link> — list the materials needed to make one unit.</li>
+              <li><Link href="/manufacturing/production-runs/new" className="font-medium underline">Plan a production run</Link> — choose the recipe and how many units to make.</li>
+              <li><Link href="/manufacturing/mrp" className="font-medium underline">Check material needs</Link> — see whether stock covers your planned runs.</li>
+              <li><Link href="/manufacturing/production-runs" className="font-medium underline">Start and complete the run</Link> — record materials used and the finished quantity.</li>
+            </ol>
+            <p className="text-muted-foreground">For a one-off stock conversion without a saved recipe, use <Link href="/inventory/production" className="underline">Quick Stock Production</Link> to record materials and output together.</p>
+          </CardContent>
+        </Card>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <Card>
@@ -54,32 +67,32 @@ export default function ManufacturingDashboard() {
           </Card>
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total BOMs</CardTitle>
+              <CardTitle className="text-sm font-medium">Product Recipes</CardTitle>
               <ClipboardList className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">{boms?.length || 0}</div>
-              <p className="text-xs text-muted-foreground">Active recipes</p>
+              <p className="text-xs text-muted-foreground">Saved recipes</p>
             </CardContent>
           </Card>
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Work Centers</CardTitle>
+              <CardTitle className="text-sm font-medium">Workstations</CardTitle>
               <Building2 className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">{wcs?.length || 0}</div>
-              <p className="text-xs text-muted-foreground">Operational stations</p>
+              <p className="text-xs text-muted-foreground">Places where production happens</p>
             </CardContent>
           </Card>
           <Card>
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Production Output</CardTitle>
+              <CardTitle className="text-sm font-medium">Completed Runs</CardTitle>
               <Factory className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">
-                {wos?.filter((wo: any) => wo.status === "COMPLETED")?.length || 0}
+                {wos?.filter((wo: any) => ["COMPLETED", "SETTLED"].includes(wo.status))?.length || 0}
               </div>
               <p className="text-xs text-muted-foreground">Completed production runs</p>
             </CardContent>

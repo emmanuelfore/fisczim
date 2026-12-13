@@ -112,7 +112,7 @@ export function AppRoot() {
 
     // Test 2: Can we reach Supabase?
     try {
-      const r = await fetch(`${ENV.supabaseUrl}/rest/v1/`, { method: 'HEAD', headers: { apikey: ENV.supabaseAnonKey } });
+      const r = await fetch(`${ENV.supabaseUrl}/rest/v1/`, { method: 'HEAD', headers: [['apikey', ENV.supabaseAnonKey]] });
       results.push(`✅ Supabase: reachable (${r.status})`);
     } catch (e: any) {
       results.push(`❌ Supabase: ${e.message}`);
@@ -134,7 +134,7 @@ export function AppRoot() {
       results.push(`🔑 Auth token: ${token ? 'present' : 'MISSING'}`);
       if (token) {
         const r = await fetch(`${ENV.apiBaseUrl}/api/companies`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: [['Authorization', `Bearer ${token}`]]
         });
         const body = await r.text().catch(() => '');
         results.push(`✅ API Companies: ${r.status} (${body.length} bytes)`);
@@ -875,4 +875,3 @@ export function AppRoot() {
     </PrinterProvider>
   );
 }
-

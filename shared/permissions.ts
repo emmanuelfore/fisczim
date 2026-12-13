@@ -646,6 +646,9 @@ export const NAV_PERMISSION_MAP: Record<string, PermissionKey | PermissionKey[]>
 
   // ─── Bus Ticketing ────────────────────────────────────────────────────────────
   "/bus/dashboard": "nav.bus",
+  "/bus/tracking": "nav.bus",
+  "/bus/tickets": "nav.bus",
+  "/bus/trip-performance": "nav.bus",
   "/bus/trips": "nav.bus",
   "/bus/fleet": "nav.bus",
   "/bus/conductors": "nav.bus",

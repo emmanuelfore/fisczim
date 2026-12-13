@@ -1,3 +1,4 @@
+import { isHrOnly } from "@/lib/product-scope";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -94,9 +95,10 @@ export default function HRDashboard() {
   return (
     <HRLayout>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">HR Dashboard</h1>
-          <p className="text-muted-foreground">Live overview of your HR & Payroll metrics.</p>
+        <div className={isHrOnly ? "product-dashboard-hero" : undefined}>
+          {isHrOnly && <p className="mb-2 text-sm font-semibold uppercase tracking-widest">FiscalStack Payroll</p>}
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{isHrOnly ? "People & payroll overview" : "HR Dashboard"}</h1>
+          <p className="text-muted-foreground">Your employees, pay runs, leave requests and month-end readiness in one place.</p>
         </div>
 
         {isLoading ? (

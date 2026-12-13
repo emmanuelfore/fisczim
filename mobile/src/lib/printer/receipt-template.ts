@@ -237,7 +237,7 @@ export class ReceiptTemplate {
     encoder.tableRow(`TOT:`, `${invoice.currency || "USD"} ${Number(invoice.total).toFixed(2)}`, width);
     encoder.bold(false);
     
-    encoder.tableRow(`PAID:`, `${invoice.currency || "USD"} ${Number(invoice.paymentAmount || invoice.total).toFixed(2)}`, width);
+    encoder.tableRow(`PAID:`, `${invoice.currency || "USD"} ${Number(invoice.paymentMethod === "CREDIT" ? 0 : (invoice.paymentAmount ?? invoice.total)).toFixed(2)}`, width);
     encoder.tableRow(`CHG:`, `${invoice.currency || "USD"} ${Number(invoice.change || 0).toFixed(2)}`, width);
 
     encoder.separator(width);

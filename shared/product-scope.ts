@@ -10,7 +10,7 @@
  * existing deployment keeps the surface it has today.
  */
 
-export type ProductScope = "full" | "hr";
+export type ProductScope = "full" | "hr" | "bus";
 
 export const DEFAULT_PRODUCT_SCOPE: ProductScope = "full";
 
@@ -40,12 +40,13 @@ const HR_SHARED_PATHS = [
 const HR_PATH_PREFIXES = ["/hr", "/payroll"];
 
 /**
- * Reads a scope out of an environment value. Anything other than "hr" —
+ * Reads a scope out of an environment value. Anything other than "hr" or "bus" —
  * including "", undefined and typos — resolves to "full", because widening the
  * gate by accident would hide modules from a live deployment.
  */
 export function resolveProductScope(value?: string | null): ProductScope {
-  return (value || "").trim().toLowerCase() === "hr" ? "hr" : DEFAULT_PRODUCT_SCOPE;
+  const scope = (value || "").trim().toLowerCase();
+  return scope === "hr" || scope === "bus" ? scope : DEFAULT_PRODUCT_SCOPE;
 }
 
 /**
@@ -65,4 +66,25 @@ function stripQuery(path: string): string {
   const base = (path || "/").split("?")[0].split("#")[0];
   const trimmed = base.replace(/\/+$/, "");
   return trimmed === "" ? "/" : trimmed;
+}
+
+/** Runtime host selection keeps a single app build focused on each product. */
+export function resolveHostProductScope(hostname: string, fallback?: string): ProductScope {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  if (host === "payroll.fiscalstack.co.zw") return "hr";
+  if (host === "busticketing.fiscalstack.co.zw") return "bus";
+  return resolveProductScope(fallback);
+}
+export function isProductSurfacePath(scope: ProductScope, path: string): boolean {
+  if (scope === "full") return true;
+  const clean = stripQuery(path);
+  // The general approval inbox mixes unrelated business modules.
+  if (clean === "/approvals") return false;
+  if (scope === "hr") return isHrSurfacePath(path);
+  return HR_SHARED_PATHS.includes(clean) || clean === "/bus" || clean.startsWith("/bus/");
+}
+export function isProductSettingsTab(scope: ProductScope, tab: string): boolean {
+  if (scope === "full") return true;
+  const common = ["profile", "branches", "security", "currencies", "language", "communication"];
+  return common.includes(tab) || (scope === "hr" ? ["banking", "cost-centers"].includes(tab) : tab === "bus-ticketing");
 }

@@ -1,60 +1,55 @@
-diff --git a/node_modules/react-native-thermal-printer/android/.gradle/6.5/executionHistory/executionHistory.bin b/node_modules/react-native-thermal-printer/android/.gradle/6.5/executionHistory/executionHistory.bin
-deleted file mode 100644
-index cce31fe..0000000
-Binary files a/node_modules/react-native-thermal-printer/android/.gradle/6.5/executionHistory/executionHistory.bin and /dev/null differ
-diff --git a/node_modules/react-native-thermal-printer/android/.gradle/6.5/executionHistory/executionHistory.lock b/node_modules/react-native-thermal-printer/android/.gradle/6.5/executionHistory/executionHistory.lock
-deleted file mode 100644
-index 7461e1d..0000000
-Binary files a/node_modules/react-native-thermal-printer/android/.gradle/6.5/executionHistory/executionHistory.lock and /dev/null differ
-diff --git a/node_modules/react-native-thermal-printer/android/.gradle/6.5/fileContent/fileContent.lock b/node_modules/react-native-thermal-printer/android/.gradle/6.5/fileContent/fileContent.lock
-deleted file mode 100644
-index 6f1224b..0000000
-Binary files a/node_modules/react-native-thermal-printer/android/.gradle/6.5/fileContent/fileContent.lock and /dev/null differ
-diff --git a/node_modules/react-native-thermal-printer/android/.gradle/6.5/fileHashes/fileHashes.bin b/node_modules/react-native-thermal-printer/android/.gradle/6.5/fileHashes/fileHashes.bin
-deleted file mode 100644
-index da104f6..0000000
-Binary files a/node_modules/react-native-thermal-printer/android/.gradle/6.5/fileHashes/fileHashes.bin and /dev/null differ
-diff --git a/node_modules/react-native-thermal-printer/android/.gradle/6.5/fileHashes/fileHashes.lock b/node_modules/react-native-thermal-printer/android/.gradle/6.5/fileHashes/fileHashes.lock
-deleted file mode 100644
-index 39116db..0000000
-Binary files a/node_modules/react-native-thermal-printer/android/.gradle/6.5/fileHashes/fileHashes.lock and /dev/null differ
-diff --git a/node_modules/react-native-thermal-printer/android/.gradle/6.5/fileHashes/resourceHashesCache.bin b/node_modules/react-native-thermal-printer/android/.gradle/6.5/fileHashes/resourceHashesCache.bin
-deleted file mode 100644
-index 772d7b9..0000000
-Binary files a/node_modules/react-native-thermal-printer/android/.gradle/6.5/fileHashes/resourceHashesCache.bin and /dev/null differ
-diff --git a/node_modules/react-native-thermal-printer/android/.gradle/6.5/javaCompile/classAnalysis.bin b/node_modules/react-native-thermal-printer/android/.gradle/6.5/javaCompile/classAnalysis.bin
-deleted file mode 100644
-index 301fda3..0000000
-Binary files a/node_modules/react-native-thermal-printer/android/.gradle/6.5/javaCompile/classAnalysis.bin and /dev/null differ
-diff --git a/node_modules/react-native-thermal-printer/android/.gradle/6.5/javaCompile/jarAnalysis.bin b/node_modules/react-native-thermal-printer/android/.gradle/6.5/javaCompile/jarAnalysis.bin
-deleted file mode 100644
-index 92d92b3..0000000
-Binary files a/node_modules/react-native-thermal-printer/android/.gradle/6.5/javaCompile/jarAnalysis.bin and /dev/null differ
-diff --git a/node_modules/react-native-thermal-printer/android/.gradle/6.5/javaCompile/javaCompile.lock b/node_modules/react-native-thermal-printer/android/.gradle/6.5/javaCompile/javaCompile.lock
-deleted file mode 100644
-index 07c370d..0000000
-Binary files a/node_modules/react-native-thermal-printer/android/.gradle/6.5/javaCompile/javaCompile.lock and /dev/null differ
-diff --git a/node_modules/react-native-thermal-printer/android/.gradle/6.5/javaCompile/taskHistory.bin b/node_modules/react-native-thermal-printer/android/.gradle/6.5/javaCompile/taskHistory.bin
-deleted file mode 100644
-index 0f7e7ff..0000000
-Binary files a/node_modules/react-native-thermal-printer/android/.gradle/6.5/javaCompile/taskHistory.bin and /dev/null differ
-diff --git a/node_modules/react-native-thermal-printer/android/.gradle/6.5/fileChanges/last-build.bin b/node_modules/react-native-thermal-printer/android/.gradle/6.9/fileChanges/last-build.bin
-similarity index 100%
-rename from node_modules/react-native-thermal-printer/android/.gradle/6.5/fileChanges/last-build.bin
-rename to node_modules/react-native-thermal-printer/android/.gradle/6.9/fileChanges/last-build.bin
-diff --git a/node_modules/react-native-thermal-printer/android/.gradle/6.9/fileHashes/fileHashes.lock b/node_modules/react-native-thermal-printer/android/.gradle/6.9/fileHashes/fileHashes.lock
-new file mode 100644
-index 0000000..660cd78
-Binary files /dev/null and b/node_modules/react-native-thermal-printer/android/.gradle/6.9/fileHashes/fileHashes.lock differ
-diff --git a/node_modules/react-native-thermal-printer/android/.gradle/6.5/gc.properties b/node_modules/react-native-thermal-printer/android/.gradle/6.9/gc.properties
-similarity index 100%
-rename from node_modules/react-native-thermal-printer/android/.gradle/6.5/gc.properties
-rename to node_modules/react-native-thermal-printer/android/.gradle/6.9/gc.properties
+diff --git a/node_modules/react-native-thermal-printer/android/build.gradle b/node_modules/react-native-thermal-printer/android/build.gradle
+--- a/node_modules/react-native-thermal-printer/android/build.gradle
++++ b/node_modules/react-native-thermal-printer/android/build.gradle
+@@ -2,7 +2,7 @@
+     if (project == rootProject) {
+         repositories {
+             google()
+-            jcenter()
++            mavenCentral()
+         }
+ 
+         dependencies {
+@@ -18,11 +18,12 @@
+ }
+ 
+ android {
+-    compileSdkVersion safeExtGet('ThermalPrinter_compileSdkVersion', 33)
+-    buildToolsVersion safeExtGet('ThermalPrinter_buildToolsVersion', '33.0.0')
++    namespace "com.reactnativethermalprinter"
++    compileSdkVersion safeExtGet('compileSdkVersion', 37)
++    buildToolsVersion safeExtGet('buildToolsVersion', '37.0.0')
+     defaultConfig {
+-        minSdkVersion safeExtGet('ThermalPrinter_minSdkVersion', 21)
+-        targetSdkVersion safeExtGet('ThermalPrinter_targetSdkVersion', 33)
++        minSdkVersion safeExtGet('minSdkVersion', 24)
++        targetSdkVersion safeExtGet('targetSdkVersion', 36)
+         versionCode 1
+         versionName "1.0"
+ 
+@@ -49,7 +50,7 @@
+         url("$rootDir/../node_modules/react-native/android")
+     }
+     google()
+-    jcenter()
++    mavenCentral()
+     maven { url 'https://www.jitpack.io' }
+ }
+ 
+diff --git a/node_modules/react-native-thermal-printer/android/src/main/AndroidManifest.xml b/node_modules/react-native-thermal-printer/android/src/main/AndroidManifest.xml
+--- a/node_modules/react-native-thermal-printer/android/src/main/AndroidManifest.xml
++++ b/node_modules/react-native-thermal-printer/android/src/main/AndroidManifest.xml
+@@ -1,5 +1,4 @@
+-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+-          package="com.reactnativethermalprinter">
++<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ 
+   <uses-permission android:name="android.permission.INTERNET" />
+   <!-- Request legacy Bluetooth permissions on older devices. -->
 diff --git a/node_modules/react-native-thermal-printer/android/src/main/java/com/reactnativethermalprinter/ThermalPrinterModule.java b/node_modules/react-native-thermal-printer/android/src/main/java/com/reactnativethermalprinter/ThermalPrinterModule.java
-index 335a6d6..870fe58 100644
 --- a/node_modules/react-native-thermal-printer/android/src/main/java/com/reactnativethermalprinter/ThermalPrinterModule.java
 +++ b/node_modules/react-native-thermal-printer/android/src/main/java/com/reactnativethermalprinter/ThermalPrinterModule.java
-@@ -96,6 +96,7 @@ public class ThermalPrinterModule extends ReactContextBaseJavaModule {
+@@ -96,21 +96,66 @@
  
      if (btPrinter == null) {
        this.jsPromise.reject("Connection Error", "Bluetooth Device Not Found");
@@ -62,8 +57,21 @@ index 335a6d6..870fe58 100644
      }
  
      if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(getCurrentActivity(), Manifest.permission.BLUETOOTH) != PackageManager.PERMISSION_GRANTED) {
-@@ -108,9 +109,45 @@ public class ThermalPrinterModule extends ReactContextBaseJavaModule {
+       ActivityCompat.requestPermissions(getCurrentActivity(), new String[]{Manifest.permission.BLUETOOTH}, 1);
++      this.jsPromise.reject("Permission Error", "Bluetooth permission not granted");
++      return;
+     } else if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(getCurrentActivity(), Manifest.permission.BLUETOOTH_ADMIN) != PackageManager.PERMISSION_GRANTED) {
+       ActivityCompat.requestPermissions(getCurrentActivity(), new String[]{Manifest.permission.BLUETOOTH_ADMIN}, 1);
++      this.jsPromise.reject("Permission Error", "Bluetooth admin permission not granted");
++      return;
+     } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(getCurrentActivity(), Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+       ActivityCompat.requestPermissions(getCurrentActivity(), new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 1);
++      this.jsPromise.reject("Permission Error", "Bluetooth connect permission not granted");
++      return;
+     } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && ContextCompat.checkSelfPermission(getCurrentActivity(), Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
        ActivityCompat.requestPermissions(getCurrentActivity(), new String[]{Manifest.permission.BLUETOOTH_SCAN}, 1);
++      this.jsPromise.reject("Permission Error", "Bluetooth scan permission not granted");
++      return;
      } else {
        try {
 +        // First try the standard secure RFCOMM socket (dantsu BluetoothConnection.connect())

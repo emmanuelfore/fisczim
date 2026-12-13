@@ -8,6 +8,12 @@ import { normalizePartnershipSettings, type PartnerSnapshot } from "@shared/part
 import { pdfFontFamily } from "@/lib/pdf-fonts";
 import { resolveMediaUrl } from "@/lib/media";
 
+const invoiceAmount = (invoice: any, value: unknown) => {
+  const amount = Number(value || 0);
+  const rate = Number(invoice?.exchangeRate || 1);
+  return amount / (Number.isFinite(rate) && rate > 0 ? rate : 1);
+};
+
 /**
  * @react-pdf/renderer's <Image> runs in a separate renderer context and
  * cannot fetch relative URLs.  This wrapper ensures the URL is always
@@ -774,26 +780,26 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
 
                         <View style={styles.totalRow}>
                             <Text>Total (excl. tax)</Text>
-                            <Text>{Number(invoice.subtotal).toFixed(2)}</Text>
+                            <Text>{invoiceAmount(invoice, invoice.subtotal).toFixed(2)}</Text>
                         </View>
 
                         <View style={styles.totalRow}>
                             <Text>Total VAT</Text>
-                            <Text>{Number(invoice.taxAmount).toFixed(2)}</Text>
+                            <Text>{invoiceAmount(invoice, invoice.taxAmount).toFixed(2)}</Text>
                         </View>
 
                         <View style={styles.totalRow}>
                             <Text>Invoice total, {invoice.currency}</Text>
-                            <Text>{Number(invoice.total).toFixed(2)}</Text>
+                            <Text>{invoiceAmount(invoice, invoice.total).toFixed(2)}</Text>
                         </View>
 
                         <View style={[styles.grandTotal, { borderTopColor: accentColor }]}>
                             <Text>Total amount {company?.vatRegistered ? "(incl. tax)" : ""}</Text>
-                            <Text>{formatCurrencyAmount(Number(invoice.total), invoice.currency)}</Text>
+                            <Text>{formatCurrencyAmount(invoiceAmount(invoice, invoice.total), invoice.currency)}</Text>
                         </View>
                         {itemizedAgencyInvoice && [
-                            { label: "Amount paid", amount: Number(invoice.paidAmount || 0) },
-                            { label: "Balance due", amount: Math.max(0, Number(invoice.total) - Number(invoice.paidAmount || 0)) },
+                            { label: "Amount paid", amount: invoiceAmount(invoice, invoice.paidAmount) },
+                            { label: "Balance due", amount: Math.max(0, invoiceAmount(invoice, invoice.total) - invoiceAmount(invoice, invoice.paidAmount)) },
                         ].map(row => (
                             <View key={row.label} style={[styles.grandTotal, { borderTopColor: accentColor }]}>
                                 <Text>{row.label}</Text><Text>{formatCurrencyAmount(row.amount, invoice.currency)}</Text>

@@ -1,6 +1,10 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./index.css";
+import "./product-theme.css";
+import { productScope, productName, isFocusedProduct } from "./lib/product-scope";
+document.documentElement.dataset.productScope = productScope;
+if (isFocusedProduct) document.title = productName;
 
 // This app uses IndexedDB from the page/POS flow, not a service worker.
 // Remove any worker left behind by older builds without blocking startup.

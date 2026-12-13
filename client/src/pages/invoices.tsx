@@ -182,7 +182,7 @@ export function InvoicePreviewPanel({
   const handleShareWhatsapp = async () => {
     if (!invoice || !company) return;
     const phoneParam = (invoice.customer?.phone || "").replace(/\D/g, "");
-    const text = `Hello ${invoice.customer?.name || "Customer"},\n\nHere is your *Invoice ${invoice.invoiceNumber}* from *${company.tradingName || company.name}*.\n\nTotal: *${currencyLabel(invoice.currency)} ${Number(invoice.total).toFixed(2)}*`;
+    const text = `Hello ${invoice.customer?.name || "Customer"},\n\nHere is your *Invoice ${invoice.invoiceNumber}* from *${company.tradingName || company.name}*.\n\nTotal: *${currencyLabel(invoice.currency)} ${invoiceDisplayAmount(invoice, "total").toFixed(2)}*`;
     try {
       const blob = await pdf(
         <InvoicePDF
@@ -702,6 +702,12 @@ function formatMoney(
   return formatCurrencyAmount(Number(value || 0), currency);
 }
 
+function invoiceDisplayAmount(invoice: any, field: "subtotal" | "taxAmount" | "total") {
+  const amount = Number(invoice?.[field] || 0);
+  const rate = Number(invoice?.exchangeRate || 1);
+  return amount / (Number.isFinite(rate) && rate > 0 ? rate : 1);
+}
+
 function paymentStatusLabel(status: "paid" | "partial" | "unpaid") {
   return status === "paid" ? "Paid" : status === "partial" ? "Partial" : "Open";
 }
@@ -995,9 +1001,9 @@ export default function InvoicesPage() {
         inv.status,
         getPaymentStatus(inv),
         inv.currency || "USD",
-        Number(inv.subtotal || 0).toFixed(2),
-        Number(inv.taxAmount || 0).toFixed(2),
-        Number(inv.total || 0).toFixed(2),
+        invoiceDisplayAmount(inv, "subtotal").toFixed(2),
+        invoiceDisplayAmount(inv, "taxAmount").toFixed(2),
+        invoiceDisplayAmount(inv, "total").toFixed(2),
       ]);
       const csv = [header, ...rows]
         .map((r) =>
@@ -1414,7 +1420,7 @@ export default function InvoicesPage() {
                             </div>
                             <div className="text-right">
                               <span className="font-bold text-[var(--platform-navy,#0F172A)] block">
-                                {formatMoney(invoice.currency, invoice.total)}
+                                {formatMoney(invoice.currency, invoiceDisplayAmount(invoice, "total"))}
                               </span>
                               <DocumentTypePill invoice={invoice} />
                             </div>
@@ -1596,7 +1602,7 @@ export default function InvoicesPage() {
                               {invoice.createdByName || "System"}
                             </td>
                             <td className="whitespace-nowrap px-5 py-4 text-right font-bold text-[var(--platform-navy,#0F172A)]">
-                              {formatMoney(invoice.currency, invoice.total)}
+                              {formatMoney(invoice.currency, invoiceDisplayAmount(invoice, "total"))}
                             </td>
                             <td className="hidden sm:table-cell px-5 py-4">
                               <StatusPill

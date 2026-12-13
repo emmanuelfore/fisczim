@@ -305,6 +305,8 @@ function InvoiceItemRow({ invoiceId, currencyCode, exchangeRate, symbols, items 
   return (
     <View style={styles.itemsList}>
       {items.map((item: any, idx: number) => {
+        // Invoice values are stored in the base currency. Convert them once to
+        // the invoice currency, matching the tendered amount and displayed total.
         const unitPrice = Number(item.unitPrice || 0) * rate;
         const lineTotal = Number(item.lineTotal || 0) * rate;
         const discount = Number(item.discountAmount || 0) * rate;
@@ -807,22 +809,35 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
     return sales.filter((s: any) => (s.cashierName || "Unknown") === cashierFilter);
   }, [sales, cashierFilter, isCashier]);
 
+  const currencyAmount = (code: string, amount: number) =>
+    `${code} ${currencySymbols[code] ? `${currencySymbols[code]} ` : ""}${Number(amount).toFixed(2)}`;
+  const saleAmount = (sale: any) => Number(sale.total || 0) * Number(sale.exchangeRate || 1);
+
   const stats = useMemo(() => {
-    const total = filteredSales.reduce((sum: number, s: any) => sum + Number(s.total || 0), 0);
+    const totals: Record<string, number> = {};
+    filteredSales.forEach((sale: any) => {
+      const currency = String(sale.currency || "USD").toUpperCase();
+      totals[currency] = (totals[currency] || 0) + saleAmount(sale);
+    });
     const count = filteredSales.length;
-    const avg = count > 0 ? total / count : 0;
-    return { total, count, avg };
+    const averages: Record<string, number> = {};
+    Object.entries(totals).forEach(([currency, amount]) => {
+      averages[currency] = count > 0 ? amount / filteredSales.filter((s: any) => String(s.currency || "USD").toUpperCase() === currency).length : 0;
+    });
+    return { totals, averages, count };
   }, [filteredSales]);
 
   const salesByPaymentMethod = useMemo(() => {
-    const breakdown: Record<string, { count: number; total: number }> = {};
+    const breakdown: Record<string, { method: string; currency: string; count: number; total: number }> = {};
     filteredSales.forEach((sale: any) => {
       const key = (sale.paymentMethod || "CASH").toUpperCase();
-      if (!breakdown[key]) breakdown[key] = { count: 0, total: 0 };
-      breakdown[key].count += 1;
-      breakdown[key].total += Number(sale.total || 0);
+      const currency = String(sale.currency || "USD").toUpperCase();
+      const breakdownKey = `${key}:${currency}`;
+      if (!breakdown[breakdownKey]) breakdown[breakdownKey] = { method: key, currency, count: 0, total: 0 };
+      breakdown[breakdownKey].count += 1;
+      breakdown[breakdownKey].total += saleAmount(sale);
     });
-    return Object.entries(breakdown).sort((a, b) => b[1].total - a[1].total);
+    return Object.entries(breakdown).sort((a, b) => b[1].count - a[1].count);
   }, [filteredSales]);
 
   const dailyGroups = useMemo(() => {
@@ -835,7 +850,7 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
 
       const cur = sale.currency || "USD";
       const localTotal = Number(sale.total || 0);
-      groups[dateKey].currencyTotals[cur] = (groups[dateKey].currencyTotals[cur] || 0) + localTotal;
+      groups[dateKey].currencyTotals[cur] = (groups[dateKey].currencyTotals[cur] || 0) + localTotal * Number(sale.exchangeRate || 1);
     });
     return Object.entries(groups).sort(([a], [b]) => b.localeCompare(a));
   }, [filteredSales]);
@@ -1100,24 +1115,6 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
 
         {activeTab === "sales" && (
           <>
-            <View style={styles.statsGrid}>
-              {[
-                { label: "Total Sales", value: `${baseSymbol}${stats.total.toFixed(2)}`, icon: DollarSign, color: C.amber.primary },
-                { label: "Transactions", value: stats.count.toString(), icon: TrendingUp, color: C.status.success },
-                { label: "Avg. Sale", value: `${baseSymbol}${stats.avg.toFixed(2)}`, icon: PieChart, color: "#3b9eff" },
-              ].map((stat, i) => {
-                const Icon = stat.icon;
-                return (
-                  <View key={i} style={styles.statCard}>
-                    <View style={[styles.statIconContainer, { backgroundColor: `${stat.color}15` }]}>
-                      <Icon size={18} color={stat.color} />
-                    </View>
-                    <Text style={styles.statLabel}>{stat.label}</Text>
-                    <Text style={styles.statValue}>{stat.value}</Text>
-                  </View>
-                );
-              })}
-            </View>
             <View style={styles.miniTableCard}>
               <View style={styles.miniTableHeader}>
                 <Text style={styles.miniTableHeaderText}>Payment Method</Text>
@@ -1129,13 +1126,13 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
                   <Text style={styles.miniTableValue}>{baseSymbol}0.00</Text>
                 </View>
               ) : (
-                salesByPaymentMethod.map(([method, info]) => (
-                  <View key={method} style={styles.miniTableRow}>
+                salesByPaymentMethod.map(([key, info]) => (
+                  <View key={key} style={styles.miniTableRow}>
                     <View>
-                      <Text style={styles.miniTableCellMain}>{method}</Text>
+                      <Text style={styles.miniTableCellMain}>{info.method} · {info.currency}</Text>
                       <Text style={styles.miniTableCellSub}>{info.count} txns</Text>
                     </View>
-                    <Text style={styles.miniTableValue}>{baseSymbol}{info.total.toFixed(2)}</Text>
+                    <Text style={styles.miniTableValue}>{currencyAmount(info.currency, info.total)}</Text>
                   </View>
                 ))
               )}
@@ -1255,7 +1252,7 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
           <View style={{ alignItems: "flex-end" }}>
             {Object.entries(group.currencyTotals).map(([cur, amt]) => (
               <Text key={cur} style={[styles.dayTotal, cur !== "USD" && { color: C.amber.primary }]}>
-                {currencySymbols[cur] || (cur === "USD" ? "$" : cur)} {Number(amt).toFixed(2)}
+                {cur} {currencySymbols[cur] ? `${currencySymbols[cur]} ` : ""}{Number(amt).toFixed(2)}
               </Text>
             ))}
             <Text style={{ color: C.text.secondary, fontSize: 8, marginTop: 1 }}>{group.sales.length} sales</Text>
@@ -1300,7 +1297,7 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
                 <View style={styles.saleRight}>
                   <View style={{ alignItems: "flex-end" }}>
                     <Text style={styles.saleTotal}>
-                      {currencySymbols[sale.currency || "USD"] || "$"}{Number(Number(sale.total || 0)).toFixed(2)}
+                      {currencyAmount(String(sale.currency || "USD").toUpperCase(), saleAmount(sale))}
                     </Text>
                     {sale.currency !== "USD" && (
                       <View style={{ backgroundColor: `${C.amber.primary}20`, paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4, marginTop: 2 }}>

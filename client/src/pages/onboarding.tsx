@@ -1,3 +1,5 @@
+import ProductOnboarding from "./ProductOnboarding";
+import { isFocusedProduct } from "@/lib/product-scope";
 import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@shared/routes";
@@ -135,6 +137,10 @@ const companySchema = insertCompanyBaseSchema
 type CompanyFormValues = z.infer<typeof companySchema>;
 
 export default function OnboardingPage() {
+  return isFocusedProduct ? <ProductOnboarding /> : <PlatformOnboarding />;
+}
+
+function PlatformOnboarding() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const { user } = useAuth();
@@ -228,7 +234,7 @@ export default function OnboardingPage() {
         title: "Organization Created",
         description: "Your business profile is now active.",
       });
-      setLocation("/");
+      setLocation("/dashboard");
     } catch (error: any) {
       toast({
         title: "Registration Failed",

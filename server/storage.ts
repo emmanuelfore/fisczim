@@ -2942,13 +2942,20 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createCurrency(currency: InsertCurrency): Promise<Currency> {
-    // Ensure exchangeRate is string for decimal column
+    // A company may have exactly one base currency. When a new base is added,
+    // demote the previous one before inserting and make the base rate 1.
     const data = {
       ...currency,
-      exchangeRate: currency.exchangeRate ? String(currency.exchangeRate) : "1.000000"
+      isBase: Boolean(currency.isBase),
+      exchangeRate: currency.isBase ? "1.000000" : (currency.exchangeRate ? String(currency.exchangeRate) : "1.000000")
     }
-    const [newCurrency] = await db.insert(currencies).values(data).returning();
-    return newCurrency;
+    return await db.transaction(async (tx) => {
+      if (data.isBase) {
+        await tx.update(currencies).set({ isBase: false }).where(eq(currencies.companyId, currency.companyId));
+      }
+      const [newCurrency] = await tx.insert(currencies).values(data).returning();
+      return newCurrency;
+    });
   }
 
   async updateCurrency(id: number, currency: Partial<InsertCurrency>): Promise<Currency> {
@@ -2956,15 +2963,52 @@ export class DatabaseStorage implements IStorage {
     if (updateData.exchangeRate !== undefined) {
       updateData.exchangeRate = updateData.exchangeRate.toString();
     }
-    const [updated] = await db
-      .update(currencies)
-      .set(updateData as any)
-      .where(eq(currencies.id, id))
-      .returning();
-    return updated;
+    return await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(currencies).where(eq(currencies.id, id)).limit(1);
+      if (!current) return undefined as any;
+      if (updateData.isBase === false && current.isBase) {
+        const [replacement] = await tx.select({ id: currencies.id }).from(currencies)
+          .where(and(eq(currencies.companyId, current.companyId), eq(currencies.isBase, true)))
+          .limit(2);
+        if (replacement?.id === id) throw new Error("Select another base currency before removing this one");
+      }
+      if (updateData.isBase === true) {
+        const all = await tx.select().from(currencies).where(eq(currencies.companyId, current.companyId));
+        const newBaseRate = Number(current.exchangeRate || 1);
+        const divisor = Number.isFinite(newBaseRate) && newBaseRate > 0 ? newBaseRate : 1;
+        // Rates are quoted against the old base. Rebase every currency so
+        // changing USD -> ZAR (1, 20) yields ZAR -> 1 and USD -> 0.05.
+        for (const row of all) {
+          const oldRate = Number(row.exchangeRate || 1);
+          const rebased = row.id === id ? 1 : (Number.isFinite(oldRate) ? oldRate / divisor : 1);
+          await tx.update(currencies).set({
+            exchangeRate: rebased.toFixed(6),
+            isBase: row.id === id,
+          }).where(eq(currencies.id, row.id));
+        }
+        updateData.exchangeRate = "1.000000";
+      }
+      const [updated] = await tx.update(currencies).set(updateData as any).where(eq(currencies.id, id)).returning();
+      return updated;
+    });
   }
 
   async deleteCurrency(id: number): Promise<void> {
+    const [currency] = await db.select().from(currencies).where(eq(currencies.id, id)).limit(1);
+    if (!currency) return;
+    const invoiceRows = await db.select({ id: invoices.id }).from(invoices).where(and(
+      eq(invoices.companyId, currency.companyId),
+      eq(invoices.currency, currency.code),
+      sql`lower(${invoices.status}) not in ('draft', 'quote', 'cancelled', 'void')`,
+    )).limit(1);
+    const expenseRows = await db.select({ id: expenses.id }).from(expenses).where(and(
+      eq(expenses.companyId, currency.companyId),
+      eq(expenses.currency, currency.code),
+    )).limit(1);
+    if (invoiceRows.length || expenseRows.length) {
+      throw new Error(`Cannot delete ${currency.code}: it is used by active transactions.`);
+    }
+    if (currency.isBase) throw new Error("Cannot delete the base currency. Select another base currency first.");
     await db.delete(currencies).where(eq(currencies.id, id));
   }
   // Tax Sync
@@ -7702,17 +7746,23 @@ export class DatabaseStorage implements IStorage {
       .where(and(...invoiceFilters));
 
     let revenue = 0;
+    const revenueByCurrency: Record<string, number> = {};
     const revenueItems: any[] = [];
 
     companyInvoices.forEach(inv => {
       const rate = Number(inv.exchangeRate || 1);
       const validRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
-      const netSale = Number(inv.subtotal ?? (Number(inv.total || 0) - Number(inv.taxAmount || 0))) / validRate;
+      const baseNetSale = Number(inv.subtotal ?? (Number(inv.total || 0) - Number(inv.taxAmount || 0))) / validRate;
+      // Invoice amounts are stored in base units; dashboard display totals
+      // must be converted back to the invoice currency before labeling them.
+      const netSale = Number(inv.subtotal ?? (Number(inv.total || 0) - Number(inv.taxAmount || 0))) * validRate;
+      const currency = String(inv.currency || "USD").toUpperCase();
+      revenueByCurrency[currency] = (revenueByCurrency[currency] || 0) + (inv.transactionType === 'CreditNote' ? -netSale : netSale);
       if (inv.transactionType === 'CreditNote') {
-        revenue -= netSale;
+        revenue -= baseNetSale;
         if (drillDown) revenueItems.push({ ...inv, total: -netSale });
       } else {
-        revenue += netSale;
+        revenue += baseNetSale;
         if (drillDown) revenueItems.push({ ...inv, total: netSale });
       }
     });
@@ -7782,6 +7832,8 @@ export class DatabaseStorage implements IStorage {
 
     return {
       revenue,
+      currency: Object.keys(revenueByCurrency).length === 1 ? Object.keys(revenueByCurrency)[0] : undefined,
+      revenueByCurrency: Object.fromEntries(Object.entries(revenueByCurrency).map(([code, amount]) => [code, this.roundMoney(amount)])),
       cogs,
       grossProfit,
       expenses: totalExpenses,
@@ -7834,12 +7886,14 @@ export class DatabaseStorage implements IStorage {
     for (const { invoices: inv } of rows) {
       const dateKey = inv.issueDate ? inv.issueDate.toISOString().slice(0, 10) : 'unknown';
       const currencyKey = inv.currency || 'USD';
+      const fx = Number(inv.exchangeRate || 1);
+      const rate = Number.isFinite(fx) && fx > 0 ? fx : 1;
       const mapKey = `${dateKey}_${currencyKey}`;
       const existing = byDate.get(mapKey) ?? { invoiceCount: 0, subtotal: 0, taxAmount: 0, total: 0, currency: currencyKey };
       existing.invoiceCount += 1;
-      existing.subtotal += Number(inv.subtotal || 0);
-      existing.taxAmount += Number(inv.taxAmount || 0);
-      existing.total += Number(inv.total || 0);
+      existing.subtotal += Number(inv.subtotal || 0) * rate;
+      existing.taxAmount += Number(inv.taxAmount || 0) * rate;
+      existing.total += Number(inv.total || 0) * rate;
       byDate.set(mapKey, existing);
     }
 
@@ -7873,10 +7927,12 @@ export class DatabaseStorage implements IStorage {
     for (const { invoices: inv, customers: cust } of rows) {
       const custId = inv.customerId;
       const currencyKey = inv.currency || 'USD';
+      const fx = Number(inv.exchangeRate || 1);
+      const rate = Number.isFinite(fx) && fx > 0 ? fx : 1;
       const mapKey = `${custId}_${currencyKey}`;
       const existing = byCustomer.get(mapKey) ?? { customerId: custId, customerName: cust?.name ?? 'Unknown', invoiceCount: 0, total: 0, currency: currencyKey };
       existing.invoiceCount += 1;
-      existing.total += Number(inv.total || 0);
+      existing.total += Number(inv.total || 0) * rate;
       byCustomer.set(mapKey, existing);
     }
 
@@ -7907,10 +7963,12 @@ export class DatabaseStorage implements IStorage {
     for (const { invoice_items: item, invoices: inv } of rows) {
       const desc = item.description;
       const currencyKey = inv.currency || 'USD';
+      const fx = Number(inv.exchangeRate || 1);
+      const rate = Number.isFinite(fx) && fx > 0 ? fx : 1;
       const mapKey = `${desc}_${currencyKey}`;
       const existing = byItem.get(mapKey) ?? { productId: item.productId ?? null, description: desc, quantitySold: 0, revenue: 0, currency: currencyKey };
       existing.quantitySold += Number(item.quantity);
-      existing.revenue += Number(item.lineTotal || 0);
+      existing.revenue += Number(item.lineTotal || 0) * rate;
       byItem.set(mapKey, existing);
     }
 
@@ -8397,7 +8455,9 @@ export class DatabaseStorage implements IStorage {
     const totalRevenueByCurrency = periodInvoices.reduce((totals: Record<string, number>, inv) => {
       const currency = inv.currency || "USD";
       const sign = inv.transactionType === "CreditNote" ? -1 : 1;
-      totals[currency] = (totals[currency] || 0) + sign * Number(inv.total || 0);
+      const rate = Number(inv.exchangeRate || 1);
+      const validRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
+      totals[currency] = (totals[currency] || 0) + sign * Number(inv.total || 0) * validRate;
       return totals;
     }, {});
     const roundedRevenueByCurrency = Object.fromEntries(

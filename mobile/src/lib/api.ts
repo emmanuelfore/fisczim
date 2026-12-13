@@ -16,6 +16,43 @@ import { getSelectedBranchId } from "./storage";
 let cachedToken: string | null = null;
 let sessionInitialized = false;
 
+type NativeHeaders = Array<[string, string]>;
+
+/** Expo SDK 58's native fetch bridge expects headers as tuple arrays. */
+function toNativeHeaders(input?: HeadersInit): NativeHeaders {
+  if (!input) return [];
+  if (Array.isArray(input)) {
+    return input.map(([key, value]) => [String(key), String(value)]);
+  }
+  if (typeof (input as Headers).forEach === "function") {
+    const result: NativeHeaders = [];
+    (input as Headers).forEach((value, key) => result.push([String(key), String(value)]));
+    return result;
+  }
+  return Object.entries(input as Record<string, string>).map(([key, value]) => [key, String(value)]);
+}
+
+function setNativeHeader(headers: NativeHeaders, name: string, value: string) {
+  const index = headers.findIndex(([key]) => key.toLowerCase() === name.toLowerCase());
+  if (index >= 0) headers[index] = [name, value];
+  else headers.push([name, value]);
+}
+
+function hasNativeHeader(headers: NativeHeaders, name: string) {
+  return headers.some(([key]) => key.toLowerCase() === name.toLowerCase());
+}
+
+function nativeRequestInit(init: RequestInit | undefined, headers: NativeHeaders, signal?: AbortSignal) {
+  const request: Record<string, unknown> = { headers };
+  if (init?.method) request.method = init.method;
+  if (init?.body !== undefined) request.body = init.body;
+  if (init?.credentials) request.credentials = init.credentials;
+  if (init?.mode) request.mode = init.mode;
+  if (init?.cache) request.cache = init.cache;
+  if (signal) request.signal = signal;
+  return request;
+}
+
 // 1. Kick off an initial token fetch
 try {
   cachedToken = auth.getAccessToken();
@@ -74,18 +111,18 @@ export async function apiFetch(path: string, init?: RequestInit & { timeout?: nu
   }
 
 
-  const headers = new Headers(init?.headers);
+  const headers = toNativeHeaders(init?.headers);
 
   if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
+    setNativeHeader(headers, "Authorization", `Bearer ${token}`);
   }
 
   if (branchId) {
-    headers.set("X-Branch-ID", branchId.toString());
+    setNativeHeader(headers, "X-Branch-ID", branchId.toString());
   }
 
-  if (init?.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
-    headers.set("Content-Type", "application/json");
+  if (init?.body && !(init.body instanceof FormData) && !hasNativeHeader(headers, "Content-Type")) {
+    setNativeHeader(headers, "Content-Type", "application/json");
   }
 
   const timeoutMs = init?.timeout ?? 15000;
@@ -97,11 +134,7 @@ export async function apiFetch(path: string, init?: RequestInit & { timeout?: nu
   try {
     const url = joinUrl(ENV.apiBaseUrl, path);
     // console.log(`[API] Fetching ${url}...`);
-    const response = await fetch(url, {
-      ...init,
-      headers,
-      signal: init?.signal ?? (controller ? controller.signal : undefined)
-    });
+    const response = await fetch(url, nativeRequestInit(init, headers, init?.signal ?? controller?.signal));
     
     // If we get a 401, try to refresh token and retry once
     if (response.status === 401) {
@@ -117,18 +150,14 @@ export async function apiFetch(path: string, init?: RequestInit & { timeout?: nu
           cachedToken = refreshed.accessToken;
           sessionInitialized = true;
           // Retry with fresh token
-          const retryHeaders = new Headers(init?.headers);
-          retryHeaders.set("Authorization", `Bearer ${refreshed.accessToken}`);
-          if (branchId) retryHeaders.set("X-Branch-ID", branchId.toString());
-          if (init?.body && !(init.body instanceof FormData) && !retryHeaders.has("Content-Type")) {
-            retryHeaders.set("Content-Type", "application/json");
+          const retryHeaders = toNativeHeaders(init?.headers);
+          setNativeHeader(retryHeaders, "Authorization", `Bearer ${refreshed.accessToken}`);
+          if (branchId) setNativeHeader(retryHeaders, "X-Branch-ID", branchId.toString());
+          if (init?.body && !(init.body instanceof FormData) && !hasNativeHeader(retryHeaders, "Content-Type")) {
+            setNativeHeader(retryHeaders, "Content-Type", "application/json");
           }
           console.log("[API] Retrying request with refreshed token...");
-          return await fetch(url, {
-            ...init,
-            headers: retryHeaders,
-            signal: init?.signal ?? (controller ? controller.signal : undefined)
-          });
+          return await fetch(url, nativeRequestInit(init, retryHeaders, init?.signal ?? controller?.signal));
         }
       } catch (retryErr) {
         console.error("[API] Retry after 401 failed:", retryErr);

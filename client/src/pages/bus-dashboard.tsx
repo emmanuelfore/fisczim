@@ -1,3 +1,4 @@
+import { isBusOnly } from "@/lib/product-scope";
 import { Layout } from "@/components/layout";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -67,7 +68,7 @@ function StatCard({
   icon: Icon,
   label,
   value,
-  tone = "orange",
+  tone = "emerald",
 }: {
   icon: any;
   label: string;
@@ -75,7 +76,7 @@ function StatCard({
   tone?: "orange" | "blue" | "emerald" | "slate" | "red" | "amber";
 }) {
   const tones = {
-    orange: "bg-orange-50 text-orange-600",
+    orange: "bg-orange-50 text-emerald-700",
     blue: "bg-blue-50 text-blue-600",
     emerald: "bg-emerald-50 text-emerald-600",
     slate: "bg-slate-50 text-slate-600",
@@ -194,6 +195,7 @@ export default function BusDashboardPage() {
 
   return (
     <Layout>
+      {isBusOnly && <div className="product-dashboard-hero mb-6"><p className="text-sm font-semibold uppercase tracking-widest">FiscalStack Bus Ticketing</p><h1 className="mt-2 text-3xl font-bold">Keep every departure on track.</h1><p className="mt-3">Monitor ticket sales, dispatch, fleet availability and conductor cash-up.</p></div>}
       <PageHeader
         title="Bus Ticketing Dashboard"
         subtitle="Ticketing, dispatch, cash-up, and fleet position"
@@ -269,7 +271,7 @@ export default function BusDashboardPage() {
           icon={Users}
           label="Avg Occupancy"
           value={percent(averageOccupancy)}
-          tone="orange"
+          tone="emerald"
         />
         <StatCard
           icon={WifiOff}
@@ -398,7 +400,7 @@ export default function BusDashboardPage() {
                   {row.passengers} passengers - {row.tickets} tickets
                 </p>
               </div>
-              <p className="font-black text-orange-600">{money(row.revenue)}</p>
+              <p className="font-black text-emerald-700">{money(row.revenue)}</p>
             </div>
           )}
         />
@@ -419,7 +421,7 @@ export default function BusDashboardPage() {
                   {percent(row.occupancyRate)} load
                 </p>
               </div>
-              <p className="font-black text-orange-600">{money(row.revenue)}</p>
+              <p className="font-black text-emerald-700">{money(row.revenue)}</p>
             </div>
           )}
         />

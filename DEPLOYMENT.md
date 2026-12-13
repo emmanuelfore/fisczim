@@ -159,3 +159,41 @@ Set up a webhook or GitHub Action to auto-deploy:
   run: |
     ssh user@server 'cd /var/www/fisczim && ./deploy.sh'
 ```
+
+## App Downloads (Android + Windows)
+
+The app exposes a public download page at `/download` with stable links:
+
+| Link | Points to |
+| --- | --- |
+| `https://fiscalstack.co.zw/download` | Download page (Android + Windows) |
+| `https://fiscalstack.co.zw/download/android` | Latest Android APK |
+| `https://fiscalstack.co.zw/download/windows` | Latest Windows installer |
+
+Binaries are served from `./downloads` at the project root (not from `dist/`,
+so a rebuild never deletes them). They are intentionally not committed to git —
+the desktop installer is larger than GitHub's 100 MB file limit.
+
+Publish new builds from your machine:
+
+```bash
+# Build first if needed
+cd mobile && npx eas build -p android --profile production   # produces mobile/build-*.apk
+npm run desktop:build                                        # produces desktop/dist/*Setup*.exe
+cd ..
+
+# Copy the newest artifacts into ./downloads and write manifest.json
+npm run downloads:publish
+
+# Push them to the production server
+DEPLOY_HOST=user@your-server DEPLOY_PATH=/var/www/fisczim npm run downloads:upload
+```
+
+`publish-downloads.sh` copies the newest APK and installer to canonical names
+(`fieldpos-android.apk`, `fiscalstack-pos-windows.exe`) and writes
+`downloads/manifest.json`, which the download page uses to show the version,
+file size and release date. Run it again whenever you ship a new build — the
+`/download/android` and `/download/windows` links never change.
+
+iOS apps cannot be side-loaded like an APK; distribute them through the App
+Store or TestFlight.

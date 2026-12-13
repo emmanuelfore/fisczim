@@ -127,7 +127,8 @@ export function useCreateCompany() {
       return api.companies.create.responses[201].parse(await res.json());
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [api.companies.list.path] });
+      // Keep creation pending until route guards can see the new organization.
+      return queryClient.invalidateQueries({ queryKey: [api.companies.list.path] });
     },
   });
 }

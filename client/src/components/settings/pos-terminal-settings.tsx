@@ -144,7 +144,7 @@ export function PosTerminalSettings({
     printingEnabled: true,
     autoPrint: true,
     allowSellOutOfStock: false,
-    allowedPaymentMethods: ["CASH", "CARD", "ECOCASH", "usd", "zig"],
+    allowedPaymentMethods: ["CASH", "CARD", "CREDIT", "ECOCASH", "usd", "zig"],
     defaultCustomerId: "",
     silentPrinting: true,
     printServerUrl: "http://localhost:12312",
@@ -737,10 +737,12 @@ export function PosTerminalSettings({
                   <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-3 gap-2">
                     {(isLesothoInstance() ? [
                       { id: "CASH", label: "LSL Cash" },
+                      { id: "CREDIT", label: "Credit (On Account)" },
                       { id: "usd", label: "USD Cash" },
                     ] : [
                       { id: "CASH", label: "ZWL Cash" },
                       { id: "CARD", label: "Card" },
+                      { id: "CREDIT", label: "Credit (On Account)" },
                       { id: "ECOCASH", label: "EcoCash" },
                       { id: "usd", label: "USD Cash" },
                       { id: "zig", label: "ZiG Cash" },

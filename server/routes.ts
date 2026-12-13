@@ -1,3 +1,4 @@
+import { creditCollectionInput, validateCreditCollection, creditCollectionShiftNote } from "./lib/pos-credit.js";
 
 import express, { type Express } from "express";
 import * as XLSX from "xlsx";
@@ -962,6 +963,11 @@ export async function registerRoutes(
     const shiftInvoices = await db.select().from(invoices)
       .where(and(eq(invoices.shiftId, shiftId), eq(invoices.companyId, companyId)));
     const transactions = await getShiftTransactions(shiftId, companyId);
+    const creditCollections = await db.select().from(payments).where(and(
+      eq(payments.companyId, companyId), eq(payments.notes, creditCollectionShiftNote(shiftId))
+    ));
+    const cashCollections = creditCollections.filter(p => p.paymentMethod === "CASH");
+    const creditCashReceived = cashCollections.reduce((sum, p) => sum + Number(p.amount), 0);
     const companyBaseCurrency = await db.query.currencies.findFirst({
       where: and(eq(currencies.companyId, shift.companyId), eq(currencies.isBase, true))
     });
@@ -976,7 +982,7 @@ export async function registerRoutes(
     const cashSales = shiftInvoices
       .filter((inv: any) => String(inv.paymentMethod || "CASH").toUpperCase() === "CASH")
       .reduce((sum, inv: any) => sum + invoiceSign(inv) * Number(inv.total || 0), 0);
-    const expectedCash = Number(shift.openingBalance || 0) + cashSales - totalPayouts - totalDrops;
+    const expectedCash = Number(shift.openingBalance || 0) + cashSales + creditCashReceived - totalPayouts - totalDrops;
     const actualCash = shift.actualCash == null ? null : Number(shift.actualCash);
     const variance = actualCash == null ? null : actualCash - expectedCash;
     const salesByPaymentMethod = shiftInvoices.reduce((acc: Record<string, number>, inv: any) => {
@@ -989,6 +995,7 @@ export async function registerRoutes(
     const cashSinceLastTx = shiftInvoices
       .filter((inv: any) => String(inv.paymentMethod || "CASH").toUpperCase() === "CASH" && new Date(inv.issueDate) > lastTxTime)
       .reduce((sum, inv: any) => sum + invoiceSign(inv) * Number(inv.total || 0), 0);
+    const creditCashSinceLastTx = cashCollections.filter(p => new Date(p.paymentDate) > lastTxTime).reduce((sum, p) => sum + Number(p.amount), 0);
     const totalsByCurrency: Record<string, any> = {};
 
     const baseCurr = companyBaseCurrency?.code || "USD";
@@ -1033,6 +1040,13 @@ export async function registerRoutes(
       totalsByCurrency[curr].salesByPaymentMethod[method] = (totalsByCurrency[curr].salesByPaymentMethod[method] || 0) + sign * amount;
     });
 
+    creditCollections.forEach(p => {
+      const curr = p.currency || baseCurr;
+      totalsByCurrency[curr] ||= { currency: curr, totalSales: 0, cashSales: 0, refundTotal: 0, salesByPaymentMethod: {}, totalPayouts: 0, totalDrops: 0, openingBalance: 0, expectedCash: 0 };
+      totalsByCurrency[curr].creditCollections = (totalsByCurrency[curr].creditCollections || 0) + Number(p.amount);
+      if (p.paymentMethod === "CASH") totalsByCurrency[curr].expectedCash += Number(p.amount);
+    });
+
     return {
       shiftId,
       status: shift.status,
@@ -1046,9 +1060,10 @@ export async function registerRoutes(
       totalPayouts: totalPayouts.toFixed(2),
       totalDrops: totalDrops.toFixed(2),
       cashSales: cashSales.toFixed(2),
+      creditCollections: creditCollections.reduce((sum, p) => sum + Number(p.amount), 0).toFixed(2),
       expectedCash: expectedCash.toFixed(2),
       variance: variance == null ? null : variance.toFixed(2),
-      cashSinceLastTx: cashSinceLastTx.toFixed(2),
+      cashSinceLastTx: (cashSinceLastTx + creditCashSinceLastTx).toFixed(2),
       lastTxTime: lastTx ? lastTx.createdAt : null,
       salesByPaymentMethod,
       currency: shiftInvoices[0]?.currency || companyBaseCurrency?.code || "USD",
@@ -13221,6 +13236,11 @@ export async function registerRoutes(
         }
       }
       markPerf("prefetch_done");
+      if (input.isPos && input.paymentMethod === "CREDIT" && (
+        !customer || customer.companyId !== companyId || /walk[- ]?in|guest/i.test(customer.name) ||
+        String(customer.id) === String((company?.posSettings as any)?.defaultCustomerId)
+      )) return res.status(400).json({ message: "Credit sales require a named customer belonging to this company." });
+
 
       // Money is recomputed after department/customer context is final: line
       // prices come from company price lists, and client totals are only
@@ -14338,7 +14358,11 @@ export async function registerRoutes(
       const [existing] = await db.select({ companyId: currencies.companyId }).from(currencies).where(eq(currencies.id, id)).limit(1);
       if (!existing) return res.status(404).json({ message: "Currency not found" });
       if (!(await checkCompanyAccess(storage, req.user, existing.companyId))) return res.status(403).json({ message: "Forbidden" });
-      await storage.deleteCurrency(id);
+      try {
+        await storage.deleteCurrency(id);
+      } catch (err: any) {
+        return res.status(409).json({ message: err?.message || "Currency cannot be deleted" });
+      }
       res.status(204).end();
     } catch (err) {
       console.error(err);
@@ -14867,6 +14891,72 @@ export async function registerRoutes(
     }
     return (await assertRowCompanyAccess(req, res, (invoice as any).companyId)) ? invoice : null;
   };
+
+  app.get("/api/companies/:companyId/pos/credit-sales", requireAuth, async (req, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!(await assertRowCompanyAccess(req, res, companyId))) return;
+      const branchId = getBranchId(req);
+      const search = String(req.query.search || "").trim().slice(0, 100);
+      const rows = await db.select({
+        id: invoices.id, invoiceNumber: invoices.invoiceNumber, customerName: customers.name,
+        currency: invoices.currency, total: invoices.total, paidAmount: invoices.paidAmount,
+        balance: sql<string>`${invoices.total} - coalesce(${invoices.paidAmount}, 0)`,
+      }).from(invoices).leftJoin(customers, eq(customers.id, invoices.customerId)).where(and(
+        eq(invoices.companyId, companyId), eq(invoices.isPos, true), eq(invoices.paymentMethod, "CREDIT"),
+        inArray(invoices.status, ["issued", "partial"]),
+        sql`${invoices.total} > coalesce(${invoices.paidAmount}, 0)`,
+        ...(branchId ? [eq(invoices.branchId, branchId)] : []),
+        ...(search ? [or(ilike(invoices.invoiceNumber, `%${search}%`), ilike(customers.name, `%${search}%`))] : []),
+      )).orderBy(desc(invoices.issueDate)).limit(100);
+      res.json(rows);
+    } catch (err) {
+      console.error("POS credit sales lookup failed", err);
+      res.status(500).json({ message: "Unable to load credit sales" });
+    }
+  });
+
+  app.post("/api/invoices/:invoiceId/pos-collection", requireAuth, async (req, res) => {
+    try {
+      const invoiceId = Number(req.params.invoiceId);
+      const invoice = await invoiceForRequester(req, res, invoiceId);
+      if (!invoice) return;
+      const branchId = getBranchId(req);
+      if (branchId && invoice.branchId !== branchId) return res.status(403).json({ message: "Invoice belongs to another branch" });
+      const input = creditCollectionInput.parse(req.body);
+      const reference = `POS-COLLECTION-${input.requestId}`;
+      const result = await db.transaction(async (tx) => {
+        const [locked] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
+        const [existing] = await tx.select().from(payments).where(and(eq(payments.invoiceId, invoiceId), eq(payments.reference, reference)));
+        if (existing) {
+          if (Number(existing.amount) !== Number(input.amount) || existing.paymentMethod !== input.paymentMethod) throw new Error("This payment reference was already used for a different payment.");
+          return { payment: existing, balance: (Number(locked.total) - Number(locked.paidAmount || 0)).toFixed(2) };
+        }
+        const balance = validateCreditCollection(locked, input.amount);
+        const collectionBranchId = branchId || invoice.branchId;
+        const [shift] = await tx.select().from(posShifts).where(and(
+          eq(posShifts.companyId, invoice.companyId), eq(posShifts.userId, req.user!.id), eq(posShifts.status, "open"),
+          collectionBranchId ? eq(posShifts.branchId, collectionBranchId) : isNull(posShifts.branchId)
+        )).limit(1).for("update");
+        if (!shift) throw new Error("Open a POS shift before collecting payment.");
+        const payment = await storage.createPayment({
+          companyId: invoice.companyId, branchId: shift.branchId, invoiceId,
+          customerId: invoice.customerId, amount: Number(input.amount).toFixed(2),
+          currency: invoice.currency || "USD", exchangeRate: invoice.exchangeRate || "1",
+          paymentMethod: input.paymentMethod, paymentDate: new Date(),
+          reference, notes: creditCollectionShiftNote(shift.id),
+        }, tx);
+        return { payment, balance };
+      });
+      res.status(201).json(result);
+    } catch (err: any) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      console.error("POS collection failed", err);
+      const validationMessages = ["This invoice is not an outstanding POS credit sale.", "Payment must be positive and cannot exceed the outstanding balance.", "Open a POS shift before collecting payment.", "This payment reference was already used for a different payment."];
+      const invalid = validationMessages.includes(err.message);
+      res.status(invalid ? 400 : 500).json({ message: invalid ? err.message : "Unable to confirm payment. Retry with the same payment reference." });
+    }
+  });
 
   app.get("/api/invoices/:invoiceId/payments", requireAuth, async (req, res) => {
     try {
@@ -15503,9 +15593,20 @@ export async function registerRoutes(
         }
       }
 
+      const creditCashRows = await db.select({ userId: payments.createdBy, cashierName: users.name, amount: payments.amount, paymentDate: payments.paymentDate })
+        .from(payments).leftJoin(users, eq(payments.createdBy, users.id)).where(and(
+          eq(payments.companyId, companyId), eq(payments.paymentMethod, "CASH"), like(payments.notes, "POS credit collection; shift=%")
+        ));
+      for (const payment of creditCashRows) {
+        if (!isOwner && payment.userId !== currentUserId) continue;
+        const row = ensure(payment.userId, payment.cashierName);
+        row.creditCollections = (row.creditCollections || 0) + Number(payment.amount);
+        if (!row.lastCollectionAt || new Date(payment.paymentDate) > row.lastCollectionAt) row.cashSinceLastCollection += Number(payment.amount);
+      }
+
       const result = Array.from(balances.values())
         .map((row) => {
-          const outstandingCash = row.cashSales - row.collections;
+          const outstandingCash = row.cashSales + (row.creditCollections || 0) - row.collections;
           const expectedCash = useSinceLastCollection ? row.cashSinceLastCollection : outstandingCash;
           return {
             ...row,
@@ -16574,7 +16675,11 @@ export async function registerRoutes(
           .filter(t => t.type === 'PAYOUT' && new Date(t.createdAt!) >= sinceDate)
           .reduce((sum, t) => sum + Number(t.amount), 0);
 
-        const availableCash = cashSales - payoutsSinceLastDrop;
+        const creditCashRows = await db.select().from(payments).where(and(
+          eq(payments.companyId, companyId), eq(payments.notes, creditCollectionShiftNote(shift.id)),
+          eq(payments.paymentMethod, "CASH"), gte(payments.paymentDate, sinceDate)
+        ));
+        const availableCash = cashSales + creditCashRows.reduce((sum, p) => sum + Number(p.amount), 0) - payoutsSinceLastDrop;
 
         return {
           ...shift,
@@ -16670,7 +16775,11 @@ export async function registerRoutes(
           .reduce((sum, t) => sum + Number(t.amount), 0);
 
         // Expected cash in drawer
-        const expectedCash = Number(shift.openingBalance) + cashSales - cashDrops - cashPayouts;
+        const creditCashRows = await db.select().from(payments).where(and(
+          eq(payments.companyId, companyId), eq(payments.notes, creditCollectionShiftNote(shift.id)), eq(payments.paymentMethod, "CASH")
+        ));
+        const creditCashReceived = creditCashRows.reduce((sum, p) => sum + Number(p.amount), 0);
+        const expectedCash = Number(shift.openingBalance) + cashSales + creditCashReceived - cashDrops - cashPayouts;
 
         // Calculate variance if shift is closed and has actual cash
         const actualCash = shift.actualCash ? Number(shift.actualCash) : null;
@@ -16770,7 +16879,11 @@ export async function registerRoutes(
         .filter(t => t.type === 'PAYOUT')
         .reduce((sum, t) => sum + Number(t.amount), 0);
 
-      const expectedCash = Number(shift.openingBalance) + cashSales - cashDrops - cashPayouts;
+      const creditCashRows = await db.select().from(payments).where(and(
+        eq(payments.companyId, companyId), eq(payments.notes, creditCollectionShiftNote(shift.id)), eq(payments.paymentMethod, "CASH")
+      ));
+      const creditCashReceived = creditCashRows.reduce((sum, p) => sum + Number(p.amount), 0);
+      const expectedCash = Number(shift.openingBalance) + cashSales + creditCashReceived - cashDrops - cashPayouts;
       const variance = Number(effectiveActualCash) - expectedCash;
       const variancePercentage = expectedCash > 0 ? (Math.abs(variance) / expectedCash) * 100 : 0;
 

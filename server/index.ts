@@ -1,5 +1,7 @@
 import "dotenv/config";
 import express, { type Request, Response, NextFunction } from "express";
+import fs from "fs";
+import path from "path";
 import { registerRoutes } from "./routes.js";
 import { serveStatic } from "./static.js";
 import { createServer } from "http";
@@ -37,6 +39,8 @@ app.set("trust proxy", 1);
 const allowedOrigins = [
   "https://fiscalstack.co.zw",
   "https://www.fiscalstack.co.zw",
+  "https://payroll.fiscalstack.co.zw",
+  "https://busticketing.fiscalstack.co.zw",
   "https://fiscalzone.co.zw",
   "https://www.fiscalzone.co.zw",
   "https://fiscalstack.co.ls",
@@ -280,6 +284,39 @@ async function initializeApp() {
     const { password: _password, pin: _pin, ...safeUser } = req.user;
     res.json({ user: safeUser });
   });
+
+  // ── App installer downloads ────────────────────────────────────────────────
+  // Binaries live in ./downloads (outside dist/) so a rebuild never deletes
+  // them. These stable links can be printed on packaging, QR codes and
+  // marketing material without changing when a new build ships.
+  const downloadsDir = path.resolve(process.cwd(), "downloads");
+  if (fs.existsSync(downloadsDir)) {
+    app.use(
+      "/downloads",
+      express.static(downloadsDir, {
+        maxAge: "1h",
+        setHeaders: (res) => {
+          res.setHeader("Cache-Control", "public, max-age=3600");
+        },
+      }),
+    );
+  }
+  app.get("/download/android", (_req: Request, res: Response) => {
+    res.redirect(302, "/downloads/fieldpos-android.apk");
+  });
+  app.get("/download/windows", (_req: Request, res: Response) => {
+    res.redirect(302, "/downloads/fiscalstack-pos-windows.exe");
+  });
+  // If a build has not been uploaded yet, answer with a real 404 instead of
+  // letting the SPA catch-all return index.html (which would "download" a page).
+  for (const installer of ["fieldpos-android.apk", "fiscalstack-pos-windows.exe"]) {
+    app.get(`/downloads/${installer}`, (_req: Request, res: Response) => {
+      res
+        .status(404)
+        .type("text/plain")
+        .send("This installer has not been published yet.");
+    });
+  }
 
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     const status = err.status || err.statusCode || 500;

@@ -15,6 +15,18 @@ type Props = {
   appMode?: string;
 };
 
+function formatMoney(amount: number, code = "USD") {
+  return `${String(code || "USD").toUpperCase()} ${Number(amount || 0).toFixed(2)}`;
+}
+
+function formatCurrencyTotals(values: any, fallback: number, fallbackCode = "USD") {
+  const entries = Object.entries(values || {})
+    .map(([code, amount]) => [String(code).toUpperCase(), Number(amount)] as const)
+    .filter(([, amount]) => Number.isFinite(amount));
+  if (!entries.length) return formatMoney(fallback, fallbackCode);
+  return entries.map(([code, amount]) => formatMoney(amount, code)).join(" · ");
+}
+
 export function DashboardScreen({ companyId, userName, userRole, appMode, onOpenDrawer, onNavigate }: Props) {
   const insets = useSafeAreaInsets();
   const { theme: C } = useTheme();
@@ -73,6 +85,8 @@ export function DashboardScreen({ companyId, userName, userRole, appMode, onOpen
   }, [abc]);
 
   const revenue = Number(financial?.revenue || 0);
+  const revenueByCurrency = financial?.revenueByCurrency || financial?.totalRevenueByCurrency || {};
+  const revenueSummary = formatCurrencyTotals(revenueByCurrency, revenue, financial?.currency || financial?.defaultCurrency || "USD");
   const grossProfit = Number(financial?.grossProfit || 0);
   const netProfit = Number(financial?.netProfit || 0);
   const grossMargin = revenue > 0 ? (grossProfit / revenue) * 100 : 0;
@@ -108,17 +122,17 @@ export function DashboardScreen({ companyId, userName, userRole, appMode, onOpen
         <ScrollView contentContainerStyle={styles.content}>
           <View style={styles.storyCard}>
             <Text style={styles.storyText}>
-              You made ${revenue.toFixed(2)} sales this month, with estimated gross profit of ${grossProfit.toFixed(2)}.
+              You made {revenueSummary} sales this month, with estimated gross profit of {formatMoney(grossProfit, financial?.currency || "USD")}.
             </Text>
             <Text style={styles.storySub}>
-              Gross margin is {grossMargin.toFixed(1)}% and estimated net profit is ${netProfit.toFixed(2)}.
+              Gross margin is {grossMargin.toFixed(1)}% and estimated net profit is {formatMoney(netProfit, financial?.currency || "USD")}.
             </Text>
           </View>
 
           <View style={styles.grid}>
-            <MetricCard label="Month Sales" value={`$${revenue.toFixed(2)}`} icon={Receipt} color={C.amber.primary} styles={styles} />
-            <MetricCard label="Gross Profit" value={`$${grossProfit.toFixed(2)}`} icon={TrendingUp} color={C.status.success} styles={styles} />
-            <MetricCard label="Expenses" value={`$${Number(financial?.expenses || 0).toFixed(2)}`} icon={BarChart3} color={C.status.error} styles={styles} />
+            <MetricCard label="Month Sales" value={revenueSummary} icon={Receipt} color={C.amber.primary} styles={styles} />
+            <MetricCard label="Gross Profit" value={formatMoney(grossProfit, financial?.currency || "USD")} icon={TrendingUp} color={C.status.success} styles={styles} />
+            <MetricCard label="Expenses" value={formatMoney(Number(financial?.expenses || 0), financial?.currency || "USD")} icon={BarChart3} color={C.status.error} styles={styles} />
             <MetricCard label="Stock Value" value={`$${stockValue.toFixed(2)}`} icon={Package} color={C.status.info} styles={styles} />
           </View>
 

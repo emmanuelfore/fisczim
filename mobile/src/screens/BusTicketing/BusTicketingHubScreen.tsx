@@ -189,7 +189,7 @@ export function BusTicketingHubScreen({ onClose, busSettings, companyId, company
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      <StatusBar barStyle={C.statusBarStyle} backgroundColor={C.bg} />
+      <StatusBar barStyle={C.statusBarStyle} />
 
       {/* Header */}
       <View style={styles.header}>

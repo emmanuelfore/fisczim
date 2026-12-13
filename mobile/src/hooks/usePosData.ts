@@ -312,16 +312,35 @@ export function useCurrencies(companyId: number | null) {
     let cancelled = false;
     setError(null);
 
-    if (memCache[key]) return; // already have data
+    const load = async () => {
+      if (!memCache[key]) {
+        try {
+          const cached = await AsyncStorage.getItem(key);
+          if (cached && !cancelled) {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed)) {
+              memCache[key] = parsed;
+              setData(parsed);
+            }
+          }
+        } catch { /* ignore corrupt/unavailable cache */ }
+      } else {
+        setData(memCache[key]);
+      }
 
-    apiJson<any[]>(`/api/companies/${companyId}/currencies`)
-      .then((res) => {
-        if (!cancelled) {
+      // Refresh in the background; cached currencies keep POS usable offline.
+      try {
+        const res = await apiJson<any[]>(`/api/companies/${companyId}/currencies`);
+        if (!cancelled && Array.isArray(res)) {
           memCache[key] = res;
           setData(res);
+          AsyncStorage.setItem(key, JSON.stringify(res)).catch(() => {});
         }
-      })
-      .catch((e: any) => !cancelled && setError(e?.message ?? "Failed to load currencies"));
+      } catch (e: any) {
+        if (!cancelled) setError(e?.message ?? "Failed to load currencies");
+      }
+    };
+    load();
     return () => { cancelled = true; };
   }, [companyId]);
 
@@ -473,4 +492,3 @@ export function useInvoiceItems(invoiceId: number | null) {
 
   return { data, isLoading, error };
 }
-

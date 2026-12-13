@@ -1,0 +1,13 @@
+/* Product palettes extend shared components, including portalled menus. */
+:root[data-product-scope="hr"] { --primary: 263 65% 52% !important; --ring: 263 65% 52% !important; --product-soft: #f4efff; --product-ink: #4c2483; --product-sidebar: #25133e; }
+:root[data-product-scope="bus"] { --primary: 158 70% 30% !important; --ring: 158 70% 30% !important; --product-soft: #eaf7ef; --product-ink: #12583f; --product-sidebar: #102e24; }
+:root[data-product-scope="hr"], :root[data-product-scope="bus"] { --sidebar-primary: var(--primary); --sidebar-ring: var(--primary); }
+html[data-product-scope]:not([data-product-scope="full"]) .admin-sidebar,
+html[data-product-scope]:not([data-product-scope="full"]) .admin-sidebar > div { background-color: var(--product-sidebar) !important; }
+html[data-product-scope]:not([data-product-scope="full"]) .admin-sidebar a[aria-current="page"] { background: hsl(var(--primary)); color: white; }
+.product-dashboard-hero { padding: 2rem; border-radius: 1.25rem; background: var(--product-soft, #f1f5f9); color: var(--product-ink, #0f172a); border: 1px solid hsl(var(--primary) / .16); }
+.product-dashboard-hero h1 { color: inherit; }
+
+html[data-product-scope]:not([data-product-scope="full"]) .admin-sidebar [class*="text-[#2563EB]"] { color: hsl(var(--primary)) !important; }
+html[data-product-scope]:not([data-product-scope="full"]) .admin-sidebar .bg-slate-900 { background: hsl(var(--primary) / .2) !important; }
+html[data-product-scope]:not([data-product-scope="full"]) .admin-header [class*="bg-[#2563EB]"] { background: hsl(var(--primary)) !important; }

@@ -100,13 +100,13 @@ export default function ProductionRunForm() {
               {watchType === "RECIPE" && (
                 <FormField control={form.control} name="bomId" render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Bill of Materials (Recipe)</FormLabel>
+                    <FormLabel>Product Recipe</FormLabel>
                     <Select onValueChange={field.onChange} value={field.value?.toString()}>
                       <FormControl>
-                        <SelectTrigger><SelectValue placeholder="Select a BOM" /></SelectTrigger>
+                        <SelectTrigger><SelectValue placeholder="Select a recipe" /></SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        {(boms as any[])?.map((b: any) => (
+                        {(boms as any[])?.filter((b: any) => b.isActive).map((b: any) => (
                           <SelectItem key={b.id} value={b.id.toString()}>
                             {b.name} (v{b.version})
                           </SelectItem>
@@ -120,7 +120,7 @@ export default function ProductionRunForm() {
               
               <FormField control={form.control} name="plannedQuantity" render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Planned Production Quantity</FormLabel>
+                  <FormLabel>Quantity to Make</FormLabel>
                   <FormControl><QuantityInput type="number" step="any" {...field} /></FormControl>
                   <FormMessage />
                 </FormItem>

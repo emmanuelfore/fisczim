@@ -66,23 +66,3 @@ if (!(global as any).crypto.randomUUID) {
     });
   };
 }
-
-// 3. Ensure global headers and fetch are robust (optional, but good for older environments)
-// Some versions of Android WebView have issues with Headers constructor
-if (typeof Headers !== 'undefined') {
-    const OriginalHeaders = Headers;
-    (global as any).Headers = function(init?: any) {
-        try {
-            return new OriginalHeaders(init);
-        } catch (e) {
-            console.warn("[Polyfill] Headers constructor failed, using fallback...");
-            const headers = new OriginalHeaders();
-            if (init && typeof init === 'object') {
-                for (const key in init) {
-                    headers.set(key, init[key]);
-                }
-            }
-            return headers;
-        }
-    };
-}

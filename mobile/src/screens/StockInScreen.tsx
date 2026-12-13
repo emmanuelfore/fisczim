@@ -3,7 +3,7 @@ import {
   View, Text, TouchableOpacity,
   StyleSheet, ActivityIndicator, Alert, ScrollView, Modal,
   KeyboardAvoidingView, Platform, FlatList, Switch,
-  TextInput as RNTextInput,
+  type TextInputInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Menu, Search, Package, ChevronDown, Plus, X, Users, Trash2, ClipboardList, CheckCircle2, Clock } from "lucide-react-native";
@@ -61,7 +61,7 @@ type ReceiveMode = "gdn" | "pending" | "grv";
 export function StockInScreen({ onOpenDrawer, onClose, companyId, userRole = "member", userName = "" }: Props) {
   const insets = useSafeAreaInsets();
   const { theme: C, isDark } = useTheme();
-  const quantityInputRef = useRef<RNTextInput>(null);
+  const quantityInputRef = useRef<TextInputInstance>(null);
   
   const { data: products, isLoading, refresh: refreshProducts } = useProducts(companyId);
   const { data: suppliers, isLoading: loadingSuppliers } = useSuppliers(companyId);

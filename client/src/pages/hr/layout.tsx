@@ -1,3 +1,4 @@
+import { isHrOnly } from "@/lib/product-scope";
 import { Link, useLocation } from "wouter";
 import {
   Users,
@@ -58,6 +59,8 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
       </Link>
     );
   }
+
+  if (isHrOnly) return <Layout>{children}</Layout>;
 
   return (
     <Layout>

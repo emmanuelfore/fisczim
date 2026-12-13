@@ -1485,7 +1485,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
       currency: currencyObj.code, exchangeRate: currencyObj.exchangeRate,
       // The invoice API accepts CASH/CARD/MOBILE/etc. A split tender still uses
       // the existing cash settlement path until split payment allocations are entered.
-      paymentMethod: paymentMethod === "SPLIT" ? "CASH" : paymentMethod, status: "issued", notes: "POS Transaction (Mobile)",
+      paymentMethod: "CASH", status: "issued", notes: "POS Transaction (Mobile)",
       discountAmount: orderDiscount.toFixed(2), taxInclusive,
       transactionType: company?.vatRegistered && fiscalizationEnabled ? "FiscalInvoice" : "Invoice",
       isFiscalized: fiscalizationEnabled,
@@ -2867,7 +2867,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, o
             </ScrollView>
 
             <View style={{ borderTopWidth: 1, borderTopColor: C.border.default, backgroundColor: C.bg.base, paddingHorizontal: 16, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 14) }}>
-              <View style={{ flexDirection: "row", gap: 5, marginBottom: 10 }}>{([ ["CASH", "Cash"], ["CARD", "Card"], ["MOBILE", "Mobile"], ["SPLIT", "Split"] ] as const).map(([method, label]) => <TouchableOpacity key={method} onPress={() => selectPaymentMethod(method)} style={{ flex: 1, minHeight: 44, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: paymentMethod === method ? C.amber.primary : C.bg.card }}><Text style={{ color: paymentMethod === method ? "#000" : C.text.primary, fontSize: 12, fontWeight: "800" }}>{label}</Text></TouchableOpacity>)}</View>
+              {false && <View style={{ flexDirection: "row", gap: 5, marginBottom: 10 }}>{([ ["CASH", "Cash"], ["CARD", "Card"], ["MOBILE", "Mobile"], ["SPLIT", "Split"] ] as const).map(([method, label]) => <TouchableOpacity key={method} onPress={() => selectPaymentMethod(method)} style={{ flex: 1, minHeight: 44, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: paymentMethod === method ? C.amber.primary : C.bg.card }}><Text style={{ color: paymentMethod === method ? "#000" : C.text.primary, fontSize: 12, fontWeight: "800" }}>{label}</Text></TouchableOpacity>)}</View>}
 
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7, paddingBottom: 10 }}>
                 {availableCurrencies.map((cur: any) => { const active = selectedCurrency === cur.code; const rate = cur.isBase || cur.code === baseCurrencyCode ? 1 : Number(cur.exchangeRate || 1); return <TouchableOpacity key={cur.code} onPress={() => selectCheckoutCurrency(cur.code)} style={{ minWidth: 82, minHeight: 48, paddingHorizontal: 10, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: active ? C.amber.primary : C.bg.card }}><Text style={{ color: active ? "#000" : C.text.primary, fontWeight: "900", fontSize: 12 }}>{cur.code}</Text><Text style={{ color: active ? "#000" : C.text.secondary, fontSize: 10, marginTop: 2 }}>{formatMinorUnits(convertMinorUnits(toMinorUnits(total), rate), cur.symbol || defaultCurrencySymbol(cur.code))}</Text></TouchableOpacity>; })}

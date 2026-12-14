@@ -580,7 +580,7 @@ function WorkspaceShell({
     },
     { icon: Settings, label: "Payroll Setup", href: "/hr/setup" },
     { icon: UserCog, label: "User Management", href: "/team-settings" },
-    { icon: Settings, label: "Settings", href: "/settings" },
+    ...(can("payroll.approve") ? [{ icon: ClipboardCheck, label: "Activity & Support", href: "/hr/operations" }] : []),
   ];
 
   const allNavItems: NavItem[] = isHrOnly

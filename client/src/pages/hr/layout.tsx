@@ -1,9 +1,4 @@
-import { usePermissions } from "@/hooks/use-permissions";
-import { useState } from "react";
-import { Layers3, PanelLeftClose, PanelLeftOpen, Menu, LogOut } from "lucide-react";
-import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { isHrOnly } from "@/lib/product-scope";
-import { useAuth } from "@/hooks/use-auth";
 import { Link, useLocation } from "wouter";
 import {
   Users,
@@ -17,8 +12,6 @@ import {
   FileBarChart2,
   Landmark,
   ClipboardCheck,
-  ChevronDown,
-  ChevronRight,
 } from "lucide-react";
 import { Layout } from "@/components/layout";
 import { cn } from "@/lib/utils";
@@ -44,49 +37,12 @@ const hrSetupNav = [
 export function HRLayout({ children }: { children: React.ReactNode }) {
   const [location, setLocation] = useLocation();
   const fa = useFiscalAuthority();
-  const { logout } = useAuth();
-  const { can } = usePermissions();
-  const [collapsed, setCollapsed] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-
   const hrReportsNav = [
     { name: `${fa.authorityShortName} Compliance`, href: "/hr/reports/zimra", icon: FileBarChart2 },
     { name: "Statutory Remittances", href: "/hr/reports/remittances", icon: Landmark },
   ];
 
-  const groups = [{ name: "Workspace", items: hrNavigation }, { name: "Administration", items: hrSetupNav.filter(item => item.href === "/team-settings" ? can("users.view") || can("users.manage") : item.href === "/hr/operations" ? can("payroll.approve") : true) }, { name: "Reports", items: hrReportsNav }];
-  const active = [...hrNavigation, ...hrSetupNav, ...hrReportsNav].filter(item => location === item.href || (item.href !== "/hr" && location.startsWith(item.href + "/"))).sort((a, b) => b.href.length - a.href.length)[0];
-  const branding = (compact = false) => <Link href="/hr" aria-label="FiscalStack Payroll home" className="flex items-center gap-3 shrink-0">
-    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#6545df] text-white"><Layers3 size={24} /></span>
-    {!compact && <span className="leading-tight"><b className="text-[23px] tracking-[-1px] text-slate-900">FiscalStack<span className="text-[#6545df]">.</span></b><small className="mt-1 block text-xs tracking-widest text-slate-500">Payroll</small></span>}
-  </Link>;
-  const navigation = (compact = false) => <nav aria-label="HR navigation" className="flex-1 overflow-y-auto px-3 py-5 space-y-6">
-    {groups.map(group => <section key={group.name}>
-      {!compact && <h2 className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-widest text-slate-500">{group.name}</h2>}
-      <div className="space-y-1">{group.items.map(item => <Link key={item.href} href={item.href} onClick={() => setMobileOpen(false)} aria-label={item.name} title={compact ? item.name : undefined} aria-current={active?.href === item.href ? "page" : undefined} className={cn("flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#6545df]", compact && "justify-center", active?.href === item.href ? "bg-[#6545df] text-white" : "text-slate-600 hover:bg-[#f4efff] hover:text-[#6545df]")}>
-        <item.icon size={19} className="shrink-0" />{!compact && <span>{item.name}</span>}
-      </Link>)}</div>
-    </section>)}
-  </nav>;
-  if (isHrOnly) return <div className="min-h-screen bg-[#f8f7fc] text-slate-900">
-    <aside id="hr-desktop-sidebar" className={cn("fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-purple-100 bg-white md:flex", collapsed ? "w-20" : "w-64")}>
-      <div className="flex h-20 shrink-0 items-center px-4 border-b border-purple-100">{branding(collapsed)}</div>
-      {navigation(collapsed)}
-      <button type="button" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed} aria-controls="hr-desktop-sidebar" className="m-3 flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-purple-100 text-[#6545df] hover:bg-purple-50">{collapsed ? <PanelLeftOpen size={20}/> : <><PanelLeftClose size={20}/><span>Collapse sidebar</span></>}</button>
-    </aside>
-    <Sheet open={mobileOpen} onOpenChange={setMobileOpen}><SheetContent side="left" className="flex w-72 flex-col bg-white p-0">
-      <SheetTitle className="sr-only">HR navigation</SheetTitle><SheetDescription className="sr-only">Payroll workspace navigation</SheetDescription>
-      <div className="flex h-20 shrink-0 items-center px-4 border-b border-purple-100">{branding()}</div>{navigation()}
-    </SheetContent></Sheet>
-    <div className={cn("min-w-0", collapsed ? "md:ml-20" : "md:ml-64")}>
-      <header className="sticky top-0 z-30 flex h-20 items-center gap-3 border-b border-purple-100 bg-white px-4 sm:px-6">
-        <button type="button" aria-label="Open HR menu" aria-expanded={mobileOpen} onClick={() => setMobileOpen(true)} className="rounded-lg p-2 text-[#6545df] hover:bg-purple-50 md:hidden"><Menu size={22}/></button>
-        <div className="min-w-0 flex-1"><p className="text-xs text-slate-500">HR &amp; Payroll</p><p className="truncate text-lg font-semibold">{active?.name || "Payroll workspace"}</p></div>
-        <button type="button" onClick={() => void logout()} aria-label="Sign out" className="rounded-lg p-2 text-slate-500 hover:bg-purple-50"><LogOut size={20}/></button>
-      </header>
-      <main className="min-w-0 p-4 sm:p-6 lg:p-8">{children}</main>
-    </div>
-  </div>;
+  if (isHrOnly) return <Layout headerSubtitle="HR & Payroll">{children}</Layout>;
 
   function NavItem({ item }: { item: { name: string; href: string; icon: any } }) {
     const isActive = location === item.href || (item.href !== "/hr" && location.startsWith(item.href + "/"));

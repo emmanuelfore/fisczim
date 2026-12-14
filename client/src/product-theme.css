@@ -1,28 +1,49 @@
 /* Product palettes extend shared components, including portalled menus. */
-:root[data-product-scope="hr"] { --primary: 263 65% 52% !important; --ring: 263 65% 52% !important; --product-soft: #f4efff; --product-ink: #4c2483; --product-sidebar: #25133e; }
 :root[data-product-scope="bus"] { --primary: 158 70% 30% !important; --ring: 158 70% 30% !important; --product-soft: #eaf7ef; --product-ink: #12583f; --product-sidebar: #102e24; }
 :root[data-product-scope="hr"], :root[data-product-scope="bus"] { --sidebar-primary: var(--primary); --sidebar-ring: var(--primary); }
-html[data-product-scope]:not([data-product-scope="full"]) .admin-sidebar,
-html[data-product-scope]:not([data-product-scope="full"]) .admin-sidebar > div { background-color: var(--product-sidebar) !important; }
-html[data-product-scope]:not([data-product-scope="full"]) .admin-sidebar a[aria-current="page"] { background: hsl(var(--primary)); color: white; }
+html[data-product-scope="bus"] .admin-sidebar,
+html[data-product-scope="bus"] .admin-sidebar > div { background-color: var(--product-sidebar) !important; }
+html[data-product-scope="bus"] .admin-sidebar a[aria-current="page"] { background: hsl(var(--primary)); color: white; }
 .product-dashboard-hero { padding: 2rem; border-radius: 1.25rem; background: var(--product-soft, #f1f5f9); color: var(--product-ink, #0f172a); border: 1px solid hsl(var(--primary) / .16); }
 .product-dashboard-hero h1 { color: inherit; }
 
-html[data-product-scope]:not([data-product-scope="full"]) .admin-sidebar [class*="text-[#2563EB]"] { color: hsl(var(--primary)) !important; }
-html[data-product-scope]:not([data-product-scope="full"]) .admin-sidebar .bg-slate-900 { background: hsl(var(--primary) / .2) !important; }
-html[data-product-scope]:not([data-product-scope="full"]) .admin-header [class*="bg-[#2563EB]"] { background: hsl(var(--primary)) !important; }
-/* Payroll keeps its dedicated HR navigation; hide only the shared platform drawer. */
-html[data-product-scope="hr"] .admin-shell > .admin-sidebar { display: none !important; }
-html[data-product-scope="hr"] .admin-shell > div:not(.admin-sidebar) { margin-left: 0 !important; width: 100% !important; }
-html[data-product-scope="hr"] .admin-shell .sidebar-company-switcher { display: none !important; }
-html[data-product-scope="hr"] .hr-product-sidebar { padding-top: 0.25rem; }
-html[data-product-scope="hr"] .hr-dashboard { padding-top: 1.25rem; }
-html[data-product-scope="hr"] .hr-dashboard-logo { filter: drop-shadow(0 3px 8px rgb(101 69 223 / 0.16)); }
-/* Keep the dedicated HR navigation aligned to the Payroll purple palette. */
-html[data-product-scope="hr"] .admin-shell .bg-blue-50\/60 { background-color: #f4efff !important; }
-html[data-product-scope="hr"] .admin-shell .text-blue-700,
-html[data-product-scope="hr"] .admin-shell .text-blue-600 { color: #6545df !important; }
-html[data-product-scope="hr"] .admin-shell .bg-blue-600 { background-color: #6545df !important; }
-html[data-product-scope="hr"] .admin-shell .ring-blue-500\/10 { --tw-ring-color: rgb(101 69 223 / 0.1) !important; }
-html[data-product-scope="hr"] .admin-shell .from-indigo-50 { --tw-gradient-from: #f4efff var(--tw-gradient-from-position) !important; }
-html[data-product-scope="hr"] .admin-shell .to-blue-50 { --tw-gradient-to: #eee8ff var(--tw-gradient-to-position) !important; }
+html[data-product-scope="bus"] .admin-sidebar [class*="text-[#2563EB]"] { color: hsl(var(--primary)) !important; }
+html[data-product-scope="bus"] .admin-sidebar .bg-slate-900 { background: hsl(var(--primary) / .2) !important; }
+html[data-product-scope="bus"] .admin-header [class*="bg-[#2563EB]"] { background: hsl(var(--primary)) !important; }
+/* Payroll uses the FiscalStack admin shell with a purple version of its palette.
+   Root tokens also theme dialogs and menus rendered through portals. */
+:root[data-product-scope="hr"] {
+  --product-soft: #f4efff;
+  --product-ink: #4c2483;
+  --product-sidebar: #21133e;
+  --fs-navy: 33 19 64;
+  --fs-cobalt: 101 69 223;
+  --fs-hover: 80 49 190;
+  --fs-canvas: 248 245 255;
+  --fs-outline: 231 223 250;
+  --fs-tint: 244 239 255;
+  --fs-field: 251 249 255;
+  --fs-field-border: 225 214 248;
+  --fs-highlight: 167 139 250;
+  --primary: 253 71% 57% !important;
+  --ring: var(--primary) !important;
+  --platform-primary-hsl: 253 71% 57%;
+  --dashboard-sidebar-surface: #21133e;
+  --dashboard-sidebar-text: #f6f1ff;
+  --dashboard-sidebar-border: #49316f;
+  --sidebar-menu-hover: #352052;
+  --sidebar-menu-current: #6545df;
+  --foreground: 261 54% 16%;
+  --secondary: 260 100% 97%;
+  --muted: 260 100% 98%;
+  --border: 260 73% 93%;
+  --input: 260 71% 91%;
+}
+html[data-product-scope="hr"] .admin-blueprint {
+  --workspace-surface: #f4efff;
+  --workspace-panel-shadow: 0 8px 20px rgb(80 49 153 / 0.07);
+}
+html[data-product-scope="hr"] :is(.sidebar-menu-default, .sidebar-menu-parent, .sidebar-menu-current):focus-visible,
+html[data-product-scope="hr"] a:focus-visible > :is(.sidebar-menu-default, .sidebar-menu-current) {
+  outline-color: #c4b5fd;
+}

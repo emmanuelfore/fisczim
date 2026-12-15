@@ -76,23 +76,13 @@ class AuthClient {
 
   private loadFromStorage() {
     try {
-      // Re-clear if this is an Electron launch — prevents stale tokens loaded after a race
-      if (shouldClearElectronSession()) {
-        localStorage.removeItem('access_token');
-        localStorage.removeItem('refresh_token');
-        localStorage.removeItem('auth_user');
-        this.accessToken = null;
-        this.refreshToken = null;
-        this.user = null;
-        return;
-      }
       const accessToken = localStorage.getItem('access_token');
       const refreshToken = localStorage.getItem('refresh_token');
       const userStr = localStorage.getItem('auth_user');
 
-      if (accessToken) this.accessToken = accessToken;
-      if (refreshToken) this.refreshToken = refreshToken;
-      if (userStr) this.user = JSON.parse(userStr);
+      this.accessToken = accessToken;
+      this.refreshToken = refreshToken;
+      this.user = userStr ? JSON.parse(userStr) : null;
     } catch (error) {
       console.error('[Auth] Failed to load from storage:', error);
     }
@@ -137,6 +127,10 @@ class AuthClient {
 
   getAccessToken(): string | null {
     return this.accessToken;
+  }
+
+  canRefresh(): boolean {
+    return !!this.refreshToken;
   }
 
   isAuthenticated(): boolean {
@@ -204,19 +198,26 @@ class AuthClient {
     return data;
   }
 
-  async logout(): Promise<void> {
+  async logout(revokeOnServer = true): Promise<void> {
+    const refreshToken = this.refreshToken;
+    this.clearSession();
+    if (!revokeOnServer) return;
     try {
-      if (this.refreshToken) {
+      if (refreshToken) {
         await fetch(`${API_URL}/api/auth/logout`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken: this.refreshToken }),
+          body: JSON.stringify({ refreshToken }),
         });
       }
     } catch (error) {
       console.error('[Auth] Logout request failed:', error);
     }
 
+  }
+
+  private clearSession() {
+    this.lastRefreshAt = 0;
     this.accessToken = null;
     this.refreshToken = null;
     this.user = null;
@@ -279,6 +280,7 @@ class AuthClient {
   }
 
   private async doRefresh(): Promise<AuthResponse | null> {
+    const requestedToken = this.refreshToken;
     try {
       const response = await fetch(`${API_URL}/api/auth/refresh`, {
         method: 'POST',
@@ -286,20 +288,27 @@ class AuthClient {
         body: JSON.stringify({ refreshToken: this.refreshToken }),
       });
 
-      if (!response.ok) {
+      const data: AuthResponse | null = response.ok ? await response.json() : null;
+      // Ignore responses superseded by logout, login or another tab's renewal.
+      if (requestedToken !== this.refreshToken) return null;
+      if (localStorage.getItem('refresh_token') !== requestedToken) {
+        this.loadFromStorage();
+        this.notifyListeners();
+        return null;
+      }
+      if (!data) {
         // Only a definitive 401 means the refresh token itself is dead.
         // Network errors / 5xx are transient — keep the session, let the
         // caller fall back to the existing token and retry later.
         if (response.status === 401) {
           console.error('[Auth] Refresh token rejected (401) — logging out');
-          this.logout();
+          this.clearSession();
         } else {
           console.warn(`[Auth] Token refresh returned ${response.status} — keeping existing session`);
         }
         return null;
       }
 
-      const data: AuthResponse = await response.json();
       this.accessToken = data.accessToken;
       this.refreshToken = data.refreshToken;
       this.user = data.user;
@@ -317,6 +326,7 @@ class AuthClient {
   }
 
   async getCurrentUser(): Promise<AuthUser | null> {
+    const requestedAccess = this.accessToken;
     if (!this.accessToken) {
       return null;
     }
@@ -338,8 +348,9 @@ class AuthClient {
       }
 
       const data = await response.json();
+      if (this.accessToken !== requestedAccess || localStorage.getItem('access_token') !== requestedAccess) return this.user;
       this.user = data.user;
-      this.saveToStorage();
+      localStorage.setItem('auth_user', JSON.stringify(this.user));
       this.notifyListeners();
 
       return this.user;

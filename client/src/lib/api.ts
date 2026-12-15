@@ -2,28 +2,6 @@ import { auth } from "./auth";
 
 const API_BASE = import.meta.env.VITE_API_URL ?? "";
 
-// ── Synchronous Session Cache ──
-let cachedSession: any = null;
-let sessionInitialized = false;
-
-// 1. Initial fetch from custom auth/localStorage. Guarded: storage access can
-// throw at module-eval time (wedged/disabled DOM storage, e.g. some Electron
-// profiles) — an uncaught throw here kills the entire bundle before React
-// mounts and parks the boot splash forever.
-let initialToken: string | null = null;
-try {
-  initialToken = auth.getAccessToken() || localStorage.getItem('access_token');
-} catch {
-  initialToken = auth.getAccessToken();
-}
-const customToken = initialToken;
-if (customToken) {
-    cachedSession = { access_token: customToken };
-    sessionInitialized = true;
-} else {
-    sessionInitialized = true;
-}
-
 export async function getCachedSession(): Promise<{ access_token: string; expires_at?: number } | null> {
     try {
         const customToken = auth.getAccessToken() || localStorage.getItem('access_token');
@@ -35,13 +13,7 @@ export async function getCachedSession(): Promise<{ access_token: string; expire
         if (memToken) return { access_token: memToken };
     }
 
-    return cachedSession;
-}
-
-export function invalidateSessionCache() {
-    cachedSession = null;
-
-    // Do NOT reset sessionInitialized to false here, as we don't want to re-trigger getSession races on logout
+    return null;
 }
 
 const COMPANY_PATH = /^\/api\/companies\/(\d+)(?:\/|$)/;
@@ -73,7 +45,13 @@ export async function recoverFromStaleCompanyAccess(url: string, response: Respo
 }
 
 export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-    let session = await getCachedSession();
+    const initialUser = auth.getUser();
+    // Renew on activity, including the first request after sleep.
+    if (auth.isAuthenticated() && auth.getAccessTokenExpiresIn() <= 60 && !input.toString().includes('/api/auth/')) {
+        await auth.refreshTokens().catch(() => null);
+        if (auth.getUser() && auth.getUser()?.id !== initialUser?.id) throw new Error("Account changed during request");
+    }
+    const session = await getCachedSession();
 
     const headers = new Headers(init?.headers);
 
@@ -111,7 +89,9 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     }, 120000) : null;
 
     try {
-        const response = await fetch(url, {
+        const response = initialUser && !auth.isAuthenticated()
+            ? new Response(null, { status: 401 })
+            : await fetch(url, {
             ...init,
             headers,
             signal: init?.signal ?? controller?.signal,
@@ -132,7 +112,7 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
             let refreshSucceeded = false;
             try {
                 const refreshed = await auth.refreshTokens();
-                if (refreshed?.accessToken) {
+                if (refreshed?.accessToken && refreshed.user.id === initialUser?.id) {
                     refreshSucceeded = true;
                     if (timeoutId) window.clearTimeout(timeoutId);
                     return apiFetch(input, { ...init, _authRetried: true } as any);
@@ -158,7 +138,7 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
                     localStorage.removeItem('refresh_token');
                     localStorage.removeItem('auth_user');
                     try { const { clearCachedUser } = await import('./offline-db'); await clearCachedUser(); } catch {}
-                    invalidateSessionCache();
+                    if (auth.isAuthenticated()) return response;
                     try { sessionStorage.setItem('auth_bounce_reason', 'session-expired'); } catch {}
                     if (typeof window !== 'undefined' && !(window as any).__authRedirecting) {
                         const isElectron = !!(window as any).electronAPI?.isElectron || window.navigator.userAgent.toLowerCase().includes('electron/');

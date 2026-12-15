@@ -8434,7 +8434,7 @@ export class DatabaseStorage implements IStorage {
 
 
   async getOperationalMetrics(companyId: number, startDate: Date, endDate: Date, branchId?: number): Promise<{ atv: number; profitMargin: number; itemsPerReceipt: number; totalRevenue: number; totalCogs: number; totalRevenueByCurrency: Record<string, number> }> {
-    const periodInvoices = await db.select()
+    const queriedInvoices = await db.select()
       .from(invoices)
       .where(and(
         eq(invoices.companyId, companyId),
@@ -8444,6 +8444,12 @@ export class DatabaseStorage implements IStorage {
         ne(invoices.status, "draft"),
         ne(invoices.status, "cancelled")
       ));
+    const issuedStatuses = new Set(["issued", "partial", "paid", "fiscalized"]);
+    const periodInvoices = queriedInvoices.filter((inv) => {
+      const status = String(inv.status || "").toLowerCase();
+      const type = String(inv.transactionType || "invoice").toLowerCase();
+      return issuedStatuses.has(status) && !type.includes("quote") && !type.includes("quotation");
+    });
 
     if (periodInvoices.length === 0) {
       return { atv: 0, profitMargin: 0, itemsPerReceipt: 0, totalRevenue: 0, totalCogs: 0, totalRevenueByCurrency: {} };
@@ -8457,9 +8463,7 @@ export class DatabaseStorage implements IStorage {
     const totalRevenueByCurrency = periodInvoices.reduce((totals: Record<string, number>, inv) => {
       const currency = inv.currency || "USD";
       const sign = inv.transactionType === "CreditNote" ? -1 : 1;
-      const rate = Number(inv.exchangeRate || 1);
-      const validRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
-      totals[currency] = (totals[currency] || 0) + sign * Number(inv.total || 0) * validRate;
+      totals[currency] = (totals[currency] || 0) + sign * Number(inv.total || 0);
       return totals;
     }, {});
     const roundedRevenueByCurrency = Object.fromEntries(

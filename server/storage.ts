@@ -1635,7 +1635,7 @@ export class DatabaseStorage implements IStorage {
     }
 
     if (documentScope) {
-      const quotation = sql`(lower(trim(coalesce(${invoices.transactionType}, ''))) in ('quote', 'quotation') or lower(trim(coalesce(${invoices.status}, ''))) in ('quote', 'quotation'))`;
+      const quotation = sql`(lower(trim(coalesce(${invoices.transactionType}, ''))) in ('quote', 'quotation') or (lower(trim(coalesce(${invoices.status}, ''))) in ('quote', 'quotation') and lower(trim(coalesce(${invoices.transactionType}, ''))) <> 'proformainvoice'))`;
       filters.push(documentScope === "quotation" ? quotation : sql`not ${quotation}`);
     }
 

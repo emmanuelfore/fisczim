@@ -13162,6 +13162,17 @@ export async function registerRoutes(
       const input = api.invoices.create.input.parse(body);
       markPerf("input_validated");
 
+      if (input.transactionType === "ProformaInvoice") {
+        if (input.status && !["draft", "quote"].includes(input.status)) {
+          return res.status(400).json({ message: "Pro forma invoices are non-tax documents and cannot be issued as fiscal invoices." });
+        }
+        input.status = "quote";
+        input.taxInclusive = false;
+        input.isFiscalized = false;
+        input.isPos = false;
+        input.items = input.items.map((item: any) => ({ ...item, taxRate: "0", taxTypeId: null }));
+      }
+
       const companyId = Number(req.params.companyId);
       const userId = (req.user as any)?.id;
       const isSuperAdmin = !!(req.user as any)?.isSuperAdmin;
@@ -13309,6 +13320,12 @@ export async function registerRoutes(
         priceExchangeRate,
         declared: { discountAmount: input.discountAmount },
       });
+      if (input.transactionType === "ProformaInvoice") {
+        computed.items = computed.items.map((item: any) => ({ ...item, taxRate: "0.00", taxTypeId: null }));
+        computed.taxAmount = 0;
+        computed.grossTotal = computed.subtotal;
+        computed.total = roundMoney(computed.subtotal - computed.headerDiscountAmount);
+      }
       if (priceExchangeRate !== undefined) input.exchangeRate = priceExchangeRate.toFixed(6);
       (input as any).items = computed.items;
       (input as any).subtotal = computed.subtotal.toFixed(2);
@@ -13910,6 +13927,13 @@ export async function registerRoutes(
       }
 
       const lineSource = input.items || existingInvoice.items || [];
+      const proformaUpdate = (input.transactionType ?? existingInvoice.transactionType) === "ProformaInvoice";
+      if (proformaUpdate && requestedStatus !== "draft" && requestedStatus !== "quote") {
+        return res.status(400).json({ message: "Pro forma invoices remain non-tax documents and cannot be issued as fiscal invoices." });
+      }
+      const normalizedLineSource = proformaUpdate
+        ? lineSource.map((item: any) => ({ ...item, taxRate: "0", taxTypeId: null }))
+        : lineSource;
       const invoiceCompany = await storage.getCompany(existingInvoice.companyId);
       // The stored discount includes line discounts that were already deducted
       // from the subtotal and tax. Only carry forward the payable reduction.
@@ -13923,8 +13947,8 @@ export async function registerRoutes(
         : invoiceCurrency === existingInvoice.currency && Number.isFinite(savedRate) && savedRate > 0
           ? savedRate
           : await getInvoicePriceExchangeRate(existingInvoice.companyId, invoiceCurrency);
-      const computed = await computeInvoiceAmountsServer(existingInvoice.companyId, lineSource, {
-        taxInclusive: input.taxInclusive ?? existingInvoice.taxInclusive ?? false,
+      const computed = await computeInvoiceAmountsServer(existingInvoice.companyId, normalizedLineSource, {
+        taxInclusive: proformaUpdate ? false : input.taxInclusive ?? existingInvoice.taxInclusive ?? false,
         vatRegistered: Boolean(invoiceCompany?.vatRegistered),
         allowManualPriceOverride: true,
         departmentId: input.departmentId ?? existingInvoice.departmentId,
@@ -13935,6 +13959,12 @@ export async function registerRoutes(
           discountAmount: input.discountAmount ?? savedHeaderDiscount,
         },
       });
+      if (proformaUpdate) {
+        computed.items = computed.items.map((item: any) => ({ ...item, taxRate: "0.00", taxTypeId: null }));
+        computed.taxAmount = 0;
+        computed.grossTotal = computed.subtotal;
+        computed.total = roundMoney(computed.subtotal - computed.headerDiscountAmount);
+      }
 
       const editableFields = [
         "invoiceNumber", "issueDate", "dueDate", "customerId", "notes", "currency",
@@ -13966,7 +13996,12 @@ export async function registerRoutes(
       updateData.total = computed.total.toFixed(2);
       if (priceExchangeRate !== undefined) updateData.exchangeRate = priceExchangeRate.toFixed(6);
       updateData.discountAmount = computed.discountAmount.toFixed(2);
-      if (input.items) updateData.items = computed.items;
+      if (input.items || proformaUpdate) updateData.items = computed.items;
+      if (proformaUpdate) {
+        updateData.transactionType = "ProformaInvoice";
+        updateData.status = requestedStatus;
+        updateData.taxInclusive = false;
+      }
 
       if (isIssueTransition && existingInvoice.invoiceNumber?.startsWith("DRAFT")) {
         updateData.invoiceNumber = await storage.getNextInvoiceNumber(existingInvoice.companyId);
@@ -14299,6 +14334,9 @@ export async function registerRoutes(
       const invoice = await storage.getInvoice(invoiceId);
       if (!invoice) {
         return res.status(404).json({ message: "Invoice not found" });
+      }
+      if (invoice.transactionType === "ProformaInvoice") {
+        return res.status(400).json({ message: "Pro forma invoices are non-tax documents and cannot be fiscalized." });
       }
 
       // Check permissions: User must belong to the company AND hold invoices.fiscalize

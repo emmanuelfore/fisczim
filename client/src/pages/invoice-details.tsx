@@ -121,7 +121,8 @@ export default function InvoiceDetailsPage() {
   const { canAccessPath } = usePermissions();
   const invoiceId = parseInt(params?.id || "0");
   const { data: invoice, isLoading } = useInvoice(invoiceId);
-  const isQuotation = !!invoice && isQuotationDocument(invoice);
+  const isProforma = invoice?.transactionType === "ProformaInvoice";
+  const isQuotation = !!invoice && !isProforma && isQuotationDocument(invoice);
 
   // ── List panel state ──────────────────────────────────────────────────────
   const selectedCompanyId = parseInt(
@@ -764,7 +765,9 @@ export default function InvoiceDetailsPage() {
                     <ArrowLeft className="w-4 h-4" />
                   </Button>
                   <span className=" font-bold text-slate-900 truncate">
-                    {isQuotation
+                    {isProforma
+                      ? "Pro Forma Invoice"
+                      : isQuotation
                       ? "Quotation"
                       : isCreditNote
                         ? "Credit Note"
@@ -773,10 +776,11 @@ export default function InvoiceDetailsPage() {
                   </span>
                   <StatusBadge
                     status={
-                      isQuotation ? "quote" : canIssueDraft ? "draft" :
+                      isQuotation || isProforma ? "quote" : canIssueDraft ? "draft" :
                         invoice.fdmsStatus === "failed" || invoice.validationStatus === "red" ? "failed" : invoice.status!
                     }
                   >
+                    {isProforma ? "Pro Forma" : undefined}
                   </StatusBadge>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
@@ -882,7 +886,7 @@ export default function InvoiceDetailsPage() {
                     </DropdownMenu>
                     </>
                   )}
-                  {(isQuotation || ["issued", "paid", "fiscalized"].includes(
+                  {(isQuotation || isProforma || ["issued", "paid", "fiscalized"].includes(
                     invoice.status || "",
                   )) &&
                     canPreview && !quotationLogo.isLoading && (
@@ -921,7 +925,7 @@ export default function InvoiceDetailsPage() {
                               taxTypes={taxTypes.data}
                             />
                           }
-                          fileName={`${isCreditNote ? "CreditNote" : isQuotation ? "Quotation" : "Invoice"}-${invoice.invoiceNumber}.pdf`}
+                          fileName={`${isCreditNote ? "CreditNote" : isProforma ? "ProForma" : isQuotation ? "Quotation" : "Invoice"}-${invoice.invoiceNumber}.pdf`}
                         >
                           {({ loading }) => (
                             <Button
@@ -957,6 +961,11 @@ export default function InvoiceDetailsPage() {
                           }
                         >
                           Edit Draft
+                        </DropdownMenuItem>
+                      )}
+                      {isProforma && (
+                        <DropdownMenuItem onClick={() => setLocation(`/invoices/new?edit=${invoiceId}`)}>
+                          Edit Pro Forma
                         </DropdownMenuItem>
                       )}
                       {isQuotation && (

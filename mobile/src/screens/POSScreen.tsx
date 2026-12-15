@@ -12,6 +12,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
+  TextInput as NativeTextInput,
   Alert,
   Animated,
   Easing,
@@ -56,12 +57,13 @@ import {
   Play,
   Pause,
   MonitorSmartphone,
+  MapPin,
   Package,
+  Settings,
   FileText,
   ArrowRight
 } from "lucide-react-native";
 import { usePrinter } from "../hooks/usePrinter";
-import { PrinterSettingsModal } from "../ui/PrinterSettingsModal";
 import { StatusBar } from "expo-status-bar";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { useTheme, hexAlpha } from "../ui/PremiumColors";
@@ -70,9 +72,7 @@ import { playCheckoutSound, playAddToCartSound } from "../lib/checkoutSound";
 import { resolveMediaUrl } from "../lib/media";
 import { useFrequentItems } from "../hooks/useFrequentItems";
 import { useProducts, useCreateInvoice, useCustomers, useCompany, useCurrencies, useTaxTypes, useBranches } from "../hooks/usePosData";
-import { apiFetch as request } from "../lib/api";
-import { getAccountSession } from "../lib/accountStorage";
-import { CheckoutQuotation, type SavedQuotation } from "../components/CheckoutQuotation";
+import { apiFetch } from "../lib/api";
 import { ensureInvoiceReadyForPrint } from "../lib/fiscal-print";
 import { refreshOfflineFiscalCache, mergeCompanyWithCachedZimraConfig } from "../lib/fiscalStorage";
 import { DoneTextInput as TextInput } from "../ui/DoneTextInput";
@@ -85,6 +85,10 @@ import {
   setShowStockOnPos,
   getBlockOutOfStock,
   setBlockOutOfStock,
+  getShowSaleDateOnPos,
+  getAllowPriceEditOnPos,
+  getQuickTenders, setQuickTenders, QUICK_TENDER_DENOMINATIONS, DEFAULT_QUICK_TENDERS,
+  setShowSaleDateOnPos,
 } from "../lib/storage";
 import { supabase } from "../lib/supabase";
 import { ManagerPinModal } from "../ui/ManagerPinModal";
@@ -190,6 +194,7 @@ type Props = {
   companyId: number;
   userName?: string;
   onOpenDrawer: () => void;
+  onOpenSettings?: () => void;
   openCashCollectionSignal?: number;
 };
 
@@ -248,12 +253,26 @@ const ProductImage = ({ url, fallbackColor, color }: { url: string; fallbackColo
     />
   );
 };
-export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectionSignal = 0 }: Props) {
-  const accountSession = getAccountSession();
-  const apiFetch: typeof request = async (...args) => {
-    if (accountSession !== getAccountSession()) throw new Error("Account changed.");
-    return request(...args);
-  };
+
+const toMinorUnits = (value: number | string): number => {
+  const normalized = String(value ?? "").trim().replace(",", ".");
+  if (!normalized || !/^\d*(\.\d*)?$/.test(normalized)) return 0;
+  const [whole = "0", fraction = ""] = normalized.split(".");
+  return Math.max(0, Number(whole || 0) * 100 + Number((fraction + "00").slice(0, 2)));
+};
+
+const rateToScale = (rate: number | string): number => {
+  const normalized = String(rate ?? "1").replace(",", ".");
+  const [whole = "1", fraction = ""] = normalized.split(".");
+  return Number(whole || 0) * 1_000_000 + Number((fraction + "000000").slice(0, 6));
+};
+
+const convertMinorUnits = (baseMinor: number, rate: number | string): number =>
+  Math.round((baseMinor * rateToScale(rate)) / 1_000_000);
+
+const formatMinorUnits = (minor: number, symbol: string) => `${symbol}${(Math.max(0, Math.round(minor)) / 100).toFixed(2)}`;
+
+export function POSScreen({ companyId, userName, onOpenDrawer, onOpenSettings, openCashCollectionSignal = 0 }: Props) {
   const insets = useSafeAreaInsets();
   const { theme: C, isDark } = useTheme();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
@@ -324,7 +343,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
 
   useEffect(() => {
     const branch = branchesData?.length === 1 ? branchesData[0] : undefined;
-    if (!branch?.productCatalogEnabled || selectedBranchId === branch.id) return;
+    if (!branch || selectedBranchId === branch.id) return;
     setInternalBranchId(branch.id);
     void setSelectedBranchId(branch.id);
   }, [branchesData, selectedBranchId]);
@@ -336,6 +355,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     refresh: refreshProducts,
     decrementLocalStock
   } = useProducts(companyId, selectedBranchId);
+  const selectedBranch = branchesData?.find((branch: any) => branch.id === selectedBranchId) || null;
   const { data: customersData, fromCache: customersFromCache, refresh: refreshCustomers } = useCustomers(companyId);
   const { data: company } = useCompany(companyId);
   const { data: currencies } = useCurrencies(companyId);
@@ -356,14 +376,33 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   const [orderDiscount, setOrderDiscount] = useState(0);
   const [orderDiscountInput, setOrderDiscountInput] = useState("");
   const [showCheckout, setShowCheckout] = useState(false);
-  const [savedQuotation, setSavedQuotation] = useState<SavedQuotation | null>(null);
-  const [isQuoting, setIsQuoting] = useState(false);
-  const quotationInFlight = useRef(false);
   const [showOfflineQueue, setShowOfflineQueue] = useState(false);
   const [offlineQueueData, setOfflineQueueData] = useState<any[]>([]);
   const [showCustomerPicker, setShowCustomerPicker] = useState(false);
   const [customerSearch, setCustomerSearch] = useState("");
   const [paidAmount, setPaidAmount] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<"CASH" | "CARD" | "MOBILE" | "SPLIT">("CASH");
+  const [quickTenders, setQuickTendersState] = useState<Record<string, number[]>>(DEFAULT_QUICK_TENDERS);
+  const [showQuickTenderSettings, setShowQuickTenderSettings] = useState(false);
+  const [showTenderPad, setShowTenderPad] = useState(false);
+  const [orderSummaryExpanded, setOrderSummaryExpanded] = useState(false);
+  const [showDiscountEditor, setShowDiscountEditor] = useState(false);
+  const [customTenderInput, setCustomTenderInput] = useState<Record<string, string>>({});
+
+  const openQuickTenderSettings = () => {
+    setShowCheckout(false);
+    setTimeout(() => setShowQuickTenderSettings(true), 140);
+  };
+  const appendTenderKey = (key: string) => {
+    if (key === "clear") return setPaidAmount("");
+    if (key === "backspace") return setPaidAmount((value) => value.slice(0, -1));
+    setPaidAmount((value) => {
+      const current = value.replace(",", ".");
+      if (key === "." && current.includes(".")) return value;
+      if (current === "0" && key !== ".") return key;
+      return `${value}${key}`;
+    });
+  };
   const [saleDate, setSaleDate] = useState(formatLocalDateInput());
   const [showSaleDatePicker, setShowSaleDatePicker] = useState(false);
   const [datePickerMonth, setDatePickerMonth] = useState(() => {
@@ -375,7 +414,8 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   const [holdName, setHoldName] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
-  const [showPrinterSettings, setShowPrinterSettings] = useState(false);
+  const checkoutOpeningRef = useRef(false);
+  const processingOrderRef = useRef(false);
   const { config: printerConfig, print, isPrinting, failedPrints, retryFailedPrints } = usePrinter();
   const { frequent, recordAdd } = useFrequentItems(companyId);
 
@@ -391,6 +431,8 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   const [fiscalizationEnabled, setFiscalizationEnabledState] = useState<boolean>(true);
   const [showStockOnPos, setShowStockOnPosState] = useState<boolean>(true);
   const [blockOutOfStock, setBlockOutOfStockState] = useState<boolean>(false);
+  const [showSaleDateOnPos, setShowSaleDateOnPosState] = useState<boolean>(true);
+  const [allowPriceEditOnPos, setAllowPriceEditOnPosState] = useState<boolean>(true);
   const [viewMode, setViewMode] = useState<"list" | "grid">(isTablet || isWide ? "grid" : "list");
 
   useEffect(() => {
@@ -399,12 +441,16 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       getFiscalizationEnabled(companyId),
       getShowStockOnPos(companyId),
       getBlockOutOfStock(companyId),
+      getShowSaleDateOnPos(companyId),
+      getAllowPriceEditOnPos(companyId),
     ])
-      .then(([fiscalEnabled, stockEnabled, blockStock]) => {
+      .then(([fiscalEnabled, stockEnabled, blockStock, saleDateEnabled, priceEditEnabled]) => {
         if (active) {
           setFiscalizationEnabledState(fiscalEnabled);
           setShowStockOnPosState(stockEnabled);
           setBlockOutOfStockState(blockStock);
+          setShowSaleDateOnPosState(saleDateEnabled);
+          setAllowPriceEditOnPosState(priceEditEnabled);
         }
       })
       .catch(() => {});
@@ -412,6 +458,22 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       active = false;
     };
   }, [companyId]);
+
+  useEffect(() => {
+    apiFetch(`/api/companies/${companyId}`)
+      .then((response) => response.ok ? response.json() : null)
+      .then((company) => {
+        const settings = company?.posSettings || {};
+        if (typeof settings.showStockOnPos === "boolean") setShowStockOnPosState(settings.showStockOnPos);
+        if (typeof settings.blockOutOfStock === "boolean") setBlockOutOfStockState(settings.blockOutOfStock);
+        if (typeof settings.allowPreviousSaleDates === "boolean") setShowSaleDateOnPosState(settings.allowPreviousSaleDates);
+        if (typeof settings.allowPriceEditOnPos === "boolean") setAllowPriceEditOnPosState(settings.allowPriceEditOnPos);
+      }).catch(() => {});
+  }, [companyId]);
+
+  useEffect(() => {
+    getQuickTenders(companyId, selectedBranchId).then(setQuickTendersState).catch(() => {});
+  }, [companyId, selectedBranchId]);
 
   const toggleFiscalization = (nextValue?: boolean) => {
     setFiscalizationEnabledState((prev) => {
@@ -435,6 +497,15 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     setBlockOutOfStockState((prev) => {
       const next = typeof nextValue === "boolean" ? nextValue : !prev;
       setBlockOutOfStock(companyId, next).catch(() => {});
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+      return next;
+    });
+  };
+
+  const toggleShowSaleDateOnPos = (nextValue?: boolean) => {
+    setShowSaleDateOnPosState((prev) => {
+      const next = typeof nextValue === "boolean" ? nextValue : !prev;
+      setShowSaleDateOnPos(companyId, next).catch(() => {});
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       return next;
     });
@@ -708,7 +779,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     return {
       code,
       symbol: cur?.symbol || defaultCurrencySymbol(code),
-      rate: isBase ? 1 : Number(cur?.exchangeRate),
+      rate: isBase ? 1 : Number(cur?.exchangeRate || 1),
     };
   }, [selectedCurrency, availableCurrencies, baseCurrencyCode]);
 
@@ -799,45 +870,42 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   }, [cart, taxInclusive]);
 
   const total = Math.max(0, subtotal + taxAmount - orderDiscount);
-  const sale = useMemo(() => {
-    const money = (amount: number) => Math.round((amount + Number.EPSILON) * 100) / 100;
-    let net = 0;
-    let tax = 0;
-    const items = cart.map((item: CartItem) => {
-      const unitPrice = money(item.price * currencyInfo.rate);
-      const discountAmount = money(item.discountAmount * currencyInfo.rate);
-      const lineTotal = item.quantity * unitPrice - discountAmount;
-      const taxRate = company?.vatRegistered ? item.taxRate : 0;
-      const lineNet = taxInclusive ? lineTotal / (1 + taxRate / 100) : lineTotal;
-      net += lineNet;
-      tax += taxInclusive ? lineTotal - lineNet : lineTotal * taxRate / 100;
-      return {
-        productId: item.productId,
-        description: item.name,
-        quantity: String(item.quantity),
-        unitPrice: unitPrice.toFixed(2),
-        discountAmount: discountAmount.toFixed(2),
-        taxRate: String(taxRate),
-        lineTotal: money(lineTotal).toFixed(2),
-        taxTypeId: item.taxTypeId,
-      };
-    });
-    const discount = money(orderDiscount * currencyInfo.rate);
-    const subtotal = money(net);
-    const taxAmount = money(tax);
-    return { items, subtotal, taxAmount, discount, total: money(Math.max(0, subtotal + taxAmount - discount)) };
-  }, [cart, company?.vatRegistered, currencyInfo.rate, orderDiscount, taxInclusive]);
-  const fmtSale = (amount: number) => currencyInfo.symbol + amount.toFixed(2);
-  const invoiceCurrencySymbol = (code: string) =>
-    availableCurrencies.find((currency: any) => currency.code === code)?.symbol || defaultCurrencySymbol(code);
   const isEditingItemPrice = focusedPriceProductId !== null;
+  const checkoutTotalMinor = convertMinorUnits(toMinorUnits(total), currencyInfo.rate);
+  const receivedMinor = toMinorUnits(paidAmount);
+  const tenderChangeMinor = Math.max(0, receivedMinor - checkoutTotalMinor);
+  const stillOwedMinor = Math.max(0, checkoutTotalMinor - receivedMinor);
+  const quickTenderValues = useMemo(() => {
+    const enabled = quickTenders[selectedCurrency] || [];
+    return enabled.filter((value) => toMinorUnits(value) >= checkoutTotalMinor).sort((a, b) => a - b);
+  }, [quickTenders, selectedCurrency, checkoutTotalMinor]);
+
+  const selectCheckoutCurrency = (code: string) => {
+    setPriceInputs({});
+    setSelectedCurrency(code);
+    const next = availableCurrencies.find((cur: any) => cur.code === code) || availableCurrencies[0];
+    const nextRate = next?.isBase || next?.code === baseCurrencyCode ? 1 : Number(next?.exchangeRate || 1);
+    setPaidAmount((convertMinorUnits(toMinorUnits(total), nextRate) / 100).toFixed(2));
+  };
+
+  const selectPaymentMethod = (method: "CASH" | "CARD" | "MOBILE" | "SPLIT") => {
+    setPaymentMethod(method);
+    if (method !== "CASH") setPaidAmount((checkoutTotalMinor / 100).toFixed(2));
+  };
+
+  const openCustomerPicker = () => {
+    // Android only supports one native Modal window reliably at a time.
+    setCustomerSearch("");
+    setShowCheckout(false);
+    setTimeout(() => setShowCustomerPicker(true), 120);
+  };
 
   // Keep tendered amount aligned when checkout totals change from currency or price edits.
   useEffect(() => {
-    if (showCheckout) {
-      setPaidAmount(sale.total.toFixed(2));
+    if (showCheckout && !isAmountFocused) {
+      setPaidAmount((convertMinorUnits(toMinorUnits(total), currencyInfo.rate) / 100).toFixed(2));
     }
-  }, [showCheckout, selectedCurrency, sale.total]);
+  }, [showCheckout, selectedCurrency, total, currencyInfo.rate, isAmountFocused]);
 
   const selectedCustomer = resolvedCustomers.find((c: any) => c.id === selectedCustomerId);
   const isDefaultCustomerSelected = selectedCustomerId === defaultCustomerId;
@@ -870,7 +938,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       const { pageX, pageY } = event.nativeEvent;
       const idx = (product.id || 0) % CAT_PALETTE.length;
       const id = Date.now() + Math.random();
-      setFlyingItems(prev => [...prev, { id, x: pageX - 13, y: pageY - 13, color: CAT_PALETTE[idx], emoji: PROD_EMOJIS[idx] }]);
+      setFlyingItems(prev => prev.length >= 8 ? prev : [...prev, { id, x: pageX - 13, y: pageY - 13, color: CAT_PALETTE[idx], emoji: PROD_EMOJIS[idx] }]);
       setTimeout(triggerCartBounce, 640);
     }
 
@@ -931,7 +999,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       const { pageX, pageY } = event.nativeEvent;
       const idx = productId % CAT_PALETTE.length;
       const id = Date.now() + Math.random();
-      setFlyingItems(prev => [...prev, { id, x: pageX - 13, y: pageY - 13, color: CAT_PALETTE[idx], emoji: PROD_EMOJIS[idx] }]);
+      setFlyingItems(prev => prev.length >= 8 ? prev : [...prev, { id, x: pageX - 13, y: pageY - 13, color: CAT_PALETTE[idx], emoji: PROD_EMOJIS[idx] }]);
       setTimeout(triggerCartBounce, 640);
     }
 
@@ -1233,7 +1301,6 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   };
 
   const syncQueued = async (isManual = false) => {
-    if (accountSession !== getAccountSession()) return;
     if (!isOnlineRef.current || isSyncing) return;
     const shiftActions = await getPendingShiftActions(companyId);
     const sales = await getPendingSales(companyId);
@@ -1293,7 +1360,6 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
           const res = await apiFetch(endpoint, { method: "POST", body: JSON.stringify(note.payload) });
           if (res.ok) {
             const created = await res.json().catch(() => null);
-            if (accountSession !== getAccountSession()) return;
             await removePendingNote(note.id);
             successCount++;
             // Fiscalise for VAT companies when fiscalisation is enabled
@@ -1381,9 +1447,11 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
   };
 
   const handleCheckout = async (cartOverride?: CartItem[]) => {
+    if (checkoutOpeningRef.current || showCheckout || isSubmitting) return;
+    checkoutOpeningRef.current = true;
     Keyboard.dismiss();
     const checkoutCart = cartOverride ?? cart;
-    if (!checkoutCart.length) return;
+    if (!checkoutCart.length) { checkoutOpeningRef.current = false; return; }
     if (!selectedCustomerId) {
       if (defaultCustomerId) {
         setSelectedCustomerId(defaultCustomerId);
@@ -1409,11 +1477,13 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
           } else {
             Alert.alert("No Customer", "Please select or create a customer before checking out.");
             setIsSubmitting(false);
+            checkoutOpeningRef.current = false;
             return;
           }
         } catch (e) {
           Alert.alert("No Customer", "Please select or create a customer before checking out.");
           setIsSubmitting(false);
+          checkoutOpeningRef.current = false;
           return;
         } finally {
           setIsSubmitting(false);
@@ -1421,88 +1491,20 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       }
     }
     setSaleDate(formatLocalDateInput());
-    setShowSaleDatePicker(false);
-    setPaidAmount(sale.total.toFixed(2));
+    setPaymentMethod("CASH");
+    setPaidAmount((convertMinorUnits(toMinorUnits(total), currencyInfo.rate) / 100).toFixed(2));
     setShowCheckout(true);
-  };
-
-  const createQuotation = async () => {
-    if (quotationInFlight.current || isSubmitting || !cart.length) return;
-    if (!selectedCustomerId) {
-      Alert.alert("Choose a customer", "Select a customer before creating the quotation.");
-      return;
-    }
-    if (!isOnline) {
-      Alert.alert("Connection required", "Connect to the internet to create a quotation.");
-      return;
-    }
-
-    const items = cart.flatMap(item => {
-      const line = {
-        productId: item.productId,
-        description: item.name,
-        quantity: String(item.quantity),
-        unitPrice: String(item.price),
-        taxRate: String(item.taxRate),
-        taxTypeId: item.taxTypeId ?? null,
-        lineTotal: (item.quantity * item.price).toFixed(2),
-      };
-      return item.discountAmount > 0 ? [line, {
-        productId: null,
-        description: `Discount · ${item.name}`,
-        quantity: "1",
-        unitPrice: (-item.discountAmount).toFixed(2),
-        taxRate: line.taxRate,
-        taxTypeId: line.taxTypeId,
-        lineTotal: (-item.discountAmount).toFixed(2),
-      }] : [line];
-    });
-    if (orderDiscount > 0) {
-      const amount = (-orderDiscount).toFixed(2);
-      items.push({ productId: null, description: "Order discount", quantity: "1", unitPrice: amount,
-        taxRate: "0", taxTypeId: null, lineTotal: amount });
-    }
-
-    quotationInFlight.current = true;
-    setIsQuoting(true);
-    Keyboard.dismiss();
-    try {
-      const response = await apiFetch("/api/quotations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          companyId, customerId: selectedCustomerId, branchId: selectedBranchId ?? null,
-          currency: baseCurrencyCode, taxInclusive,
-          subtotal: subtotal.toFixed(2), taxAmount: taxAmount.toFixed(2), total: total.toFixed(2), items,
-        }),
-      });
-      const result = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(result?.message || "Could not create the quotation.");
-      if (response.status === 202) {
-        Alert.alert("Quotation submitted", result?.message || "The quotation is awaiting approval.");
-      } else if (result?.id && result?.quotationNumber) {
-        setSavedQuotation(result);
-      } else {
-        throw new Error("The server did not return the saved quotation.");
-      }
-      setShowCheckout(false);
-    } catch (error) {
-      Alert.alert("Quotation failed", error instanceof Error ? error.message : "Could not create the quotation.");
-    } finally {
-      quotationInFlight.current = false;
-      setIsQuoting(false);
-    }
+    checkoutOpeningRef.current = false;
   };
 
   const processOrder = async () => {
-    if (!selectedCustomerId || quotationInFlight.current) return;
+    if (processingOrderRef.current) return;
+    if (!selectedCustomerId) return;
 
-    if (!Number.isFinite(currencyInfo.rate) || currencyInfo.rate <= 0) {
-      Alert.alert("Invalid exchange rate", `Set a valid exchange rate for ${currencyInfo.code} before taking payment.`);
-      return;
-    }
-    const paid = parseFloat(paidAmount || "0");
-    if (!Number.isFinite(paid) || paid < sale.total - 0.001) return;
+    // paid is in local currency, total is in base — compare in same unit
+    const paid = toMinorUnits(paidAmount);
+    if (paid < checkoutTotalMinor) return;
+    const currencyObj = availableCurrencies.find((c: any) => c.code === selectedCurrency) || availableCurrencies[0] || { code: baseCurrencyCode, exchangeRate: "1" };
     const issueDate = buildSaleIssueDate(saleDate);
     const todayEnd = new Date();
     todayEnd.setHours(23, 59, 59, 999);
@@ -1514,15 +1516,17 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       Alert.alert("Invalid sale date", "Backdated POS sales cannot be dated in the future.");
       return;
     }
+    processingOrderRef.current = true;
     const issueDateIso = issueDate.toISOString();
     const invoiceData = {
       customerId: selectedCustomerId,
       branchId: selectedBranchId,
-      subtotal: sale.subtotal.toFixed(2), taxAmount: sale.taxAmount.toFixed(2), total: sale.total.toFixed(2),
-      currency: currencyInfo.code, exchangeRate: currencyInfo.rate.toFixed(6),
-      posAmountsInInvoiceCurrency: true,
+      subtotal: subtotal.toFixed(2), taxAmount: taxAmount.toFixed(2), total: total.toFixed(2),
+      currency: currencyObj.code, exchangeRate: currencyObj.exchangeRate,
+      // The invoice API accepts CASH/CARD/MOBILE/etc. A split tender still uses
+      // the existing cash settlement path until split payment allocations are entered.
       paymentMethod: "CASH", status: "issued", notes: "POS Transaction (Mobile)",
-      discountAmount: sale.discount.toFixed(2), taxInclusive,
+      discountAmount: orderDiscount.toFixed(2), taxInclusive,
       transactionType: company?.vatRegistered && fiscalizationEnabled ? "FiscalInvoice" : "Invoice",
       isFiscalized: fiscalizationEnabled,
       isPos: true,
@@ -1530,7 +1534,13 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       invoiceNumber: `POS-${Date.now()}`,
       issueDate: issueDateIso,
       dueDate: issueDateIso,
-      items: sale.items,
+      items: cart.map((item: CartItem) => ({
+        productId: item.productId, description: item.name,
+        quantity: item.quantity.toString(), unitPrice: item.price.toString(),
+        discountAmount: item.discountAmount.toString(), taxRate: item.taxRate.toString(),
+        lineTotal: (item.price * item.quantity - item.discountAmount).toFixed(2),
+        taxTypeId: item.taxTypeId
+      }))
     };
 
     setIsSubmitting(true);
@@ -1567,6 +1577,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
     setShowCheckout(false); setPaidAmount(""); setSaleDate(formatLocalDateInput());
     resetToDefaultCustomer();
     setIsSubmitting(false);
+    processingOrderRef.current = false;
     if (printerConfig.autoShowModal) setShowSuccess(true);
     // Success haptic + sound
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -1753,7 +1764,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       customer: readyInvoice.customerId ? resolvedCustomers?.find((c: any) => c.id === readyInvoice.customerId) : null,
       items: readyInvoice.items || readyInvoice.lineItems || itemsForPrint,
       terminalId: printerConfig.terminalId,
-      currencySymbol: invoiceCurrencySymbol(readyInvoice.currency || baseCurrencyCode),
+      currencySymbol: currencyInfo.symbol,
       cashierName: userName,
       paidAmount: parseFloat(paidAmount || "0"),
       paperWidth: printerConfig.paperWidth
@@ -2031,6 +2042,33 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
               </View>
             </TouchableOpacity>
           </View>
+
+          {branchesData && branchesData.length > 0 && (
+            <TouchableOpacity
+              activeOpacity={0.82}
+              onPress={() => setShowBranchPicker(true)}
+              accessibilityRole="button"
+              accessibilityLabel={`Current branch ${selectedBranch?.name || "Select branch"}`}
+              style={{
+                minHeight: 38,
+                paddingHorizontal: 11,
+                borderRadius: 11,
+                backgroundColor: POS_SURFACE_RAISED,
+                borderWidth: 1,
+                borderColor: selectedBranch ? POS_BORDER : hexAlpha(C.amber.primary, 0.45),
+                flexDirection: "row",
+                alignItems: "center",
+                marginBottom: 8,
+              }}
+            >
+              <MapPin size={15} color={selectedBranch ? C.amber.primary : C.status.error} />
+              <Text style={{ flex: 1, color: C.text.primary, fontSize: 12, fontWeight: "800", marginLeft: 7 }} numberOfLines={1}>
+                {selectedBranch?.name || "Select branch"}
+              </Text>
+              <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "800" }}>{branchesData.length > 1 ? "Switch" : "Branch"}</Text>
+              <ChevronRight size={15} color={C.text.secondary} />
+            </TouchableOpacity>
+          )}
 
           {scanFeedback && (
             <View
@@ -2867,620 +2905,87 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
       </Modal>
 
       {/* ── CHECKOUT MODAL ─────────────────────────────────────────────────── */}
-      <Modal visible={showCheckout} transparent animationType="slide" onRequestClose={() => { if (!isQuoting) setShowCheckout(false); }}>
-        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"}
+      <Modal visible={showCheckout} transparent animationType="slide" onRequestClose={() => setShowCheckout(false)}>
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.8)", justifyContent: "flex-end" }}>
-          <View style={{
-            backgroundColor: C.bg.base, borderTopLeftRadius: 32, borderTopRightRadius: 32,
-            borderTopWidth: 1, borderColor: C.border.default, maxHeight: "92%", paddingBottom: Math.max(insets.bottom, 36), flex: 1,
-            shadowColor: "#000", shadowOpacity: 0.45, shadowRadius: 24, shadowOffset: { width: 0, height: -8 }, elevation: 20
-          }}>
-            <View style={{
-              flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-              padding: 20, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: C.border.default
-            }}>
-              <View>
-                <Text style={{ color: C.text.primary, fontSize: 22, fontWeight: "800" }}>Checkout</Text>
-                <Text style={{ color: C.text.secondary, fontSize: 12, marginTop: 2 }}>
-                  {cartItemCount} item{cartItemCount !== 1 ? "s" : ""} · {selectedCustomer?.name || "No customer"}
-                </Text>
-              </View>
-              <TouchableOpacity disabled={isQuoting} onPress={() => setShowCheckout(false)}
-                style={{
-                  width: 38, height: 38, borderRadius: 12, backgroundColor: C.bg.hover,
-                  borderWidth: 1, borderColor: C.border.default, alignItems: "center", justifyContent: "center"
-                }}>
-                <X size={16} color={C.text.primary} />
-              </TouchableOpacity>
+          <View style={{ flex: 1, maxHeight: "96%", backgroundColor: C.bg.base, borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: "hidden" }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 18, borderBottomWidth: 1, borderBottomColor: C.border.default }}>
+              <View><Text style={{ color: C.text.primary, fontSize: 22, fontWeight: "900" }}>Checkout</Text><Text style={{ color: C.text.secondary, fontSize: 12, marginTop: 2 }}>{selectedCustomer?.name || "Walk-in customer"}</Text></View>
+              <TouchableOpacity onPress={() => setShowCheckout(false)} style={{ width: 44, height: 44, borderRadius: 13, backgroundColor: C.bg.card, alignItems: "center", justifyContent: "center" }}><X size={19} color={C.text.primary} /></TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={{ flex: 1 }}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ padding: 18, paddingTop: 12, paddingBottom: 118 }}>
-              <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10, marginTop: 6 }}>
-                Order Summary
-              </Text>
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => {
-                  setCustomerSearch("");
-                  setShowCustomerPicker(true);
-                }}
-                style={{
-                  backgroundColor: C.bg.card, borderRadius: 16, borderWidth: 1, borderColor: C.border.default,
-                  padding: 14, marginBottom: 14, flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-                }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flex: 1 }}>
-                  <View style={{
-                    width: 40, height: 40, borderRadius: 13,
-                    backgroundColor: selectedCustomerId ? hexAlpha(C.amber.primary, 0.14) : C.bg.hover,
-                    alignItems: "center", justifyContent: "center",
-                  }}>
-                    <User size={19} color={selectedCustomerId ? C.amber.primary : C.text.secondary} strokeWidth={2.2} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "800" }}>
-                      {selectedCustomer?.name || "Select customer"}
-                    </Text>
-                    <Text style={{ color: C.text.secondary, fontSize: 11, marginTop: 2 }}>
-                      {selectedCustomerId ? (selectedCustomer?.phone || "Walk-in customer") : "Tap to choose a customer"}
-                    </Text>
-                  </View>
-                </View>
-                <ChevronRight size={18} color={C.text.secondary} />
-              </TouchableOpacity>
-              <View style={{
-                backgroundColor: C.bg.card, borderRadius: 20, borderWidth: 1,
-                borderColor: C.border.default, overflow: "hidden", marginBottom: 18,
-                shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 10, shadowOffset: { width: 0, height: 5 }, elevation: 4
-              }}>
-                {cart.map((item: CartItem, idx: number) => {
-                  const lineTotal = item.price * item.quantity - item.discountAmount;
-                  const isLast = idx === cart.length - 1;
-                  return (
-                    <View key={item.productId} style={{
-                      paddingHorizontal: 12, paddingVertical: 12,
-                      borderBottomWidth: isLast ? 0 : 1, borderBottomColor: C.border.default
-                    }}>
-                      <View style={{ flexDirection: "row", alignItems: "center" }}>
-                        <View style={{
-                          width: 28, height: 28, borderRadius: 8,
-                          backgroundColor: C.bg.hover, borderWidth: 1, borderColor: C.border.default,
-                          alignItems: "center", justifyContent: "center", marginRight: 12
-                        }}>
-                          <Text style={{ color: C.amber.primary, fontSize: 11, fontWeight: "900" }}>{fmtQty(item)}</Text>
-                        </View>
-                      <View style={{ flex: 1, paddingRight: 10 }}>
-                        <Text style={{ color: C.text.primary, fontSize: 13, fontWeight: "600" }} numberOfLines={1}>{item.name}</Text>
-                        <Text style={{ color: C.text.secondary, fontSize: 10, marginTop: 1 }}>
-                          {fmt(item.price)} {item.isWeighed ? `/ ${item.unitOfMeasure ?? "unit"}` : "each"}
-                          {item.discountAmount > 0 ? `  ·  −${fmt(item.discountAmount)} disc` : ""}
-                        </Text>
-                      </View>
-                        <TouchableOpacity onPress={() => removeFromCart(item.productId)} style={{
-                          width: 32, height: 32, borderRadius: 10, backgroundColor: "rgba(255,71,87,0.12)",
-                          alignItems: "center", justifyContent: "center", marginRight: 6
-                        }}>
-                          <Trash2 size={14} color={C.status.error} />
-                        </TouchableOpacity>
-                        <Text style={{ color: C.amber.primary, fontSize: 14, fontWeight: "800", letterSpacing: -0.3 }}>
-                          {fmt(lineTotal)}
-                        </Text>
-                      </View>
-                      <View style={{
-                        marginTop: 10,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        backgroundColor: C.bg.hover,
-                        borderWidth: 1,
-                        borderColor: C.border.default,
-                        borderRadius: 12,
-                        paddingHorizontal: 10,
-                      }}>
-                        <Text style={{ color: C.text.secondary, fontSize: 12, fontWeight: "800", marginRight: 6 }}>
-                          Unit
-                        </Text>
-                        <Text style={{ color: C.text.secondary, fontSize: 15, marginRight: 4 }}>{currencyInfo.symbol}</Text>
-                        <TextInput
-                          value={priceInputs[item.productId] ?? (item.price * currencyInfo.rate).toFixed(2)}
-                          onFocus={() => handleItemPriceFocus(item)}
-                          onChangeText={(value) => handleItemPriceInput(item.productId, value)}
-                          onBlur={() => handleItemPriceBlur(item)}
-                          keyboardType="decimal-pad"
-                          returnKeyType="done"
-                          onSubmitEditing={() => finishItemPriceEdit(item)}
-                          selectTextOnFocus
-                          style={{ flex: 1, color: C.text.primary, fontSize: 16, fontWeight: "800", paddingVertical: 9 }}
-                        />
-                        {focusedPriceProductId === item.productId && (
-                          <TouchableOpacity onPress={() => finishItemPriceEdit(item)}
-                            style={{ marginLeft: 8, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 9, backgroundColor: C.amber.primary }}>
-                            <Text style={{ color: "#000", fontSize: 11, fontWeight: "900" }}>Done</Text>
-                          </TouchableOpacity>
-                        )}
-                        <View style={{ flexDirection: "row", alignItems: "center", marginLeft: 8 }}>
-                          <TouchableOpacity
-                            onPress={() => item.isWeighed ? updateQuantity(item.productId, -1) : (item.quantity > 1 ? updateQuantity(item.productId, -1) : removeFromCart(item.productId))}
-                            style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}>
-                            <Minus size={13} color={C.text.secondary} />
-                          </TouchableOpacity>
-                          <Text style={{ color: C.text.secondary, fontSize: 11, fontWeight: "700", marginHorizontal: 2 }}>
-                            {fmtQty(item)}
-                          </Text>
-                          <TouchableOpacity
-                            onPress={() => updateQuantity(item.productId, 1)}
-                            style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}>
-                            <Plus size={13} color={C.amber.primary} />
-                          </TouchableOpacity>
-                        </View>
-                      </View>
-                    </View>
-                  );
-                })}
+            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="always" keyboardDismissMode="none" contentContainerStyle={{ padding: 18, paddingBottom: 16 }}>
+              <Text style={{ color: C.text.secondary, fontSize: 11, fontWeight: "800", textTransform: "uppercase", letterSpacing: 1 }}>Total due</Text>
+              <Text style={{ color: C.amber.primary, fontSize: 38, fontWeight: "900", marginTop: 4, marginBottom: 16 }}>{formatMinorUnits(checkoutTotalMinor, currencyInfo.symbol)}</Text>
 
-                <View style={{ borderTopWidth: 1, borderTopColor: C.border.default, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 10 }}>
-                  {[
-                    { label: "Subtotal", value: fmtSale(sale.subtotal) },
-                    { label: "Tax", value: fmtSale(sale.taxAmount) },
-                    ...(orderDiscount > 0 ? [{ label: "Discount", value: `-${fmtSale(sale.discount)}`, accent: C.status.success }] : []),
-                  ].map(row => (
-                    <View key={row.label} style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 5 }}>
-                      <Text style={{ color: C.text.secondary, fontSize: 12 }}>{row.label}</Text>
-                      <Text style={{ color: (row as any).accent || C.text.primary, fontSize: 12, fontWeight: "600" }}>{row.value}</Text>
-                    </View>
-                  ))}
-                  <View style={{ height: 1, backgroundColor: C.border.default, marginVertical: 8 }} />
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                    <Text style={{ color: C.text.secondary, fontSize: 11, fontWeight: "700", textTransform: "uppercase", letterSpacing: 0.5 }}>
-                      Total Due
-                    </Text>
-                    <Text style={{ color: C.amber.primary, fontSize: 18, fontWeight: "900", letterSpacing: -0.5 }}>
-                      {fmtSale(sale.total)}
-                    </Text>
-                  </View>
-                </View>
+              <TouchableOpacity onPress={() => setOrderSummaryExpanded((value) => !value)} activeOpacity={0.8} style={{ minHeight: 52, paddingHorizontal: 14, borderRadius: 14, backgroundColor: C.bg.card, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+                <View style={{ flex: 1 }}><Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "800" }}>{cartItemCount} item{cartItemCount === 1 ? "" : "s"} · {cart.slice(0, 2).map((item) => item.name).join(", ")}{cart.length > 2 ? ` +${cart.length - 2} more` : ""}</Text><Text style={{ color: C.text.secondary, fontSize: 11, marginTop: 3 }}>{orderSummaryExpanded ? "Tap to collapse" : "Tap to view items"}</Text></View><ChevronRight size={18} color={C.text.secondary} style={{ transform: [{ rotate: orderSummaryExpanded ? "90deg" : "0deg" }] }} /></TouchableOpacity>
+              {orderSummaryExpanded && <View style={{ backgroundColor: C.bg.card, borderRadius: 14, marginBottom: 12, overflow: "hidden" }}>{cart.map((item, index) => <View key={item.productId} style={{ padding: 12, borderBottomWidth: index === cart.length - 1 ? 0 : 1, borderBottomColor: C.border.default }}><View style={{ flexDirection: "row", alignItems: "center" }}><Text style={{ color: C.text.primary, flex: 1, fontWeight: "700" }} numberOfLines={1}>{item.name}</Text><TouchableOpacity onPress={() => removeFromCart(item.productId)} style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: "rgba(255,71,87,0.12)", alignItems: "center", justifyContent: "center" }}><Trash2 size={15} color={C.status.error} /></TouchableOpacity><Text style={{ color: C.text.primary, fontWeight: "800", marginLeft: 9 }}>{formatMinorUnits(convertMinorUnits(toMinorUnits(item.price * item.quantity - item.discountAmount), currencyInfo.rate), currencyInfo.symbol)}</Text></View><View style={{ flexDirection: "row", alignItems: "center", marginTop: 8, gap: 7 }}><TouchableOpacity onPress={() => item.isWeighed ? updateQuantity(item.productId, -1) : (item.quantity > 1 ? updateQuantity(item.productId, -1) : removeFromCart(item.productId))} style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: C.bg.hover, alignItems: "center", justifyContent: "center" }}><Minus size={15} color={C.text.primary} /></TouchableOpacity><Text style={{ color: C.text.primary, minWidth: 30, textAlign: "center", fontWeight: "800" }}>{fmtQty(item)}</Text><TouchableOpacity onPress={() => updateQuantity(item.productId, 1)} style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: C.bg.hover, alignItems: "center", justifyContent: "center" }}><Plus size={15} color={C.amber.primary} /></TouchableOpacity><Text style={{ color: C.text.secondary, fontSize: 11, marginLeft: 4 }}>Unit</Text><Text style={{ color: C.text.secondary }}>{currencyInfo.symbol}</Text><TextInput editable={allowPriceEditOnPos} value={priceInputs[item.productId] ?? (item.price * currencyInfo.rate).toFixed(2)} onFocus={() => allowPriceEditOnPos && handleItemPriceFocus(item)} onChangeText={(value) => allowPriceEditOnPos && handleItemPriceInput(item.productId, value)} onBlur={() => allowPriceEditOnPos && handleItemPriceBlur(item)} selectTextOnFocus={allowPriceEditOnPos} keyboardType="decimal-pad" style={{ flex: 1, minHeight: 40, color: C.text.primary, backgroundColor: C.bg.hover, borderRadius: 9, paddingHorizontal: 8, textAlign: "right", fontWeight: "800", opacity: allowPriceEditOnPos ? 1 : 0.65 }} /></View></View>)}</View>}
+
+              <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+                <TouchableOpacity onPress={openCustomerPicker} style={{ flex: 1, minHeight: 48, borderRadius: 13, backgroundColor: C.bg.card, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 }}><User size={16} color={C.text.primary} /><Text style={{ color: C.text.primary, fontSize: 12, fontWeight: "800" }}>Customer</Text></TouchableOpacity>
+                <TouchableOpacity onPress={() => setShowDiscountEditor((value) => !value)} style={{ flex: 1, minHeight: 48, borderRadius: 13, backgroundColor: C.bg.card, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 }}><Tag size={16} color={C.text.primary} /><Text style={{ color: C.text.primary, fontSize: 12, fontWeight: "800" }}>Discount</Text></TouchableOpacity>
+                <TouchableOpacity onPress={handleParkSale} disabled={isParking} style={{ flex: 1, minHeight: 48, borderRadius: 13, backgroundColor: C.bg.card, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 }}><Download size={16} color={C.text.primary} /><Text style={{ color: C.text.primary, fontSize: 12, fontWeight: "800" }}>Park</Text></TouchableOpacity>
               </View>
+              {showDiscountEditor && <View style={{ minHeight: 48, borderRadius: 13, backgroundColor: C.bg.card, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", marginBottom: 12 }}><Tag size={16} color={C.text.secondary} /><TextInput value={orderDiscountInput} onChangeText={handleOrderDiscountChange} onBlur={handleDiscountSubmit} keyboardType="decimal-pad" placeholder="Discount amount" placeholderTextColor={C.text.secondary} style={{ flex: 1, color: C.text.primary, marginLeft: 8 }} /></View>}
 
-              {!isEditingItemPrice && (
-              <>
-              <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>
-                Order Options
-              </Text>
-              <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 10, gap: 8 }}>
-                <View style={{
-                  flex: 1, backgroundColor: C.bg.hover,
-                  borderRadius: 12, paddingHorizontal: 14, paddingVertical: 2,
-                  flexDirection: "row", alignItems: "center", gap: 8,
-                  shadowColor: "#000", shadowOpacity: 0.04, shadowRadius: 3, elevation: 1
-                }}>
-                  <Tag size={13} color={C.text.secondary} />
-                  <TextInput
-                    style={{ flex: 1, color: C.text.primary, fontSize: 14, paddingVertical: 10 }}
-                    placeholder="Order discount…"
-                    placeholderTextColor={C.text.secondary}
-                    keyboardType="decimal-pad"
-                    returnKeyType="done"
-                    onSubmitEditing={() => { Keyboard.dismiss(); handleDiscountSubmit(); }}
-                    onBlur={handleDiscountSubmit}
-                    value={orderDiscountInput}
-                    onChangeText={handleOrderDiscountChange}
-                  />
-                </View>
-                <TouchableOpacity onPress={handleClearCart} disabled={cart.length === 0}
-                  style={{
-                    width: 46, height: 46, borderRadius: 12, alignItems: "center", justifyContent: "center",
-                    backgroundColor: C.bg.hover, shadowColor: "#000", shadowOpacity: 0.04, shadowRadius: 3, elevation: 1
-                  }}>
-                  <Trash2 size={17} color={cart.length === 0 ? C.text.secondary : C.status.error} />
-                </TouchableOpacity>
-              </View>
-              <View style={{ flexDirection: "row", gap: 8, marginBottom: 18 }}>
-                <TouchableOpacity activeOpacity={0.85} disabled={cart.length === 0 || isParking} onPress={handleParkSale}
-                  style={{
-                    flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center",
-                    paddingVertical: 10, borderRadius: 14,
-                    backgroundColor: cart.length === 0 || isParking ? C.bg.card : hexAlpha(C.amber.primary, 0.07),
-                    shadowColor: "#000", shadowOpacity: cart.length === 0 || isParking ? 0.1 : 0.2,
-                    shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: cart.length === 0 || isParking ? 5 : 0
-                  }}>
-                  {isParking ? (
-                    <ActivityIndicator size="small" color={C.amber.primary} />
-                  ) : (
-                    <>
-                      <Download size={14} color={cart.length === 0 ? C.text.secondary : C.amber.primary} />
-                      <Text style={{ marginLeft: 6, fontSize: 10, fontWeight: "800", color: cart.length === 0 ? C.text.secondary : C.amber.primary }}>
-                        Park Sale
-                      </Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-                <TouchableOpacity activeOpacity={0.85} disabled={heldSales.length === 0}
-                  onPress={() => setShowHoldsModal(true)}
-                  style={{
-                    flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center",
-                    paddingVertical: 10, borderRadius: 14,
-                    backgroundColor: C.bg.card,
-                    shadowColor: "#000", shadowOpacity: 0.1, shadowRadius: 10,
-                    shadowOffset: { width: 0, height: 4 }, elevation: 5
-                  }}>
-                  <History size={14} color={heldSales.length === 0 ? C.text.secondary : C.text.primary} />
-                  <Text style={{ marginLeft: 6, fontSize: 10, fontWeight: "800", color: heldSales.length === 0 ? C.text.secondary : C.text.primary }}>
-                    Holds ({heldSales.length})
-                  </Text>
-                </TouchableOpacity>
-              </View>
-              </>
-              )}
+              {showSaleDateOnPos && <View style={{ minHeight: 48, borderRadius: 13, backgroundColor: C.bg.card, paddingHorizontal: 14, flexDirection: "row", alignItems: "center", marginBottom: 12 }}><CalendarDays size={16} color={C.text.secondary} /><Text style={{ color: C.text.secondary, fontSize: 12, marginLeft: 8 }}>Sale date</Text><TextInput value={saleDate} onChangeText={handleSaleDateChange} keyboardType="numeric" style={{ flex: 1, textAlign: "right", color: C.text.primary, fontWeight: "700" }} /></View>}
 
-              <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>
-                Sale Date
-              </Text>
-              <View style={{
-                marginBottom: 18,
-                borderRadius: 18,
-                paddingHorizontal: 14,
-                paddingVertical: 8,
-                backgroundColor: C.bg.card,
-                borderWidth: 1,
-                borderColor: C.border.default,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-                shadowColor: "#000",
-                shadowOpacity: 0.08,
-                shadowRadius: 8,
-                shadowOffset: { width: 0, height: 4 },
-                elevation: 2,
-              }}>
-                <TouchableOpacity activeOpacity={0.82} accessibilityRole="button" accessibilityLabel="Choose invoice issue date"
-                  accessibilityState={{ expanded: showSaleDatePicker }} onPress={openSaleDatePicker} style={{
-                  flex: 1,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 12,
-                }}>
-                  <View style={{
-                    width: 38,
-                    height: 38,
-                    borderRadius: 12,
-                    backgroundColor: hexAlpha(C.amber.primary, 0.10),
-                    borderWidth: 1,
-                    borderColor: hexAlpha(C.amber.primary, 0.28),
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}>
-                    <CalendarDays size={18} color={C.amber.primary} />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", marginBottom: 2 }}>
-                      Invoice issue date
-                    </Text>
-                    <Text style={{ color: C.text.primary, fontSize: 18, fontWeight: "800", paddingVertical: 4 }}>
-                      {saleDate}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={() => selectSaleDate(new Date())}
-                  style={{
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                    borderRadius: 10,
-                    backgroundColor: C.bg.hover,
-                    borderWidth: 1,
-                    borderColor: C.border.default,
-                  }}>
-                  <Text style={{ color: C.text.primary, fontSize: 11, fontWeight: "800" }}>Today</Text>
-                </TouchableOpacity>
-              </View>
-
-              {showSaleDatePicker && (
-                <View style={{
-                  marginTop: -8,
-                  marginBottom: 18,
-                  borderRadius: 20,
-                  backgroundColor: C.bg.card,
-                  borderWidth: 1,
-                  borderColor: C.border.default,
-                  padding: 14,
-                  shadowColor: "#000",
-                  shadowOpacity: 0.12,
-                  shadowRadius: 10,
-                  shadowOffset: { width: 0, height: 5 },
-                  elevation: 4,
-                }}>
-                  <TextInput
-                    accessibilityLabel="Invoice issue date"
-                    value={saleDate}
-                    onChangeText={handleSaleDateChange}
-                    placeholder="YYYY-MM-DD"
-                    placeholderTextColor={C.text.secondary}
-                    keyboardType="number-pad"
-                    returnKeyType="done"
-                    onSubmitEditing={() => setShowSaleDatePicker(false)}
-                    maxLength={10}
-                    style={{ color: C.text.primary, fontSize: 18, fontWeight: "800", marginBottom: 10 }}
-                  />
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
-                    <TouchableOpacity
-                      activeOpacity={0.82}
-                      onPress={() => setDatePickerMonth(prev => new Date(prev.getFullYear(), prev.getMonth() - 1, 1))}
-                      style={{
-                        width: 38,
-                        height: 38,
-                        borderRadius: 12,
-                        backgroundColor: C.bg.hover,
-                        borderWidth: 1,
-                        borderColor: C.border.default,
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}>
-                      <ChevronLeft size={18} color={C.text.primary} />
-                    </TouchableOpacity>
-                    <View style={{ alignItems: "center", flex: 1 }}>
-                      <Text style={{ color: C.text.primary, fontSize: 16, fontWeight: "900" }}>
-                        {datePickerMonth.toLocaleDateString(undefined, { month: "long", year: "numeric" })}
-                      </Text>
-                      <Text style={{ color: C.text.secondary, fontSize: 10, marginTop: 2 }}>Tap a day to select</Text>
-                    </View>
-                    <TouchableOpacity
-                      activeOpacity={0.82}
-                      disabled={datePickerMonth >= new Date(new Date().getFullYear(), new Date().getMonth(), 1)}
-                      onPress={() => setDatePickerMonth(prev => new Date(prev.getFullYear(), prev.getMonth() + 1, 1))}
-                      style={{
-                        width: 38,
-                        height: 38,
-                        borderRadius: 12,
-                        backgroundColor: C.bg.hover,
-                        borderWidth: 1,
-                        borderColor: C.border.default,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        opacity: datePickerMonth >= new Date(new Date().getFullYear(), new Date().getMonth(), 1) ? 0.35 : 1,
-                      }}>
-                      <ChevronRight size={18} color={C.text.primary} />
-                    </TouchableOpacity>
-                  </View>
-
-                  <View style={{ flexDirection: "row", marginBottom: 8 }}>
-                    {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map(day => (
-                      <Text key={day} style={{ flex: 1, textAlign: "center", color: C.text.secondary, fontSize: 9, fontWeight: "800" }}>
-                        {day}
-                      </Text>
-                    ))}
-                  </View>
-
-                  <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-                    {saleDatePickerDays.map((day, index) => {
-                      const selected = day ? sameCalendarDay(day, parseSaleDateOnly(saleDate)) : false;
-                      const today = new Date();
-                      const disabled = !day || day > new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
-                      return (
-                        <TouchableOpacity
-                          key={`${day?.toISOString() || "blank"}-${index}`}
-                          activeOpacity={0.82}
-                          disabled={disabled}
-                          onPress={() => day && selectSaleDate(day)}
-                          style={{ width: `${100 / 7}%`, aspectRatio: 1, padding: 3 }}>
-                          <View style={{
-                            flex: 1,
-                            borderRadius: 12,
-                            alignItems: "center",
-                            justifyContent: "center",
-                            backgroundColor: selected ? C.amber.primary : "transparent",
-                            borderWidth: day ? 1 : 0,
-                            borderColor: selected ? C.amber.primary : C.border.default,
-                            opacity: disabled && day ? 0.35 : 1,
-                          }}>
-                            {!!day && (
-                              <Text style={{ color: selected ? "#000" : C.text.primary, fontSize: 12, fontWeight: selected ? "900" : "700" }}>
-                                {day.getDate()}
-                              </Text>
-                            )}
-                          </View>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-</View>
-            )}
-
-              {/*
-              <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>
-                Payment Method
-              </Text>
-              <View style={{
-                flexDirection: "row", alignItems: "center",
-                borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 14,
-                backgroundColor: hexAlpha(C.amber.primary, 0.10),
-                borderWidth: 1, borderColor: hexAlpha(C.amber.primary, 0.30),
-              }}>
-                <View style={{
-                  width: 38, height: 38, borderRadius: 12,
-                  backgroundColor: hexAlpha(C.amber.primary, 0.16),
-                  borderWidth: 1, borderColor: hexAlpha(C.amber.primary, 0.45),
-                  alignItems: "center", justifyContent: "center",
-                }}>
-                  <Banknote size={19} color={C.amber.primary} />
-                </View>
-                <View style={{ flex: 1, marginLeft: 12 }}>
-                  <Text style={{ color: C.amber.primary, fontSize: 14, fontWeight: "800" }}>Cash</Text>
-                  <Text style={{ color: C.text.secondary, fontSize: 10, marginTop: 2 }}>Cash drawer payment</Text>
-                </View>
-              </View>
-              */}
-
-              {/* Currency Selector */}
-              <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>
-                Currency
-              </Text>
-              <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
-                {availableCurrencies.map((cur: any) => {
-                  const isActive = selectedCurrency === cur.code;
-                  const isBase = cur.code === baseCurrencyCode || Boolean(cur.isBase);
-                  return (
-                    <TouchableOpacity key={cur.code} onPress={() => { setPriceInputs({}); setSelectedCurrency(cur.code); }}
-                      style={{
-                        minWidth: 76,
-                        paddingHorizontal: 15,
-                        paddingVertical: 11,
-                        borderRadius: 15,
-                        backgroundColor: isActive ? hexAlpha(C.amber.primary, 0.10) : C.bg.hover,
-                        borderWidth: 1,
-                        borderColor: isActive ? C.amber.primary : C.border.default,
-                        shadowColor: isActive ? C.amber.primary : "#000",
-                        shadowOpacity: isActive ? 0.18 : 0.08,
-                        shadowRadius: isActive ? 10 : 6,
-                        shadowOffset: { width: 0, height: 4 },
-                        elevation: isActive ? 6 : 2
-                      }}>
-                      <Text style={{ color: isActive ? C.amber.primary : C.text.primary, fontWeight: "800", fontSize: 13 }}>
-                        {cur.code}
-                      </Text>
-                      {!isBase && (
-                        <Text style={{ color: C.text.secondary, fontSize: 9, marginTop: 1 }}>{`@${Number(cur.exchangeRate).toFixed(2)}`}</Text>
-                      )}
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-              {selectedCurrency !== baseCurrencyCode && (() => {
-                const localTotal = sale.total;
-                return (
-                  <View style={{
-                    flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-                    backgroundColor: hexAlpha(C.amber.primary, 0.08), borderRadius: 16, padding: 14, borderWidth: 1,
-                    borderColor: hexAlpha(C.amber.primary, 0.24), marginBottom: 16,
-                    shadowColor: C.amber.primary, shadowOpacity: 0.12, shadowRadius: 8,
-                    shadowOffset: { width: 0, height: 4 }, elevation: 3
-                  }}>
-                    <View style={{ flex: 1, paddingRight: 10 }}>
-                      <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "800", textTransform: "uppercase", letterSpacing: 0.8 }}>
-                        Exchange total
-                      </Text>
-                      <Text style={{ color: C.text.primary, fontSize: 12, marginTop: 3 }}>
-                        Due in {selectedCurrency}
-                      </Text>
-                    </View>
-                    <Text style={{ color: C.amber.primary, fontSize: 20, fontWeight: "900" }} numberOfLines={1}>
-                      {`${selectedCurrency} ${localTotal.toFixed(2)}`}
-                    </Text>
-                  </View>
-                );
-              })()}
-
-              <View style={{ marginBottom: 12 }}>
-                  <Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "700", textTransform: "uppercase", letterSpacing: 1, marginBottom: 10 }}>
-                    Amount Received
-                  </Text>
-                  <View style={{
-                    flexDirection: "row", alignItems: "center",
-                    backgroundColor: C.bg.hover,
-                    borderWidth: 1,
-                    borderColor: isAmountFocused ? C.amber.primary : C.border.default,
-                    borderRadius: 16, paddingHorizontal: 16, paddingVertical: 6,
-                    shadowColor: isAmountFocused ? C.amber.primary : "transparent",
-                    shadowOffset: { width: 0, height: 0 },
-                    shadowOpacity: 0.2,
-                    shadowRadius: 4,
-                    elevation: isAmountFocused ? 2 : 0
-                  }}>
-                    <Text style={{ color: C.text.secondary, fontSize: 20, marginRight: 6, fontWeight: "300" }}>{currencyInfo.symbol}</Text>
-                    <TextInput
-                      accessibilityLabel="Amount received"
-                      style={{ flex: 1, color: C.text.primary, fontSize: 26, fontWeight: "800", paddingVertical: 10 }}
-                      placeholder={sale.total.toFixed(2)}
-                      placeholderTextColor={C.text.secondary}
-                      value={paidAmount}
-                      onChangeText={setPaidAmount}
-                      keyboardType="decimal-pad"
-                      selectTextOnFocus
-                      onFocus={() => setIsAmountFocused(true)}
-                      onBlur={() => setIsAmountFocused(false)}
-                      returnKeyType="done"
-                      onSubmitEditing={Keyboard.dismiss}
-                    />
-                  </View>
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 10, paddingHorizontal: 4 }}>
-                    <Text style={{ color: C.text.secondary, fontSize: 12 }}>Due: {fmtSale(sale.total)}</Text>
-                    {parseFloat(paidAmount || "0") >= sale.total && (
-                      <Text style={{ color: C.status.success, fontSize: 13, fontWeight: "700" }}>
-                        Change: {fmtSale(parseFloat(paidAmount || "0") - sale.total)}
-                      </Text>
-                    )}
-                  </View>
-                </View>
+              {taxAmount > 0 && <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 12 }}><Text style={{ color: C.text.secondary, fontSize: 12 }}>Tax included</Text><Text style={{ color: C.text.primary, fontSize: 12, fontWeight: "700" }}>{formatMinorUnits(convertMinorUnits(toMinorUnits(taxAmount), currencyInfo.rate), currencyInfo.symbol)}</Text></View>}
             </ScrollView>
 
-            {!isEditingItemPrice && (
-            <View style={{
-              paddingHorizontal: 18,
-              paddingTop: 14,
-              paddingBottom: Math.max(insets.bottom, 18),
-              borderTopWidth: 1,
-              borderTopColor: C.border.default,
-              backgroundColor: C.bg.base
-            }}>
-              <TouchableOpacity activeOpacity={0.85} disabled={isSubmitting || isQuoting} onPress={processOrder}>
-                <LinearGradient colors={[C.amber.primary, C.amber.light]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-                  style={{
-                    borderRadius: 20, height: 58, paddingHorizontal: 18,
-                    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-                    shadowColor: C.amber.primary, shadowOpacity: 0.35, shadowRadius: 14,
-                    shadowOffset: { width: 0, height: 6 }, elevation: 8
-                  }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-                    <View style={{
-                      width: 36, height: 36, borderRadius: 10,
-                      backgroundColor: "rgba(0,0,0,0.2)", alignItems: "center", justifyContent: "center"
-                    }}>
-                      {isSubmitting
-                        ? <ActivityIndicator size="small" color="#000" />
-                        : <CheckCircle2 size={18} color="#000" />}
-                    </View>
-                    <View>
-                      <Text style={{ color: "#000", fontSize: 13, fontWeight: "800", textTransform: "uppercase", letterSpacing: 0.8 }}>
-                        {isSubmitting ? "Processing…" : "Confirm Payment"}
-                      </Text>
-                      <Text style={{ color: "rgba(0,0,0,0.55)", fontSize: 10, marginTop: 2 }}>
-                        Cash · {selectedCustomer?.name || "Guest"}
-                      </Text>
-                    </View>
+            <View style={{ borderTopWidth: 1, borderTopColor: C.border.default, backgroundColor: C.bg.base, paddingHorizontal: 16, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 14) }}>
+              {false && <View style={{ flexDirection: "row", gap: 5, marginBottom: 10 }}>{([ ["CASH", "Cash"], ["CARD", "Card"], ["MOBILE", "Mobile"], ["SPLIT", "Split"] ] as const).map(([method, label]) => <TouchableOpacity key={method} onPress={() => selectPaymentMethod(method)} style={{ flex: 1, minHeight: 44, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: paymentMethod === method ? C.amber.primary : C.bg.card }}><Text style={{ color: paymentMethod === method ? "#000" : C.text.primary, fontSize: 12, fontWeight: "800" }}>{label}</Text></TouchableOpacity>)}</View>}
+
+              {availableCurrencies.length > 1 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingBottom: 8 }}>
+                {availableCurrencies.map((cur: any) => { const active = selectedCurrency === cur.code; const rate = cur.isBase || cur.code === baseCurrencyCode ? 1 : Number(cur.exchangeRate || 1); return <TouchableOpacity key={cur.code} onPress={() => selectCheckoutCurrency(cur.code)} style={{ minWidth: 72, minHeight: 42, paddingHorizontal: 9, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: active ? C.amber.primary : C.bg.card }}><Text style={{ color: active ? "#000" : C.text.primary, fontWeight: "900", fontSize: 11 }}>{cur.code}</Text><Text style={{ color: active ? "#000" : C.text.secondary, fontSize: 9, marginTop: 1 }}>{formatMinorUnits(convertMinorUnits(toMinorUnits(total), rate), cur.symbol || defaultCurrencySymbol(cur.code))}</Text></TouchableOpacity>; })}
+              </ScrollView> : <View style={{ minHeight: 38, paddingHorizontal: 11, borderRadius: 10, backgroundColor: C.bg.card, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}><Text style={{ color: C.text.secondary, fontSize: 11, fontWeight: "800" }}>Currency</Text><Text style={{ color: C.text.primary, fontSize: 12, fontWeight: "900" }}>{currencyInfo.code} · {currencyInfo.symbol}</Text></View>}
+
+              {paymentMethod === "CASH" && <>
+                <View style={{ flexDirection: "row", gap: 8, marginBottom: 8 }}>
+                  <TouchableOpacity activeOpacity={0.9} onPress={() => setShowTenderPad(true)} style={{ flex: 1, minHeight: 58, borderRadius: 13, backgroundColor: C.bg.card, borderWidth: 2, borderColor: isAmountFocused || showTenderPad ? C.amber.primary : C.border.default, paddingHorizontal: 12, justifyContent: "center" }}><Text style={{ color: C.text.secondary, fontSize: 10, fontWeight: "800" }}>Amount received</Text><View style={{ flexDirection: "row", alignItems: "center" }}><Text style={{ color: C.text.primary, fontSize: 16, fontWeight: "800" }}>{currencyInfo.symbol}</Text><NativeTextInput value={paidAmount} onChangeText={(value) => setPaidAmount(value.replace(/[^0-9.,]/g, ""))} onFocus={() => { setPaidAmount(""); setIsAmountFocused(true); setShowTenderPad(true); }} onBlur={() => setIsAmountFocused(false)} selectTextOnFocus showSoftInputOnFocus={false} keyboardType="decimal-pad" returnKeyType="done" blurOnSubmit={false} autoCorrect={false} autoCapitalize="none" style={{ flex: 1, color: C.text.primary, fontSize: 20, fontWeight: "900", paddingVertical: 2, marginLeft: 5 }} /></View></TouchableOpacity>
+                  <View style={{ width: 118, minHeight: 58, borderRadius: 13, backgroundColor: C.bg.card, paddingHorizontal: 10, justifyContent: "center" }}><Text style={{ color: stillOwedMinor ? C.status.error : C.status.success, fontSize: 10, fontWeight: "800" }}>{stillOwedMinor ? "Still owed" : "Change due"}</Text><Text style={{ color: stillOwedMinor ? C.status.error : C.status.success, fontSize: 16, fontWeight: "900", marginTop: 4 }}>{formatMinorUnits(stillOwedMinor || tenderChangeMinor, currencyInfo.symbol)}</Text></View>
+                </View>
+                {showTenderPad && <View style={{ marginBottom: 8, maxWidth: isTablet ? 420 : undefined, width: isTablet ? "100%" : undefined, alignSelf: isTablet ? "center" : undefined }}>
+                  <Text style={{ color: C.text.secondary, fontSize: 11, fontWeight: "700", marginBottom: 6 }}>Enter amount</Text>
+                  <View style={{ flexDirection: "row", gap: 7, marginBottom: 7 }}>
+                    {["1", "2", "3"].map((key) => <TouchableOpacity key={key} onPress={() => appendTenderKey(key)} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.card, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.text.primary, fontSize: 17, fontWeight: "800" }}>{key}</Text></TouchableOpacity>)}
                   </View>
-                  {!isSubmitting && (
-                    <Text style={{ color: "#000", fontSize: 17, fontWeight: "900" }}>
-                      {fmtSale(sale.total)}
-                    </Text>
-                  )}
-                </LinearGradient>
-              </TouchableOpacity>
-              <TouchableOpacity
-                accessibilityRole="button"
-                activeOpacity={0.85}
-                disabled={isSubmitting || isQuoting || cart.length === 0}
-                onPress={createQuotation}
-                style={{ marginTop: 8, minHeight: 40, alignItems: "center", justifyContent: "center" }}
-              >
-                <Text style={{ color: C.amber.primary, fontSize: 13, fontWeight: "800" }}>
-                  {isQuoting ? "Creating quote…" : `Create quote in ${baseCurrencyCode}`}
-                </Text>
-              </TouchableOpacity>
+                  <View style={{ flexDirection: "row", gap: 7, marginBottom: 7 }}>
+                    {["4", "5", "6"].map((key) => <TouchableOpacity key={key} onPress={() => appendTenderKey(key)} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.card, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.text.primary, fontSize: 17, fontWeight: "800" }}>{key}</Text></TouchableOpacity>)}
+                  </View>
+                  <View style={{ flexDirection: "row", gap: 7, marginBottom: 7 }}>
+                    {["7", "8", "9"].map((key) => <TouchableOpacity key={key} onPress={() => appendTenderKey(key)} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.card, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.text.primary, fontSize: 17, fontWeight: "800" }}>{key}</Text></TouchableOpacity>)}
+                  </View>
+                  <View style={{ flexDirection: "row", gap: 7 }}>
+                    <TouchableOpacity onPress={() => appendTenderKey("clear")} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.hover, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.text.secondary, fontSize: 12, fontWeight: "800" }}>Clear</Text></TouchableOpacity>
+                    <TouchableOpacity onPress={() => appendTenderKey("0")} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.card, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.text.primary, fontSize: 17, fontWeight: "800" }}>0</Text></TouchableOpacity>
+                    <TouchableOpacity onPress={() => appendTenderKey(".")} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.card, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.text.primary, fontSize: 17, fontWeight: "800" }}>.</Text></TouchableOpacity>
+                    <TouchableOpacity onPress={() => appendTenderKey("backspace")} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.hover, alignItems: "center", justifyContent: "center" }}><Text style={{ color: C.text.secondary, fontSize: 16, fontWeight: "800" }}>⌫</Text></TouchableOpacity>
+                  </View>
+                  <TouchableOpacity onPress={() => { setShowTenderPad(false); setIsAmountFocused(false); }} style={{ minHeight: 44, marginTop: 7, borderRadius: 10, backgroundColor: C.amber.primary, alignItems: "center", justifyContent: "center" }}><Text style={{ color: "#000", fontSize: 13, fontWeight: "900" }}>Enter</Text></TouchableOpacity>
+                </View>}
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7, paddingBottom: 10 }}>
+                  <TouchableOpacity onPress={() => setPaidAmount((checkoutTotalMinor / 100).toFixed(2))} style={{ minHeight: 42, paddingHorizontal: 14, borderRadius: 11, backgroundColor: receivedMinor === checkoutTotalMinor ? C.amber.primary : C.bg.card, justifyContent: "center" }}><Text style={{ color: receivedMinor === checkoutTotalMinor ? "#000" : C.text.primary, fontSize: 12, fontWeight: "800" }}>Exact</Text></TouchableOpacity>
+                  {quickTenderValues.map((value) => { const active = receivedMinor === toMinorUnits(value); return <TouchableOpacity key={value} onPress={() => setPaidAmount(value.toFixed(2))} style={{ minHeight: 42, paddingHorizontal: 14, borderRadius: 11, backgroundColor: active ? C.amber.primary : C.bg.card, justifyContent: "center" }}><Text style={{ color: active ? "#000" : C.text.primary, fontSize: 12, fontWeight: "800" }}>{currencyInfo.symbol}{value}</Text></TouchableOpacity>; })}
+                  <TouchableOpacity onPress={openQuickTenderSettings} accessibilityLabel="Configure quick tender buttons" style={{ width: 46, height: 42, borderRadius: 11, borderWidth: 1, borderStyle: "dashed", borderColor: C.text.secondary, alignItems: "center", justifyContent: "center" }}><Settings size={17} color={C.text.secondary} /></TouchableOpacity>
+                </ScrollView>
+              </>}
+
+              <TouchableOpacity activeOpacity={0.85} disabled={isSubmitting || receivedMinor < checkoutTotalMinor} onPress={processOrder} style={{ minHeight: 52, borderRadius: 14, backgroundColor: receivedMinor < checkoutTotalMinor ? C.bg.card : C.amber.primary, alignItems: "center", justifyContent: "center" }}><Text style={{ color: receivedMinor < checkoutTotalMinor ? C.text.secondary : "#000", fontSize: 14, fontWeight: "900" }}>{isSubmitting ? "Processing…" : receivedMinor < checkoutTotalMinor ? "Amount too low" : "Confirm payment"}</Text></TouchableOpacity>
             </View>
-            )}
           </View>
         </KeyboardAvoidingView>
       </Modal>
 
-      {savedQuotation && (
-        <CheckoutQuotation quote={savedQuotation} companyName={company?.name || ""}
-          onClose={() => setSavedQuotation(null)} />
-      )}
+      <Modal visible={showQuickTenderSettings} transparent animationType="slide" onRequestClose={() => setShowQuickTenderSettings(false)}>
+        <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.8)" }}><View style={{ maxHeight: "82%", backgroundColor: C.bg.base, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 18 }}><View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}><Text style={{ color: C.text.primary, fontSize: 20, fontWeight: "900" }}>Quick tender buttons</Text><TouchableOpacity onPress={() => { setShowQuickTenderSettings(false); setTimeout(() => setShowCheckout(true), 140); }}><X size={20} color={C.text.primary} /></TouchableOpacity></View><ScrollView>{Object.keys(QUICK_TENDER_DENOMINATIONS).map((code) => <View key={code} style={{ marginBottom: 18 }}><Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "800", marginBottom: 8 }}>{code}</Text><View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{[...(QUICK_TENDER_DENOMINATIONS[code] || []), ...(quickTenders[code] || []).filter((value) => !QUICK_TENDER_DENOMINATIONS[code].includes(value))].sort((a, b) => a - b).map((value) => { const selected = (quickTenders[code] || []).includes(value); return <TouchableOpacity key={`${code}-${value}`} onPress={() => setQuickTendersState((prev) => ({ ...prev, [code]: selected ? (prev[code] || []).filter((item) => item !== value) : [...(prev[code] || []), value].sort((a, b) => a - b) }))} style={{ minWidth: 58, minHeight: 42, paddingHorizontal: 10, borderRadius: 10, backgroundColor: selected ? C.amber.primary : C.bg.card, alignItems: "center", justifyContent: "center" }}><Text style={{ color: selected ? "#000" : C.text.primary, fontWeight: "800" }}>{selected ? "✓ " : ""}{value}</Text></TouchableOpacity>; })}</View><View style={{ flexDirection: "row", alignItems: "center", marginTop: 8, gap: 8 }}><TextInput value={customTenderInput[code] || ""} onChangeText={(value) => setCustomTenderInput((prev) => ({ ...prev, [code]: value }))} keyboardType="decimal-pad" placeholder="Custom denomination" placeholderTextColor={C.text.secondary} style={{ flex: 1, minHeight: 42, borderRadius: 10, backgroundColor: C.bg.card, color: C.text.primary, paddingHorizontal: 10 }} /><TouchableOpacity onPress={() => { const value = Number((customTenderInput[code] || "").replace(",", ".")); if (Number.isFinite(value) && value > 0) { setQuickTendersState((prev) => ({ ...prev, [code]: [...(prev[code] || []), value].filter((item, index, list) => list.indexOf(item) === index).sort((a, b) => a - b) })); setCustomTenderInput((prev) => ({ ...prev, [code]: "" })); } }} style={{ minHeight: 42, paddingHorizontal: 12, borderRadius: 10, backgroundColor: C.bg.card, justifyContent: "center" }}><Text style={{ color: C.text.primary, fontWeight: "800" }}>Add</Text></TouchableOpacity></View></View>)}</ScrollView><TouchableOpacity onPress={() => { setQuickTenders(companyId, selectedBranchId, quickTenders).catch(() => {}); setShowQuickTenderSettings(false); setTimeout(() => setShowCheckout(true), 140); }} style={{ minHeight: 50, borderRadius: 13, backgroundColor: C.amber.primary, alignItems: "center", justifyContent: "center" }}><Text style={{ color: "#000", fontWeight: "900" }}>Done</Text></TouchableOpacity></View></View>
+      </Modal>
 
       {/* ── CUSTOMER PICKER MODAL ──────────────────────────────────────────── */}
-      <Modal visible={showCustomerPicker} transparent animationType="slide" onRequestClose={() => setShowCustomerPicker(false)}>
+      <Modal visible={showCustomerPicker} transparent animationType="slide" onRequestClose={() => { setShowCustomerPicker(false); setTimeout(() => setShowCheckout(true), 120); }}>
         <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.8)", justifyContent: "flex-end" }}
         >
           <View style={{
@@ -3539,7 +3044,11 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                 const isDefault = item.id === defaultCustomerId;
                 return (
                   <TouchableOpacity
-                    onPress={() => { setSelectedCustomerId(item.id); setShowCustomerPicker(false); }}
+                    onPress={() => {
+                      setSelectedCustomerId(item.id);
+                      setShowCustomerPicker(false);
+                      setTimeout(() => setShowCheckout(true), 120);
+                    }}
                     style={{
                       padding: 14, borderRadius: 16, marginBottom: 8,
                       flexDirection: "row", alignItems: "center", borderWidth: 1,
@@ -3615,8 +3124,7 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                     {lastInvoice?._offline ? "Queued Amount" : "Amount"}
                   </Text>
                   <Text style={{ color: C.amber.primary, fontSize: 24, fontWeight: "900" }}>
-                    {invoiceCurrencySymbol(lastInvoice?.currency || baseCurrencyCode)}
-                    {Number(lastInvoice?.total || 0).toFixed(2)}
+                    {fmt(Number(lastInvoice?.total || 0))}
                   </Text>
                 </View>
               </View>
@@ -4289,9 +3797,9 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                   </TouchableOpacity>
                 )}
 
-                {/* Printer Settings */}
+                {/* POS Settings */}
                 <TouchableOpacity
-                  onPress={() => { setShowQuickMenu(false); setShowPrinterSettings(true); }}
+                  onPress={() => { setShowQuickMenu(false); onOpenSettings?.(); }}
                   style={{
                     flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14,
                     backgroundColor: C.bg.hover, marginBottom: 8
@@ -4300,126 +3808,13 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
                     width: 36, height: 36, borderRadius: 10, backgroundColor: hexAlpha(C.amber.primary, 0.1),
                     alignItems: "center", justifyContent: "center", marginRight: 14
                   }}>
-                    <Printer size={18} color={printerConfig.macAddress || printerConfig.targetPrinter ? C.status.success : C.text.secondary} />
+                    <Settings size={18} color={C.amber.primary} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>Printer</Text>
-                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>
-                      {printerConfig.macAddress || printerConfig.targetPrinter ? "Connected" : "Not connected"}
-                    </Text>
+                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>POS Settings</Text>
+                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>Checkout, inventory and printer settings</Text>
                   </View>
-                  {(!!printerConfig.macAddress || !!printerConfig.targetPrinter) && (
-                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: C.status.success }} />
-                  )}
-                </TouchableOpacity>
-
-                {/* Fiscalisation toggle */}
-                <TouchableOpacity
-                  activeOpacity={0.82}
-                  onPress={() => toggleFiscalization()}
-                  style={{
-                    flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14,
-                    backgroundColor: C.bg.hover, marginBottom: 8
-                  }}>
-                  <View style={{
-                    width: 36, height: 36, borderRadius: 10,
-                    backgroundColor: fiscalizationEnabled
-                      ? hexAlpha(C.status.success, 0.14)
-                      : "rgba(255,255,255,0.05)",
-                    alignItems: "center", justifyContent: "center", marginRight: 14
-                  }}>
-                    {fiscalizationEnabled ? (
-                      <ToggleRight size={20} color={C.status.success} />
-                    ) : (
-                      <ToggleLeft size={20} color={C.text.secondary} />
-                    )}
-                  </View>
-                  <View style={{ flex: 1, marginRight: 10 }}>
-                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>
-                      Fiscalisation
-                    </Text>
-                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>
-                      {fiscalizationEnabled
-                        ? "Enabled — sales are fiscalised"
-                        : "Disabled — non-fiscal receipts"}
-                    </Text>
-                  </View>
-                  <Switch
-                    value={fiscalizationEnabled}
-                    onValueChange={(val) => toggleFiscalization(val)}
-                    trackColor={{ false: "rgba(255,255,255,0.15)", true: hexAlpha(C.status.success, 0.45) }}
-                    thumbColor={fiscalizationEnabled ? C.status.success : C.text.secondary}
-                  />
-                </TouchableOpacity>
-
-                {/* Stock Quantity display toggle */}
-                <TouchableOpacity
-                  activeOpacity={0.82}
-                  onPress={() => toggleShowStockOnPos()}
-                  style={{
-                    flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14,
-                    backgroundColor: C.bg.hover, marginBottom: 8
-                  }}>
-                  <View style={{
-                    width: 36, height: 36, borderRadius: 10,
-                    backgroundColor: showStockOnPos
-                      ? hexAlpha(C.amber.primary, 0.14)
-                      : "rgba(255,255,255,0.05)",
-                    alignItems: "center", justifyContent: "center", marginRight: 14
-                  }}>
-                    <Package size={18} color={showStockOnPos ? C.amber.primary : C.text.secondary} />
-                  </View>
-                  <View style={{ flex: 1, marginRight: 10 }}>
-                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>
-                      Show Stock Quantity
-                    </Text>
-                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>
-                      {showStockOnPos
-                        ? "Stock count visible on POS items"
-                        : "Stock count hidden on POS items"}
-                    </Text>
-                  </View>
-                  <Switch
-                    value={showStockOnPos}
-                    onValueChange={(val) => toggleShowStockOnPos(val)}
-                    trackColor={{ false: "rgba(255,255,255,0.15)", true: hexAlpha(C.amber.primary, 0.45) }}
-                    thumbColor={showStockOnPos ? C.amber.primary : C.text.secondary}
-                  />
-                </TouchableOpacity>
-
-                {/* Block Out-of-Stock toggle */}
-                <TouchableOpacity
-                  activeOpacity={0.82}
-                  onPress={() => toggleBlockOutOfStock()}
-                  style={{
-                    flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 14,
-                    backgroundColor: C.bg.hover, marginBottom: 8
-                  }}>
-                  <View style={{
-                    width: 36, height: 36, borderRadius: 10,
-                    backgroundColor: blockOutOfStock
-                      ? hexAlpha(C.status.error, 0.14)
-                      : "rgba(255,255,255,0.05)",
-                    alignItems: "center", justifyContent: "center", marginRight: 14
-                  }}>
-                    <Package size={18} color={blockOutOfStock ? C.status.error : C.text.secondary} />
-                  </View>
-                  <View style={{ flex: 1, marginRight: 10 }}>
-                    <Text style={{ color: C.text.primary, fontSize: 14, fontWeight: "700" }}>
-                      Block Out-of-Stock
-                    </Text>
-                    <Text style={{ color: C.text.secondary, fontSize: 11 }}>
-                      {blockOutOfStock
-                        ? "Prevent selling tracked items at 0 stock"
-                        : "Allow selling even at 0 stock"}
-                    </Text>
-                  </View>
-                  <Switch
-                    value={blockOutOfStock}
-                    onValueChange={(val) => toggleBlockOutOfStock(val)}
-                    trackColor={{ false: "rgba(255,255,255,0.15)", true: hexAlpha(C.status.error, 0.45) }}
-                    thumbColor={blockOutOfStock ? C.status.error : C.text.secondary}
-                  />
+                  <ChevronRight size={18} color={C.text.secondary} />
                 </TouchableOpacity>
 
                 {/* Currency toggle */}
@@ -4485,11 +3880,6 @@ export function POSScreen({ companyId, userName, onOpenDrawer, openCashCollectio
         </TouchableWithoutFeedback>
       </Modal>
 
-      <PrinterSettingsModal
-        visible={showPrinterSettings}
-        onClose={() => setShowPrinterSettings(false)}
-      />
     </View>
   );
 }
-

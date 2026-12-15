@@ -129,7 +129,7 @@ export const generateReceiptHtml = (data: TicketData) => {
   );
 
   const total = Number(invoice.total || 0);
-  const paid = Number(paidAmount || total);
+  const paid = Number(invoice.paymentMethod === "CREDIT" ? 0 : (paidAmount ?? total));
   const change = Math.max(0, paid - total);
 
   // Format date identical to pos.tsx: dd/MM/yy HH:mm
@@ -676,7 +676,7 @@ export const printToZ100 = async (data: TicketData) => {
 
     await line(separator);
     await row(suppressTaxDetails ? "GRAND TOTAL:" : "GRAND TOTAL (Incl. VAT):", `${invoice.currency || "USD"} ${money(invoice.total || invoice.receiptTotal)}`);
-    await row("AMT TENDERED:", `${invoice.currency || "USD"} ${money(invoice.paymentAmount || paidAmount || invoice.total)}`);
+    await row("AMT TENDERED:", `${invoice.currency || "USD"} ${money(invoice.paymentMethod === "CREDIT" ? 0 : (invoice.paymentAmount ?? paidAmount ?? invoice.total))}`);
     await row("CHANGE:", `${invoice.currency || "USD"} ${money(invoice.change || 0)}`);
     await line(separator);
     await row("NUMBER OF ITEMS:", totalQty.toFixed(3));
@@ -762,7 +762,7 @@ export const warmUpSunmiPrinter = (): Promise<void> => {
   if (!SunmiPrinter) return Promise.resolve();
   if (_sunmiInitialised) return Promise.resolve();
   if (_sunmiInitPromise) return _sunmiInitPromise;
-  _sunmiInitPromise = SunmiPrinter.initPrinter()
+  _sunmiInitPromise = Promise.resolve(SunmiPrinter.initPrinter())
     .then(() => {
       _sunmiInitialised = true;
       // Pre-cache font settings too
@@ -968,7 +968,7 @@ export const printToSunmi = async (data: TicketData, config?: PrinterConfig) => 
 
   pushLine(separator);
   pushRow(suppressTaxDetails ? "GRAND TOTAL:" : "GRAND TOTAL (Incl. VAT):", `${invoice.currency || "USD"} ${money(invoice.total || invoice.receiptTotal)}`);
-  pushRow("AMT TENDERED:", `${invoice.currency || "USD"} ${money(invoice.paymentAmount || paidAmount || invoice.total)}`);
+  pushRow("AMT TENDERED:", `${invoice.currency || "USD"} ${money(invoice.paymentMethod === "CREDIT" ? 0 : (invoice.paymentAmount ?? paidAmount ?? invoice.total))}`);
   pushRow("CHANGE:", `${invoice.currency || "USD"} ${money(invoice.change || 0)}`);
   pushLine(separator);
   pushRow("NUMBER OF ITEMS:", totalQty.toFixed(3));

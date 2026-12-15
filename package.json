@@ -6,8 +6,8 @@
   "sideEffects": true,
   "scripts": {
     "dev": "cross-env NODE_ENV=development tsx watch server/index.ts",
-    "build": "vite build && npm run build:server",
-    "build:fiscalstack": "cross-env VITE_APP_BRAND=fiscalstack vite build && npm run build:server",
+    "build": "cross-env VITE_PRODUCT_SCOPE=full vite build && npm run build:server",
+    "build:fiscalstack": "cross-env VITE_APP_BRAND=fiscalstack VITE_PRODUCT_SCOPE=full vite build && npm run build:server",
     "build:fiscalzone": "cross-env VITE_APP_BRAND=fiscalzone vite build && npm run build:server",
     "build:hr": "cross-env VITE_APP_BRAND=fiscalstack VITE_PRODUCT_SCOPE=hr vite build && npm run build:server",
     "build:server": "tsx script/build.ts",
@@ -24,7 +24,10 @@
     "desktop:start": "npm --prefix desktop start",
     "desktop": "npm run desktop:start",
     "desktop:build": "npm --prefix desktop run build:win",
-    "test": "vitest run"
+    "downloads:publish": "bash scripts/publish-downloads.sh",
+    "downloads:upload": "bash scripts/publish-downloads.sh --upload",
+    "test": "vitest run",
+    "smoke:payroll": "node scripts/payroll-smoke.cjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

@@ -9,11 +9,11 @@ version = '1.0.0'
 
 android {
   namespace 'expo.modules.iposprinter'
-  compileSdkVersion 34
+  compileSdkVersion rootProject.ext.compileSdkVersion
 
   defaultConfig {
-    minSdkVersion 21
-    targetSdkVersion 34
+    minSdkVersion rootProject.ext.minSdkVersion
+    targetSdkVersion rootProject.ext.targetSdkVersion
     versionCode 1
     versionName "1.0.0"
   }
@@ -44,5 +44,5 @@ android {
 }
 
 dependencies {
-  implementation "org.jetbrains.kotlin:kotlin-stdlib:1.9.23"
+  implementation "org.jetbrains.kotlin:kotlin-stdlib:${rootProject.ext.kotlinVersion}"
 }

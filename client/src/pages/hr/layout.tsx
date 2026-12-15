@@ -1,3 +1,4 @@
+import { isHrOnly } from "@/lib/product-scope";
 import { Link, useLocation } from "wouter";
 import {
   Users,
@@ -5,13 +6,12 @@ import {
   Banknote,
   FileSpreadsheet,
   Settings,
+  UserCog,
   PieChart,
   Briefcase,
   FileBarChart2,
   Landmark,
   ClipboardCheck,
-  ChevronDown,
-  ChevronRight,
 } from "lucide-react";
 import { Layout } from "@/components/layout";
 import { cn } from "@/lib/utils";
@@ -30,16 +30,19 @@ const hrNavigation = [
 
 const hrSetupNav = [
   { name: "Settings", href: "/hr/setup", icon: Settings },
+  { name: "Users & Roles", href: "/team-settings", icon: UserCog },
+  { name: "Activity & Support", href: "/hr/operations", icon: ClipboardCheck },
 ];
 
 export function HRLayout({ children }: { children: React.ReactNode }) {
   const [location, setLocation] = useLocation();
   const fa = useFiscalAuthority();
-
   const hrReportsNav = [
     { name: `${fa.authorityShortName} Compliance`, href: "/hr/reports/zimra", icon: FileBarChart2 },
     { name: "Statutory Remittances", href: "/hr/reports/remittances", icon: Landmark },
   ];
+
+  if (isHrOnly) return <Layout headerSubtitle="HR & Payroll">{children}</Layout>;
 
   function NavItem({ item }: { item: { name: string; href: string; icon: any } }) {
     const isActive = location === item.href || (item.href !== "/hr" && location.startsWith(item.href + "/"));
@@ -59,11 +62,16 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
+
   return (
     <Layout>
-      <div className="flex flex-col md:flex-row gap-6 min-h-[calc(100vh-8rem)]">
+      <div className="hr-dashboard relative flex flex-col md:flex-row gap-6 min-h-[calc(100vh-8rem)]">
+        <img src="/logo.svg" alt="FiscalStack" className="hr-dashboard-logo absolute right-6 top-2 hidden sm:block h-8 w-auto object-contain" />
         {/* Sidebar */}
-        <aside className="w-full md:w-56 shrink-0">
+        <aside className="hr-product-sidebar w-full md:w-56 shrink-0">
+          <div className="hidden md:flex h-14 items-center px-3 mb-3">
+            <img src="/logo.svg" alt="FiscalStack" className="h-9 w-auto object-contain" />
+          </div>
           {/* Mobile Navigation */}
           <div className="md:hidden sticky top-4 z-10 mb-4 bg-white/80 backdrop-blur-md rounded-2xl p-4 shadow-sm border border-slate-200">
             <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 py-1 mb-2">HR Menu</h4>
@@ -118,14 +126,6 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
               </nav>
             </div>
 
-            <div className="mt-6 mx-3 px-4 py-5 bg-gradient-to-br from-indigo-50 to-blue-50 dark:from-indigo-950/30 dark:to-blue-950/30 rounded-xl border border-indigo-100 dark:border-indigo-900/50 relative overflow-hidden">
-              <div className="absolute top-0 right-0 -mt-4 -mr-4 w-20 h-20 bg-blue-500/10 rounded-full blur-2xl" />
-              <Briefcase className="h-5 w-5 text-indigo-600 dark:text-indigo-400 mb-2" />
-              <h3 className="font-semibold text-indigo-900 dark:text-indigo-300 text-xs">Need help?</h3>
-              <p className="text-xs text-indigo-700/70 dark:text-indigo-400/70 mt-1 leading-relaxed">
-                Statutory defaults (PAYE tables, NSSA, NEC) are pre-loaded. Review them in Settings before the first payroll run.
-              </p>
-            </div>
           </div>
         </aside>
 
@@ -137,4 +137,3 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
     </Layout>
   );
 }
-

@@ -1,5 +1,17 @@
 import Z100PrinterModule from './src/Z100PrinterModule';
 
+export async function isZ100Device(): Promise<boolean> {
+  return await Z100PrinterModule.isZ100Device();
+}
+
+export async function getDiagnostics(): Promise<string[]> {
+  return await Z100PrinterModule.getDiagnostics();
+}
+
+export async function diagnoseUart(): Promise<string[]> {
+  return await Z100PrinterModule.diagnoseUart();
+}
+
 export async function printInit(): Promise<boolean> {
   return await Z100PrinterModule.printInit();
 }

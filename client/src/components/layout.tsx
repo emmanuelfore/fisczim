@@ -581,7 +581,7 @@ function WorkspaceShell({
     },
     { icon: Settings, label: "Payroll Setup", href: "/hr/setup" },
     { icon: UserCog, label: "User Management", href: "/team-settings" },
-    { icon: Settings, label: "Settings", href: "/settings" },
+    ...(can("payroll.approve") ? [{ icon: ClipboardCheck, label: "Activity & Support", href: "/hr/operations" }] : []),
   ];
 
   const allNavItems: NavItem[] = isHrOnly
@@ -1278,10 +1278,11 @@ function WorkspaceShell({
     ? getFinanceSection(location, search)
     : undefined;
   const standardWorkspace = !isCashier && allNavItems === posNavItems;
-  const workspacePage = standardWorkspace && !financeSection ? getWorkspacePage(location) : undefined;
-  const workspaceTabs = workspacePage && navItems.some((item) =>
+  const matchedWorkspacePage = getWorkspacePage(location);
+  const workspacePage = !financeSection && (standardWorkspace || matchedWorkspacePage?.section === "inventoryReports") ? matchedWorkspacePage : undefined;
+  const workspaceTabs = workspacePage && (workspacePage.section === "inventoryReports" || navItems.some((item) =>
     item.children?.some((child) => child.label === workspaceSections[workspacePage.section].label),
-  ) ? workspaceSections[workspacePage.section] : undefined;
+  )) ? workspaceSections[workspacePage.section] : undefined;
   const supplierPages = [
     ["Suppliers", "/suppliers"],
     ["Supplier Bills", financeHref("payable", "/supplier-invoices")],

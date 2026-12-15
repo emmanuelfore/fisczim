@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearch } from "wouter";
 import { Settings2, Calculator, Briefcase, DollarSign, MinusCircle, Scale, CalendarDays } from "lucide-react";
 import { HRLayout } from "./layout";
 import { cn } from "@/lib/utils";
@@ -21,7 +22,9 @@ const TABS = [
 type TabId = (typeof TABS)[number]["id"];
 
 export default function HRSetup() {
-  const [tab, setTab] = useState<TabId>("calendar");
+  const search = useSearch();
+  const requestedTab = new URLSearchParams(search).get("tab");
+  const [tab, setTab] = useState<TabId>(() => TABS.some(t => t.id === requestedTab) ? requestedTab as TabId : "calendar");
 
   return (
     <HRLayout>

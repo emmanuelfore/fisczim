@@ -1,7 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ENV } from './env';
-import { setAccountUser } from './accountStorage';
 
 function getApiUrl(): string {
   // ENV.apiBaseUrl may not be populated yet at module load time (env reads are async
@@ -29,28 +28,20 @@ class AuthClient {
   private user: AuthUser | null = null;
   private listeners: Set<(user: AuthUser | null) => void> = new Set();
   private _refreshPromise: Promise<AuthTokens | null> | null = null;
-  private revision = 0;
-  private ready: Promise<void>;
-  private storageWrites = Promise.resolve();
 
   constructor() {
-    this.ready = this.loadFromStorage();
+    this.loadFromStorage();
   }
 
   private async loadFromStorage() {
-    const revision = this.revision;
     try {
       const accessToken = await SecureStore.getItemAsync('access_token');
       const refreshToken = await SecureStore.getItemAsync('refresh_token');
       const userStr = await AsyncStorage.getItem('auth_user');
 
-      if (revision !== this.revision || !accessToken || !userStr) return;
-      const user = JSON.parse(userStr) as AuthUser;
-      if (!user.id) return;
-      this.accessToken = accessToken;
-      this.refreshToken = refreshToken;
-      this.user = user;
-      setAccountUser(user.id);
+      if (accessToken) this.accessToken = accessToken;
+      if (refreshToken) this.refreshToken = refreshToken;
+      if (userStr) this.user = JSON.parse(userStr);
     } catch (error) {
       console.error('[Auth] Failed to load from storage:', error);
     }
@@ -58,26 +49,13 @@ class AuthClient {
 
   /** Reload tokens and user from SecureStore — used after offline login verification. */
   async restoreSession(): Promise<boolean> {
-    await this.ready;
+    await this.loadFromStorage();
     const restored = !!this.user;
     if (restored) this.notifyListeners();
     return restored;
   }
 
-  private persist(operation: () => Promise<void>) {
-    const pending = this.storageWrites.then(operation);
-    this.storageWrites = pending.catch(() => {});
-    return pending;
-  }
-
-  private saveToStorage() {
-    const revision = this.revision;
-    return this.persist(async () => {
-      if (revision === this.revision) await this.writeSession();
-    });
-  }
-
-  private async writeSession() {
+  private async saveToStorage() {
     try {
       if (this.accessToken) {
         await SecureStore.setItemAsync('access_token', this.accessToken);
@@ -154,11 +132,9 @@ class AuthClient {
   }
 
   async register(email: string, password: string, name: string): Promise<AuthTokens> {
-    await this.ready;
-    const revision = ++this.revision;
     const response = await fetch(`${getApiUrl()}/api/auth/register`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: [['Content-Type', 'application/json']],
       body: JSON.stringify({ email, password, name }),
     });
 
@@ -168,30 +144,19 @@ class AuthClient {
     }
 
     const data: AuthTokens = await response.json();
-    if (revision !== this.revision) throw new Error("Sign-up session changed.");
     this.accessToken = data.accessToken;
     this.refreshToken = data.refreshToken;
     this.user = data.user;
-    setAccountUser(data.user.id);
     await this.saveToStorage();
-    await this.persist(async () => {
-      if (revision === this.revision) await this.clearCachedCredentials();
-    });
-    if (revision !== this.revision) throw new Error("Sign-up session changed.");
     this.notifyListeners();
 
     return data;
   }
 
   async login(email: string, password: string): Promise<AuthTokens> {
-    await this.ready;
-    return this.signIn(email, password, ++this.revision);
-  }
-
-  private async signIn(email: string, password: string, revision: number, expectedUserId?: string): Promise<AuthTokens> {
     const response = await fetch(`${getApiUrl()}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: [['Content-Type', 'application/json']],
       body: JSON.stringify({ email, password }),
     });
 
@@ -201,22 +166,15 @@ class AuthClient {
     }
 
     const data: AuthTokens = await response.json();
-    if (revision !== this.revision || (expectedUserId && data.user.id !== expectedUserId)) {
-      throw new Error("Sign-in session changed.");
-    }
     this.accessToken = data.accessToken;
     this.refreshToken = data.refreshToken;
     this.user = data.user;
-    setAccountUser(data.user.id);
 
     // Persist tokens + user profile
     await this.saveToStorage();
 
     // Cache credentials securely for silent re-login after token expiry
-    await this.persist(async () => {
-      if (revision === this.revision) await this.saveCachedCredentials(email, password);
-    });
-    if (revision !== this.revision) throw new Error("Sign-in session changed.");
+    await this.saveCachedCredentials(email, password);
 
     this.notifyListeners();
     return data;
@@ -228,19 +186,15 @@ class AuthClient {
    * The user never sees a login screen — they stay in the POS.
    */
   async silentReLogin(): Promise<AuthTokens | null> {
-    await this.ready;
-    const revision = this.revision;
-    const userId = this.user?.id;
-    if (!userId) return null;
     const creds = await this.loadCachedCredentials();
-    if (!creds || revision !== this.revision) {
+    if (!creds) {
       console.warn('[Auth] No cached credentials for silent re-login');
       return null;
     }
 
     try {
       console.log('[Auth] Attempting silent re-login in background...');
-      const data = await this.signIn(creds.email, creds.password, revision, userId);
+      const data = await this.login(creds.email, creds.password);
       console.log('[Auth] Silent re-login successful');
       return data;
     } catch (error) {
@@ -251,44 +205,39 @@ class AuthClient {
   }
 
   async logout(): Promise<void> {
-    await this.ready;
-    ++this.revision;
-    const refreshToken = this.refreshToken;
-    this._refreshPromise = null;
+    try {
+      if (this.refreshToken) {
+        await fetch(`${getApiUrl()}/api/auth/logout`, {
+          method: 'POST',
+          headers: [['Content-Type', 'application/json']],
+          body: JSON.stringify({ refreshToken: this.refreshToken }),
+        });
+      }
+    } catch (error) {
+      console.error('[Auth] Logout request failed:', error);
+    }
+
     this.accessToken = null;
     this.refreshToken = null;
     this.user = null;
-    setAccountUser(null);
-    this.notifyListeners();
 
-    const revocation = refreshToken
-      ? fetch(`${getApiUrl()}/api/auth/logout`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken }),
-        }).catch(error => console.error('[Auth] Logout request failed:', error))
-      : null;
-    await this.persist(async () => {
-      await this.clearCachedCredentials();
-      await this.writeSession();
-    });
-    void revocation;
+    // On explicit logout, clear cached credentials too
+    await this.clearCachedCredentials();
+    await this.saveToStorage();
+    this.notifyListeners();
   }
 
   async refreshTokens(): Promise<AuthTokens | null> {
-    await this.ready;
     // Deduplicate concurrent refresh calls
     if (this._refreshPromise) return this._refreshPromise;
 
-    const promise = this._doRefresh().finally(() => {
-      if (this._refreshPromise === promise) this._refreshPromise = null;
+    this._refreshPromise = this._doRefresh().finally(() => {
+      this._refreshPromise = null;
     });
-    this._refreshPromise = promise;
-    return promise;
+    return this._refreshPromise;
   }
 
   private async _doRefresh(): Promise<AuthTokens | null> {
-    const revision = this.revision;
     if (!this.refreshToken) {
       console.warn('[Auth] No refresh token — attempting silent re-login...');
       return this.silentReLogin();
@@ -297,10 +246,9 @@ class AuthClient {
     try {
       const response = await fetch(`${getApiUrl()}/api/auth/refresh`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: [['Content-Type', 'application/json']],
         body: JSON.stringify({ refreshToken: this.refreshToken }),
       });
-      if (revision !== this.revision) return null;
 
       if (!response.ok) {
         console.warn('[Auth] Token refresh returned non-OK — attempting silent re-login...');
@@ -309,7 +257,6 @@ class AuthClient {
       }
 
       const data: AuthTokens = await response.json();
-      if (revision !== this.revision || data.user.id !== this.user?.id) return null;
       this.accessToken = data.accessToken;
       this.refreshToken = data.refreshToken;
       this.user = data.user;
@@ -327,19 +274,14 @@ class AuthClient {
   }
 
   async getCurrentUser(): Promise<AuthUser | null> {
-    await this.ready;
-    const revision = this.revision;
     if (!this.accessToken) {
       return null;
     }
 
     try {
       const response = await fetch(`${getApiUrl()}/api/auth/me`, {
-        headers: {
-          'Authorization': `Bearer ${this.accessToken}`,
-        },
+        headers: [['Authorization', `Bearer ${this.accessToken}`]],
       });
-      if (revision !== this.revision) return null;
 
       if (!response.ok) {
         // Try to refresh token
@@ -351,7 +293,6 @@ class AuthClient {
       }
 
       const data = await response.json();
-      if (revision !== this.revision || data.user?.id !== this.user?.id) return null;
       this.user = data.user;
       await this.saveToStorage();
       this.notifyListeners();
@@ -364,17 +305,16 @@ class AuthClient {
   }
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
-    const revision = this.revision;
     if (!this.accessToken) {
       throw new Error('Not authenticated');
     }
 
     const response = await fetch(`${getApiUrl()}/api/auth/change-password`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${this.accessToken}`,
-      },
+      headers: [
+        ['Content-Type', 'application/json'],
+        ['Authorization', `Bearer ${this.accessToken}`],
+      ],
       body: JSON.stringify({ currentPassword, newPassword }),
     });
 
@@ -385,9 +325,9 @@ class AuthClient {
 
     // Update cached credentials with new password
     const cachedEmail = (await this.loadCachedCredentials())?.email;
-    await this.persist(async () => {
-      if (cachedEmail && revision === this.revision) await this.saveCachedCredentials(cachedEmail, newPassword);
-    });
+    if (cachedEmail) {
+      await this.saveCachedCredentials(cachedEmail, newPassword);
+    }
   }
 }
 

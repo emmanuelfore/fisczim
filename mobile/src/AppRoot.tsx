@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, AppState, AppStateStatus, Platform, ScrollView, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { getAccountSession, getAccountStorage } from "./lib/accountStorage";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import NetInfo from "@react-native-community/netinfo";
 import { assertEnv, ENV } from "./lib/env";
 import { supabase } from "./lib/supabase";
@@ -15,6 +15,7 @@ import { SignUpScreen } from "./screens/SignUpScreen";
 
 import { CompanySelectScreen } from "./screens/CompanySelectScreen";
 import { POSScreen } from "./screens/POSScreen";
+import { POSSettingsScreen } from "./screens/POSSettingsScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { ReportsScreen } from "./screens/ReportsScreen";
 import { ProfileScreen } from "./screens/ProfileScreen";
@@ -40,7 +41,7 @@ import { UpdateBanner } from "./components/UpdateBanner";
 
 type Stage = "boot" | "login" | "signup" | "forgot-password" | "onboarding" | "company" | "main";
 
-type ScreenName = "dashboard" | "pos" | "reports" | "profile" | "inventory" | "stockin" | "stockops" | "customers" | "suppliers" | "expenses" | "cashiers" | "stocktake" | "busTicketing";
+type ScreenName = "dashboard" | "pos" | "posSettings" | "reports" | "profile" | "inventory" | "stockin" | "stockops" | "customers" | "suppliers" | "expenses" | "cashiers" | "stocktake" | "busTicketing";
 
 function getCompanyBusSettings(company: any) {
   return company?.busSettings ?? company?.bus_settings;
@@ -92,7 +93,9 @@ export function AppRoot() {
   const [diagResults, setDiagResults] = useState<string[] | null>(null);
   const [diagRunning, setDiagRunning] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
-  const loggingOut = useRef(false);
+  const explicitLogoutRef = useRef(false);
+  const foregroundRefreshRef = useRef<Promise<any> | null>(null);
+  const lastForegroundRefreshRef = useRef(0);
 
   const runDiagnostics = async () => {
     setDiagRunning(true);
@@ -112,7 +115,7 @@ export function AppRoot() {
 
     // Test 2: Can we reach Supabase?
     try {
-      const r = await fetch(`${ENV.supabaseUrl}/rest/v1/`, { method: 'HEAD', headers: { apikey: ENV.supabaseAnonKey } });
+      const r = await fetch(`${ENV.supabaseUrl}/rest/v1/`, { method: 'HEAD', headers: [['apikey', ENV.supabaseAnonKey]] });
       results.push(`✅ Supabase: reachable (${r.status})`);
     } catch (e: any) {
       results.push(`❌ Supabase: ${e.message}`);
@@ -134,7 +137,7 @@ export function AppRoot() {
       results.push(`🔑 Auth token: ${token ? 'present' : 'MISSING'}`);
       if (token) {
         const r = await fetch(`${ENV.apiBaseUrl}/api/companies`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: [['Authorization', `Bearer ${token}`]]
         });
         const body = await r.text().catch(() => '');
         results.push(`✅ API Companies: ${r.status} (${body.length} bytes)`);
@@ -182,11 +185,11 @@ export function AppRoot() {
     if (stage !== "main") return;
     const allowedScreens: Record<typeof effectiveAppMode, ScreenName[]> = {
       pos: isCashierRole
-        ? ["pos", "stockin", "customers", "reports", "profile"]
-        : ["dashboard", "pos", "reports", "profile", "inventory", "stockin", "stockops", "customers", "suppliers", "expenses", "cashiers", "stocktake"],
+        ? ["pos", "posSettings", "stockin", "customers", "reports", "profile"]
+        : ["dashboard", "pos", "posSettings", "reports", "profile", "inventory", "stockin", "stockops", "customers", "suppliers", "expenses", "cashiers", "stocktake"],
       restaurant: isCashierRole
-        ? ["pos", "reports", "profile"]
-        : ["dashboard", "pos", "reports", "profile", "inventory", "customers", "expenses", "cashiers"],
+        ? ["pos", "posSettings", "reports", "profile"]
+        : ["dashboard", "pos", "posSettings", "reports", "profile", "inventory", "customers", "expenses", "cashiers"],
       bus_ticketing: ["busTicketing", "reports", "profile"],
     };
     if (!allowedScreens[effectiveAppMode].includes(currentScreen)) {
@@ -212,6 +215,23 @@ export function AppRoot() {
     return () => unsubscribe();
   }, []);
 
+  // Monitor app state (Foreground/Background)
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (nextAppState: AppStateStatus) => {
+      if (nextAppState === "active" && stage === "main") {
+        const now = Date.now();
+        if (foregroundRefreshRef.current || now - lastForegroundRefreshRef.current < 30000) return;
+        lastForegroundRefreshRef.current = now;
+        console.log("[Sync] App returned to foreground, performing silent refresh...");
+        foregroundRefreshRef.current = fetchUser(false).catch(() => null).finally(() => {
+          foregroundRefreshRef.current = null;
+        });
+      }
+    });
+
+    return () => subscription.remove();
+  }, [stage]);
+
   useEffect(() => {
     if (stage === "boot") {
       const timer = setTimeout(() => setShowSlowMessage(true), 7000);
@@ -221,81 +241,273 @@ export function AppRoot() {
     }
   }, [stage, retryCount]);
 
+  const fetchUser = async (isBoot: boolean = false) => {
+    // 1. Try to load from cache immediately for speed
+    let cachedData: any[] = [];
+    try {
+      const cached = await AsyncStorage.getItem('cached_companies');
+      if (cached) {
+        cachedData = JSON.parse(cached);
+        if (Array.isArray(cachedData) && cachedData.length > 0) {
+          setCompanies(cachedData);
+        }
+      }
+    } catch { /* ignore cache errors */ }
+
+    // If we know we are offline, don't even try the network
+    if (isOnline === false) {
+      console.log("[Boot] Device is offline, skipping network fetch.");
+      return cachedData.length > 0 ? cachedData : [];
+    }
+
+    // 2. Fetch user metadata and companies in parallel for speed
+    try {
+      const metadataTimeout = isBoot ? 4000 : 8000;
+      const apiTimeout = isBoot ? 8000 : 15000;
+
+      const [metadataResult, freshCompanies] = await Promise.all([
+        Promise.race([
+          supabase ? supabase.auth.getUser() : Promise.resolve({ data: { user: null } }),
+          new Promise<{ data: { user: null } }>((resolve) => 
+            setTimeout(() => resolve({ data: { user: null } }), metadataTimeout)
+          )
+        ]).catch(() => ({ data: { user: null } })),
+        
+        apiJson<any[]>('/api/companies', { timeout: apiTimeout }).catch((e) => {
+          console.warn("[API] Fresh companies fetch failed:", e);
+          return null;
+        })
+      ]);
+
+      const user = metadataResult?.data?.user;
+      if (user) {
+        setUserName(
+          user.user_metadata?.full_name ||
+          user.user_metadata?.name ||
+          user.email?.split("@")[0] ||
+          "Cashier"
+        );
+        setUserId(user.id);
+      }
+
+      if (Array.isArray(freshCompanies)) {
+        await AsyncStorage.setItem('cached_companies', JSON.stringify(freshCompanies));
+        setCompanies(freshCompanies);
+        return freshCompanies;
+      }
+
+      // If network fetch failed, return cached data if available.
+      // We return null if there's no cache, so the caller can distinguish between 
+      // "No companies" ([]) and "Network error" (null).
+      return cachedData.length > 0 ? cachedData : null;
+    } catch (e: any) {
+      console.error("[Boot] Parallel fetch failed:", e);
+      if (cachedData.length > 0) return cachedData;
+      
+      if (isBoot) {
+        // During boot we throw so the boot screen shows the error
+        throw new Error(`Initialization failed: ${e.message || "Connection error"}.`);
+      }
+      return null;
+    }
+  };
+
   const refreshSelectedCompany = useCallback(async (id: number) => {
-    const session = getAccountSession();
-    const fresh = await apiJson<any>(`/api/companies/${id}`, { timeout: 12000 });
-    if (session !== getAccountSession()) throw new Error("Account changed.");
-    setCompanies(previous => {
-      const existing = previous.find(company => company?.id === id);
-      return upsertCompany(previous, { ...existing, ...fresh, role: fresh?.role || existing?.role || "member" });
+    const freshCompany = await apiJson<any>(`/api/companies/${id}`, { timeout: 12000 });
+    let nextCompanies: any[] = [];
+    let mergedCompany: any = freshCompany;
+
+    setCompanies((previous) => {
+      const existing = previous.find((company) => company?.id === id);
+      mergedCompany = {
+        ...(existing || {}),
+        ...(freshCompany || {}),
+        role: freshCompany?.role || existing?.role || "member",
+      };
+      nextCompanies = upsertCompany(previous, mergedCompany);
+      return nextCompanies;
     });
-    return fresh;
+
+    if (nextCompanies.length > 0) {
+      await AsyncStorage.setItem("cached_companies", JSON.stringify(nextCompanies));
+    }
+    return mergedCompany;
   }, []);
 
   useEffect(() => {
-    if (stage !== "main" || !companyId) return;
-    const subscription = AppState.addEventListener("change", (nextAppState: AppStateStatus) => {
-      if (nextAppState === "active") refreshSelectedCompany(companyId).catch(() => {});
-    });
-    return () => subscription.remove();
-  }, [stage, companyId, refreshSelectedCompany]);
-
-  const enterAccount = async (cancelled: () => boolean = () => false) => {
-    const session = getAccountSession();
-    const user = offlineCapableAuth.getUser();
-    if (!user || user.id !== session.userId) throw new Error("Please sign in again.");
-    const storage = getAccountStorage();
-    const network = await NetInfo.fetch().catch(() => null);
-    const offline = network?.isConnected === false || network?.isInternetReachable === false;
-    const [fresh, raw, selectedId] = await Promise.all([
-      offline ? Promise.resolve(null) : apiJson<any[]>("/api/companies", { timeout: 8000 }).catch(() => null),
-      storage.getItem("cached_companies").catch(() => null),
-      getSelectedCompanyId().catch(() => null),
-    ]);
-    if (cancelled() || session !== getAccountSession()) return;
-
-    let companies = fresh;
-    if (Array.isArray(fresh)) {
-      await storage.setItem("cached_companies", JSON.stringify(fresh)).catch(() => {});
-    } else if (raw) {
-      try { companies = JSON.parse(raw); } catch { /* Ignore invalid cache entries. */ }
-    }
-    if (cancelled() || session !== getAccountSession()) return;
-    if (!Array.isArray(companies)) throw new Error("Unable to load your organizations. Check your connection and retry.");
-
-    const selected = companies.find(company => company?.id === selectedId);
-    if (!selected) await setSelectedCompanyId(null);
-    if (cancelled() || session !== getAccountSession()) return;
-
-    setIsOnline(network?.isConnected ?? null);
-    setUserId(user.id);
-    setUserName(user.name || user.email?.split("@")[0] || "Cashier");
-    setCompanies(companies);
-    setUserRole(selected?.role || "member");
-    setCompanyId(selected ? selectedId : null);
-    setCurrentScreen(getEffectiveCompanyMode(selected) === "bus_ticketing" ? "busTicketing" : "dashboard");
-    setStage(selected ? "main" : companies.length ? "company" : "onboarding");
-  };
-
-  useEffect(() => {
     let cancelled = false;
+    let initialized = false;
+    let isBooting = true; 
+
     const initialize = async () => {
+      if (initialized) return;
+      initialized = true;
+
       try {
+        setBootError(null);
         assertEnv();
-        const restored = await offlineCapableAuth.restoreSession();
+
+        // Check network state before starting
+        const networkState = await NetInfo.fetch();
+        setIsOnline(networkState.isConnected);
+
+        // Get cached company ID and check session in parallel
+        const [cachedCompanyId, sessionResult] = await Promise.all([
+          getSelectedCompanyId().catch(() => null),
+          supabase ? Promise.race([
+            supabase.auth.getSession(),
+            new Promise<{ data: { session: null }, error: any }>((resolve) => 
+              setTimeout(() => resolve({ data: { session: null }, error: null }), 8000)
+            )
+          ]).catch(e => ({ data: { session: null }, error: e })) : Promise.resolve({ data: { session: null }, error: null })
+        ]);
+
         if (cancelled) return;
-        if (restored) await enterAccount(() => cancelled);
-        else setStage("login");
-      } catch (error: any) {
+        setCompanyId(cachedCompanyId);
+
+        const session = sessionResult.data.session;
+        const sessionError = sessionResult.error;
+        
+        // DETERMINING AUTH STATUS:
+        // Authed if Supabase session exists OR a cached offline login exists
+        // (custom auth vault / AsyncStorage auth_user). Offline terminals must
+        // boot straight into POS without a network round-trip.
+        let authed = !!session?.access_token;
+
+        let offlineCachedUser: any = null;
+        if (!authed) {
+          try {
+            offlineCachedUser = offlineCapableAuth.getUser();
+          } catch {}
+          if (!offlineCachedUser) {
+            try {
+              const raw = await AsyncStorage.getItem('auth_user');
+              if (raw) offlineCachedUser = JSON.parse(raw);
+            } catch {}
+          }
+          if (offlineCachedUser?.email) {
+            authed = true;
+            setUserName(
+              offlineCachedUser.name ||
+              offlineCachedUser.email?.split('@')[0] ||
+              'Cashier'
+            );
+            if (offlineCachedUser.id) setUserId(String(offlineCachedUser.id));
+          }
+        }
+
+        // If we are offline and have an error/no session but we HAVE evidence of a previous session,
+        // we should try to look at what's actually in storage directly as a last resort.
+        if (!authed && isOnline === false) {
+          // This is a "Basement" scenario. We check if there's *any* token string in storage.
+          // Since we use the SecureStorageAdapter, we can't easily peek, but Supabase usually
+          // returns the expired session in getSession() even if it fails to refresh.
+          if (session) authed = true;
+        }
+
+        // Handle explicitly revoked sessions (Only happens when online)
+        const isRevoked = sessionError?.message?.includes("Refresh Token Not Found") || 
+                         sessionError?.message?.includes("invalid refresh token");
+
+        if (isRevoked) {
+          console.warn("[Auth] Session explicitly revoked by server, resetting...");
+          await supabase?.auth.signOut().catch(() => {});
+          setStage("login");
+          isBooting = false;
+          return;
+        }
+        
+        if (!authed && !session) {
+          setStage("login");
+          isBooting = false;
+        } else {
+          try {
+            // If we are offline, fetchUser will automatically return cached data.
+            const companiesList = await fetchUser(true);
+            if (cancelled) return;
+
+            // If companiesList is null, the fetch failed and we have no cache.
+            if (companiesList === null) {
+               if (isOnline === false) {
+                 // If offline with no cache, we should still allow them to go to main if they have a company ID.
+                 const cachedId = await getSelectedCompanyId().catch(() => null);
+                 if (cachedId) {
+                   setCompanyId(cachedId);
+                   setStage("main");
+                   return;
+                 }
+               }
+               // Otherwise, we cannot proceed effectively.
+               throw new Error("Unable to load organization data. Please check your network connection.");
+            }
+
+            const list = companiesList;
+            const cachedId = await getSelectedCompanyId().catch(() => null);
+            const validCompany = list.find(c => (c && c.id === cachedId));
+
+            if (validCompany && cachedId) {
+              if (validCompany.role) setUserRole(validCompany.role);
+              setCompanyId(cachedId);
+              refreshSelectedCompany(cachedId).then((company) => {
+                setCurrentScreen(getEffectiveCompanyMode(company) === "bus_ticketing" ? "busTicketing" : "dashboard");
+              }).catch((error) => {
+                console.warn("[Company] Selected company refresh failed:", error?.message || error);
+              });
+              setStage("main");
+            } else if (list.length > 0) {
+              setStage("company");
+            } else {
+              setStage("onboarding");
+            }
+          } catch (e: any) {
+             console.warn("[Auth] Initialization fetch failed, but proceeding as authed:", e.message);
+             // Last resort: If we are authed, go to main. fetchUser already showed cached data.
+             setStage("main");
+          } finally {
+            isBooting = false;
+          }
+        }
+      } catch (e: any) {
+        console.error("[Auth] Initialization error:", e);
         if (!cancelled) {
-          setBootError(error?.message || "Unable to restore your session.");
+          setBootError(e?.message || "Unknown error during initialization");
           setStage("boot");
         }
+        isBooting = false;
       }
     };
-    void initialize();
-    return () => { cancelled = true; };
-  }, [retryCount]);
+
+    initialize();
+
+    if (!supabase) {
+      return () => { cancelled = true; };
+    }
+
+    const { data } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (cancelled || isBooting) return;
+      
+      try {
+        const authed = !!session?.access_token;
+        if (!authed) {
+          if (explicitLogoutRef.current) {
+            setStage("login");
+            setCompanyId(null);
+          } else {
+            console.log("[Auth] Session lost (likely token expiry), staying on current screen");
+          }
+        } else if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") {
+          await fetchUser(false);
+        }
+      } catch (e) {
+        console.error("[Auth] Error on auth change:", e);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      data.subscription.unsubscribe();
+    };
+  }, [retryCount, refreshSelectedCompany]);
 
   useEffect(() => {
     if (stage !== "main" || !companyId || isOnline === false) return;
@@ -313,28 +525,15 @@ export function AppRoot() {
   }, [stage, isOnline]);
 
   const handleLogout = async () => {
-    if (loggingOut.current) return;
-    loggingOut.current = true;
-    setStage("boot");
     setShowDrawer(false);
+    explicitLogoutRef.current = true;
+    await supabase?.auth.signOut().catch(() => {});
+    await offlineCapableAuth.logout().catch(() => {});
+    await setSelectedCompanyId(null);
     setCompanyId(null);
-    setCompanies([]);
-    setUserId(null);
-    setUserName("Cashier");
-    setUserRole("member");
-    setCurrentScreen("dashboard");
-    setOpenCashCollectionSignal(0);
-    setDiagResults(null);
-    setUpdateInfo(null);
-    setBootError(null);
-    await Promise.all([
-      offlineCapableAuth.logout(),
-      Platform.OS === "android"
-        ? import("../modules/z100-printer").then(printer => printer.clearLogs()).catch(() => {})
-        : Promise.resolve(),
-    ]);
     setStage("login");
-    loggingOut.current = false;
+    setBootError(null);
+    explicitLogoutRef.current = false;
   };
 
   const content = useMemo(() => {
@@ -415,9 +614,49 @@ export function AppRoot() {
           onLoggedIn={async () => {
             setStage("boot");
             try {
-              await enterAccount();
-            } catch (error: any) {
-              setBootError(error?.message || "Failed to initialize after login.");
+              const cachedId = await getSelectedCompanyId();
+
+              // Try to fetch companies from server; gracefully degrade offline
+              let companies: any[] | null = null;
+              try {
+                companies = await fetchUser(true);
+              } catch {
+                companies = null;
+              }
+
+              // Offline fallback: if we have a cached company, go straight to main
+              if (companies === null) {
+                if (cachedId) {
+                  setCompanyId(cachedId);
+                  setStage("main");
+                } else {
+                  setBootError("Failed to load your organizations. Please check your connection.");
+                  setStage("boot");
+                }
+                return;
+              }
+
+              const validCompany = companies.find((c: any) => c.id === cachedId);
+
+              if (validCompany && cachedId) {
+                if (validCompany.role) setUserRole(validCompany.role);
+                setCompanyId(cachedId);
+                refreshSelectedCompany(cachedId).then((company) => {
+                  if (getEffectiveCompanyMode(company) === "bus_ticketing") {
+                    setCurrentScreen("busTicketing");
+                  }
+                }).catch((error) => {
+                  console.warn("[Company] Login company refresh failed:", error?.message || error);
+                });
+                setStage("main");
+              } else {
+                await setSelectedCompanyId(null);
+                setCompanyId(null);
+                setStage(companies.length > 0 ? "company" : "onboarding");
+              }
+            } catch (e: any) {
+              setBootError(e.message || "Failed to initialize after login");
+              setStage("boot");
             }
           }}
         />
@@ -429,12 +668,9 @@ export function AppRoot() {
         <SignUpScreen
           onBack={() => setStage("login")}
           onSignedUp={async () => {
-            setStage("boot");
-            try {
-              await enterAccount();
-            } catch (error: any) {
-              setBootError(error?.message || "Failed to initialize after sign-up.");
-            }
+            await fetchUser(false).catch(() => null);
+            setCompanyId(null);
+            setStage("onboarding");
           }}
         />
       );
@@ -449,9 +685,7 @@ export function AppRoot() {
       return (
         <OnboardingScreen
           onComplete={async (id) => {
-            const session = getAccountSession();
             await setSelectedCompanyId(id);
-            if (session !== getAccountSession()) return;
             setCompanyId(id);
             setStage("main");
           }}
@@ -464,7 +698,6 @@ export function AppRoot() {
       return (
         <CompanySelectScreen
           onSelected={async (id, pickedCompany) => {
-            const session = getAccountSession();
             if (id === -1) {
               setStage("onboarding");
               return;
@@ -472,7 +705,7 @@ export function AppRoot() {
             
             // Re-sync role for the newly selected company
             const selected = pickedCompany || companies.find(c => c.id === id);
-            setUserRole(selected?.role || "member");
+            if (selected?.role) setUserRole(selected.role);
             if (pickedCompany) {
               setCompanies((previous) => upsertCompany(previous, pickedCompany));
             }
@@ -482,7 +715,6 @@ export function AppRoot() {
               console.warn("[Company] Selected company refresh failed:", error?.message || error);
               return selected;
             });
-            if (session !== getAccountSession()) return;
             setCurrentScreen(getEffectiveCompanyMode(freshCompany || selected) === "bus_ticketing" ? "busTicketing" : "dashboard");
             setCompanyId(id);
             setStage("main");
@@ -522,8 +754,12 @@ export function AppRoot() {
             companyId={companyId} 
             userName={userName}
             onOpenDrawer={() => setShowDrawer(true)} 
+            onOpenSettings={() => setCurrentScreen("posSettings")}
             openCashCollectionSignal={openCashCollectionSignal}
           />
+        )}
+        {currentScreen === "posSettings" && (
+          <POSSettingsScreen companyId={companyId} userRole={userRole} onOpenDrawer={() => setShowDrawer(true)} onBack={() => setCurrentScreen("pos")} />
         )}
         {currentScreen === "reports" && (
           effectiveAppMode === "bus_ticketing" ? (
@@ -641,14 +877,13 @@ export function AppRoot() {
         />
       </View>
     );
-  }, [bootError, stage, companyId, userId, currentScreen, openCashCollectionSignal, showDrawer, userName, userRole, isCashierRole, busSettings, effectiveBusSettings, appMode, effectiveAppMode, companies, diagResults, diagRunning, updateInfo]);
+  }, [bootError, stage, companyId, currentScreen, openCashCollectionSignal, showDrawer, userName, userRole, isCashierRole, busSettings, effectiveBusSettings, appMode, effectiveAppMode, companies, diagResults, diagRunning, updateInfo]);
 
   return (
-    <PrinterProvider key={userId ?? "signed-out"}>
+    <PrinterProvider>
       <View style={{ flex: 1, backgroundColor: PremiumColors.bg.base }}>
         {content}
       </View>
     </PrinterProvider>
   );
 }
-

@@ -105,7 +105,7 @@ export function usePermissions() {
   };
 }
 
-export function usePendingApprovalsCount() {
+export function usePendingApprovalsCount(enabled = true) {
   const { activeCompanyId } = useActiveCompany();
   const { can } = usePermissions();
 
@@ -118,7 +118,7 @@ export function usePendingApprovalsCount() {
       const data = await res.json();
       return Number(data.count || 0);
     },
-    enabled: !!activeCompanyId && can("approvals.view"),
+    enabled: enabled && !!activeCompanyId && can("approvals.view"),
     refetchInterval: 300_000, // 5m – was 60s
     staleTime: 120_000,
     refetchOnWindowFocus: false,

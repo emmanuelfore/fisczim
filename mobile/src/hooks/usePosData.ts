@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { accountKey, getAccountSession, getAccountStorage } from "../lib/accountStorage";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { apiFetch, apiJson } from "../lib/api";
 import { refreshOfflineFiscalCache } from "../lib/fiscalStorage";
 
@@ -27,13 +27,11 @@ function normalizeProductImage<T extends Record<string, any>>(product: T): T {
 }
 
 export function useProducts(companyId: number | null, branchId?: number | null) {
-  const storage = getAccountStorage();
   const key = CACHE_KEYS.products(companyId || 0, branchId);
-  const memoryKey = accountKey(key) ?? "signed-out:" + key;
-  const [data, setData] = useState<any[] | null>(() => memCache[memoryKey] ?? null);
-  const [isLoading, setLoading] = useState(!memCache[memoryKey]);
+  const [data, setData] = useState<any[] | null>(() => memCache[key] ?? null);
+  const [isLoading, setLoading] = useState(!memCache[key]);
   const [error, setError] = useState<string | null>(null);
-  const [fromCache, setFromCache] = useState(!!memCache[memoryKey]);
+  const [fromCache, setFromCache] = useState(!!memCache[key]);
   const productsUrl = `/api/companies/${companyId}/products${branchId ? `?branchId=${branchId}` : ""}`;
 
   useEffect(() => {
@@ -42,8 +40,8 @@ export function useProducts(companyId: number | null, branchId?: number | null) 
 
     const load = async () => {
       // If already in memory, skip the loading state
-      if (memCache[memoryKey]) {
-        setData(memCache[memoryKey]);
+      if (memCache[key]) {
+        setData(memCache[key]);
         setFromCache(true);
         setLoading(false);
       } else {
@@ -52,13 +50,13 @@ export function useProducts(companyId: number | null, branchId?: number | null) 
       setError(null);
       
       // 1. Load from AsyncStorage if not in memory already
-      if (!memCache[memoryKey]) {
+      if (!memCache[key]) {
         try {
-          const cached = await storage.getItem(key);
+          const cached = await AsyncStorage.getItem(key);
           if (cached && !cancelled) {
             const parsedRaw = JSON.parse(cached);
             const parsed = Array.isArray(parsedRaw) ? parsedRaw.map(normalizeProductImage) : parsedRaw;
-            memCache[memoryKey] = parsed;
+            memCache[key] = parsed;
             setData(parsed);
             setFromCache(true);
             setLoading(false);
@@ -73,10 +71,10 @@ export function useProducts(companyId: number | null, branchId?: number | null) 
         const resRaw = await apiJson<any[]>(productsUrl);
         const res = Array.isArray(resRaw) ? resRaw.map(normalizeProductImage) : resRaw;
         if (!cancelled) {
-          memCache[memoryKey] = res;
+          memCache[key] = res;
           setData(res);
           setFromCache(false);
-          await storage.setItem(key, JSON.stringify(res));
+          await AsyncStorage.setItem(key, JSON.stringify(res));
         }
       } catch (e: any) {
         if (!cancelled) {
@@ -96,10 +94,10 @@ export function useProducts(companyId: number | null, branchId?: number | null) 
       setLoading(true);
       const resRaw = await apiJson<any[]>(productsUrl);
       const res = Array.isArray(resRaw) ? resRaw.map(normalizeProductImage) : resRaw;
-      memCache[memoryKey] = res;
+      memCache[key] = res;
       setData(res);
       setFromCache(false);
-      await storage.setItem(key, JSON.stringify(res));
+      await AsyncStorage.setItem(key, JSON.stringify(res));
     } catch (e: any) {
       setError(e?.message ?? "Failed to refresh products");
     } finally {
@@ -133,8 +131,8 @@ export function useProducts(companyId: number | null, branchId?: number | null) 
         }
         return next;
       });
-      memCache[memoryKey] = updated;
-      storage.setItem(key, JSON.stringify(updated)).catch(() => {});
+      memCache[key] = updated;
+      AsyncStorage.setItem(key, JSON.stringify(updated)).catch(() => {});
       return updated;
     });
   };
@@ -143,12 +141,10 @@ export function useProducts(companyId: number | null, branchId?: number | null) 
 }
 
 export function useCustomers(companyId: number | null) {
-  const storage = getAccountStorage();
   const key = CACHE_KEYS.customers(companyId || 0);
-  const memoryKey = accountKey(key) ?? "signed-out:" + key;
-  const [data, setData] = useState<any[] | null>(() => memCache[memoryKey] ?? null);
+  const [data, setData] = useState<any[] | null>(() => memCache[key] ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [fromCache, setFromCache] = useState(!!memCache[memoryKey]);
+  const [fromCache, setFromCache] = useState(!!memCache[key]);
 
   useEffect(() => {
     if (!companyId) return;
@@ -157,12 +153,12 @@ export function useCustomers(companyId: number | null) {
     const load = async () => {
       setError(null);
       
-      if (!memCache[memoryKey]) {
+      if (!memCache[key]) {
         try {
-          const cached = await storage.getItem(key);
+          const cached = await AsyncStorage.getItem(key);
           if (cached && !cancelled) {
             const parsed = JSON.parse(cached);
-            memCache[memoryKey] = parsed;
+            memCache[key] = parsed;
             setData(parsed);
             setFromCache(true);
           }
@@ -174,10 +170,10 @@ export function useCustomers(companyId: number | null) {
       try {
         const res = await apiJson<any[]>(`/api/companies/${companyId}/customers`);
         if (!cancelled) {
-          memCache[memoryKey] = res;
+          memCache[key] = res;
           setData(res);
           setFromCache(false);
-          await storage.setItem(key, JSON.stringify(res));
+          await AsyncStorage.setItem(key, JSON.stringify(res));
         }
       } catch (e: any) {
         if (!cancelled) setError(e?.message ?? "Failed to refresh customers");
@@ -191,10 +187,10 @@ export function useCustomers(companyId: number | null) {
   const refresh = async () => {
     try {
       const res = await apiJson<any[]>(`/api/companies/${companyId}/customers`);
-      memCache[memoryKey] = res;
+      memCache[key] = res;
       setData(res);
       setFromCache(false);
-      await storage.setItem(key, JSON.stringify(res));
+      await AsyncStorage.setItem(key, JSON.stringify(res));
     } catch (e: any) {
       setError(e?.message ?? "Failed to refresh customers");
     }
@@ -204,7 +200,6 @@ export function useCustomers(companyId: number | null) {
 }
 
 export function useSuppliers(companyId: number | null) {
-  const storage = getAccountStorage();
   const [data, setData] = useState<any[] | null>(null);
   const [isLoading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -220,7 +215,7 @@ export function useSuppliers(companyId: number | null) {
       setLoading(true);
       setError(null);
       try {
-        const cached = await storage.getItem(key);
+        const cached = await AsyncStorage.getItem(key);
         if (cached && !cancelled) {
           setData(JSON.parse(cached));
           setFromCache(true);
@@ -231,7 +226,7 @@ export function useSuppliers(companyId: number | null) {
         if (!cancelled) {
           setData(res);
           setFromCache(false);
-          await storage.setItem(key, JSON.stringify(res));
+          await AsyncStorage.setItem(key, JSON.stringify(res));
         }
       } catch (e: any) {
         if (!cancelled) setError(e?.message ?? "Failed to load suppliers");
@@ -250,7 +245,7 @@ export function useSuppliers(companyId: number | null) {
       const res = await apiJson<any[]>(`/api/companies/${companyId}/suppliers`);
       setData(res);
       setFromCache(false);
-      await storage.setItem(key, JSON.stringify(res));
+      await AsyncStorage.setItem(key, JSON.stringify(res));
     } catch (e: any) {
       setError(e?.message ?? "Failed to refresh suppliers");
     } finally {
@@ -262,10 +257,8 @@ export function useSuppliers(companyId: number | null) {
 }
 
 export function useCompany(companyId: number | null) {
-  const storage = getAccountStorage();
   const key = `pos:cache:company:${companyId || 0}`;
-  const memoryKey = accountKey(key) ?? "signed-out:" + key;
-  const [data, setData] = useState<any | null>(() => memCache[memoryKey] ?? null);
+  const [data, setData] = useState<any | null>(() => memCache[key] ?? null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -274,16 +267,16 @@ export function useCompany(companyId: number | null) {
     setError(null);
 
     // Serve from memory cache immediately if available
-    if (memCache[memoryKey]) {
-      setData(memCache[memoryKey]);
+    if (memCache[key]) {
+      setData(memCache[key]);
       // Still refresh in background so data stays fresh
     } else {
       // Try disk cache first for instant startup
-      storage.getItem(key).then((cached) => {
+      AsyncStorage.getItem(key).then((cached) => {
         if (cached && !cancelled) {
           try {
             const parsed = JSON.parse(cached);
-            memCache[memoryKey] = parsed;
+            memCache[key] = parsed;
             setData(parsed);
           } catch { /* ignore corrupt cache */ }
         }
@@ -294,9 +287,9 @@ export function useCompany(companyId: number | null) {
     apiJson<any>(`/api/companies/${companyId}`)
       .then((res) => {
         if (!cancelled) {
-          memCache[memoryKey] = res;
+          memCache[key] = res;
           setData(res);
-          storage.setItem(key, JSON.stringify(res)).catch(() => {});
+          AsyncStorage.setItem(key, JSON.stringify(res)).catch(() => {});
           refreshOfflineFiscalCache(companyId).catch(() => {});
         }
       })
@@ -310,10 +303,8 @@ export function useCompany(companyId: number | null) {
 
 
 export function useCurrencies(companyId: number | null) {
-  const storage = getAccountStorage();
   const key = CACHE_KEYS.currencies(companyId || 0);
-  const memoryKey = accountKey(key) ?? "signed-out:" + key;
-  const [data, setData] = useState<any[] | null>(() => memCache[memoryKey] ?? null);
+  const [data, setData] = useState<any[] | null>(() => memCache[key] ?? null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -321,16 +312,35 @@ export function useCurrencies(companyId: number | null) {
     let cancelled = false;
     setError(null);
 
-    if (memCache[memoryKey]) return; // already have data
+    const load = async () => {
+      if (!memCache[key]) {
+        try {
+          const cached = await AsyncStorage.getItem(key);
+          if (cached && !cancelled) {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed)) {
+              memCache[key] = parsed;
+              setData(parsed);
+            }
+          }
+        } catch { /* ignore corrupt/unavailable cache */ }
+      } else {
+        setData(memCache[key]);
+      }
 
-    apiJson<any[]>(`/api/companies/${companyId}/currencies`)
-      .then((res) => {
-        if (!cancelled) {
-          memCache[memoryKey] = res;
+      // Refresh in the background; cached currencies keep POS usable offline.
+      try {
+        const res = await apiJson<any[]>(`/api/companies/${companyId}/currencies`);
+        if (!cancelled && Array.isArray(res)) {
+          memCache[key] = res;
           setData(res);
+          AsyncStorage.setItem(key, JSON.stringify(res)).catch(() => {});
         }
-      })
-      .catch((e: any) => !cancelled && setError(e?.message ?? "Failed to load currencies"));
+      } catch (e: any) {
+        if (!cancelled) setError(e?.message ?? "Failed to load currencies");
+      }
+    };
+    load();
     return () => { cancelled = true; };
   }, [companyId]);
 
@@ -338,10 +348,8 @@ export function useCurrencies(companyId: number | null) {
 }
 
 export function useBranches(companyId: number | null) {
-  const storage = getAccountStorage();
   const key = `pos:cache:branches:${companyId || 0}`;
-  const memoryKey = accountKey(key) ?? "signed-out:" + key;
-  const [data, setData] = useState<any[] | null>(() => memCache[memoryKey] ?? null);
+  const [data, setData] = useState<any[] | null>(() => memCache[key] ?? null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setLoading] = useState(false);
 
@@ -351,15 +359,15 @@ export function useBranches(companyId: number | null) {
     setError(null);
     setLoading(true);
 
-    if (memCache[memoryKey]) {
-      setData(memCache[memoryKey]);
+    if (memCache[key]) {
+      setData(memCache[key]);
       setLoading(false);
     } else {
-      storage.getItem(key).then((cached) => {
+      AsyncStorage.getItem(key).then((cached) => {
         if (cached && !cancelled) {
           try {
             const parsed = JSON.parse(cached);
-            memCache[memoryKey] = parsed;
+            memCache[key] = parsed;
             setData(parsed);
           } catch { /* ignore */ }
         }
@@ -369,9 +377,9 @@ export function useBranches(companyId: number | null) {
     apiJson<any[]>(`/api/branches?companyId=${companyId}`)
       .then((res) => {
         if (!cancelled) {
-          memCache[memoryKey] = res;
+          memCache[key] = res;
           setData(res);
-          storage.setItem(key, JSON.stringify(res)).catch(() => {});
+          AsyncStorage.setItem(key, JSON.stringify(res)).catch(() => {});
         }
       })
       .catch((e: any) => !cancelled && setError(e?.message ?? "Failed to load branches"))
@@ -405,9 +413,7 @@ export function useTaxTypes(companyId: number | null) {
 }
 
 export function useCreateInvoice(companyId: number | null) {
-  const session = getAccountSession();
   const create = async (payload: any) => {
-    if (session !== getAccountSession()) throw new Error("Account changed.");
     if (!companyId) {
       throw new Error("Missing companyId");
     }
@@ -428,23 +434,33 @@ export function useCreateInvoice(companyId: number | null) {
 }
 
 export function usePosSales(companyId: number | null, startDate: Date, endDate: Date, ownerGroup?: string) {
-  const start = startDate.toISOString();
-  const end = endDate.toISOString();
-  const ownerGroupParam = ownerGroup ? `&ownerGroup=${encodeURIComponent(ownerGroup)}` : "";
-  const url = companyId ? `/api/pos/all-sales?companyId=${companyId}&startDate=${start}&endDate=${end}${ownerGroupParam}` : null;
-  const [result, setResult] = useState<{ url: string; data: any[] | null; error: string | null } | null>(null);
+  const [data, setData] = useState<any[] | null>(null);
+  const [isLoading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!url) return;
+    if (!companyId) return;
     let cancelled = false;
-    apiJson<any[]>(url)
-      .then(data => { if (!cancelled) setResult({ url, data, error: null }); })
-      .catch(error => { if (!cancelled) setResult({ url, data: null, error: error?.message ?? "Failed to load sales" }); });
+    const fetchSales = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const start = startDate.toISOString();
+        const end = endDate.toISOString();
+        const ownerGroupParam = ownerGroup ? `&ownerGroup=${encodeURIComponent(ownerGroup)}` : "";
+        const res = await apiJson<any[]>(`/api/pos/all-sales?companyId=${companyId}&startDate=${start}&endDate=${end}${ownerGroupParam}`);
+        if (!cancelled) setData(res);
+      } catch (e: any) {
+        if (!cancelled) setError(e?.message ?? "Failed to load sales");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    fetchSales();
     return () => { cancelled = true; };
-  }, [url]);
+  }, [companyId, startDate.toISOString(), endDate.toISOString(), ownerGroup]);
 
-  const current = result?.url === url ? result : null;
-  return { data: current?.data ?? null, isLoading: Boolean(url && !current), error: current?.error ?? null };
+  return { data, isLoading, error };
 }
 
 export function useInvoiceItems(invoiceId: number | null) {
@@ -476,4 +492,3 @@ export function useInvoiceItems(invoiceId: number | null) {
 
   return { data, isLoading, error };
 }
-

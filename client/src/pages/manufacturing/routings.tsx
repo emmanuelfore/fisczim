@@ -51,7 +51,7 @@ export default function Routings() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/manufacturing/routings`] });
-      toast({ title: "Success", description: "Routing created" });
+      toast({ title: "Success", description: "Production process created" });
       setOpen(false);
       form.reset();
     },
@@ -64,15 +64,15 @@ export default function Routings() {
     <Layout>
       <div className="space-y-6 max-w-5xl mx-auto">
         <div className="flex justify-between items-center">
-          <PageHeader title="Routings" subtitle="Manage production sequences and operations" />
+          <PageHeader title="Production Steps" subtitle="Manage production sequences and operations" />
           
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button><Plus className="mr-2 h-4 w-4" /> New Routing</Button>
+              <Button><Plus className="mr-2 h-4 w-4" /> New Process</Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>Create Routing</DialogTitle>
+                <DialogTitle>Create Production Process</DialogTitle>
               </DialogHeader>
               <Form {...form}>
                 <form onSubmit={form.handleSubmit((d) => createMutation.mutate(d))} className="space-y-4">
@@ -136,7 +136,7 @@ export default function Routings() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Routing Name</TableHead>
+                <TableHead>Process Name</TableHead>
                 <TableHead>Product</TableHead>
                 <TableHead>Version</TableHead>
                 <TableHead>Status</TableHead>

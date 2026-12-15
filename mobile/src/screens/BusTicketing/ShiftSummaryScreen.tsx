@@ -125,7 +125,7 @@ export function ShiftSummaryScreen({ onClose, companyId, shiftStartTime }: Props
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      <StatusBar barStyle={C.statusBarStyle} backgroundColor={C.bg} />
+      <StatusBar barStyle={C.statusBarStyle} />
 
       <View style={styles.header}>
         <TouchableOpacity onPress={onClose} style={styles.backBtn}>

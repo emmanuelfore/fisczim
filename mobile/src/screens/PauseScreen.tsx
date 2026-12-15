@@ -81,7 +81,7 @@ export function PauseScreen({ companyId, onChangeCompany, onSignOut }: Props) {
     if (pausedState.paused && pausedState.pausedAt) {
       try {
         const t = new Date(pausedState.pausedAt);
-        return `Paused at ${t.toLocaleTimeString()}`;
+                return `Paused at ${t.toLocaleTimeString()} · Tap play to resume`;
       } catch {
         return "Paused";
       }
@@ -224,7 +224,12 @@ export function PauseScreen({ companyId, onChangeCompany, onSignOut }: Props) {
               </Text>
             </View>
 
-            <View
+            <TouchableOpacity
+              activeOpacity={pausedState.paused ? 0.75 : 1}
+              disabled={!pausedState.paused || busy}
+              onPress={requestResume}
+              accessibilityRole={pausedState.paused ? "button" : "image"}
+              accessibilityLabel={pausedState.paused ? "Resume terminal" : "Terminal status"}
               style={{
                 width: 62,
                 height: 62,
@@ -236,8 +241,8 @@ export function PauseScreen({ companyId, onChangeCompany, onSignOut }: Props) {
                 justifyContent: "center"
               }}
             >
-              {pausedState.paused ? <Pause size={26} color={C.amber.light} /> : <Play size={26} color={C.text.secondary} />}
-            </View>
+              {pausedState.paused ? <Play size={26} color={C.amber.light} /> : <Pause size={26} color={C.text.secondary} />}
+            </TouchableOpacity>
           </View>
 
           {error && (
@@ -251,7 +256,7 @@ export function PauseScreen({ companyId, onChangeCompany, onSignOut }: Props) {
           <View style={{ flexDirection: "row", gap: 10 }}>
             {pausedState.paused ? (
               <Button
-                title="Resume"
+                title="Resume terminal"
                 onPress={requestResume}
                 loading={busy}
                 style={{ flex: 1 }}

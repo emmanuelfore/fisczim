@@ -22,7 +22,7 @@ import {
   journalEntries,
   ledgerEntries,
 } from "../../shared/schema";
-import { eq, and, isNull, lte, or } from "drizzle-orm";
+import { eq, and, isNull, lte, gte, desc, or } from "drizzle-orm";
 
 // ---------------------------------------------------------------------------
 // Planned Cost Snapshot
@@ -39,17 +39,18 @@ export async function snapshotPlannedCosts(
   productionRunId: number,
   bomId: number,
   routingId: number | null | undefined,
-  plannedQty: number
+  plannedQty: number,
+  executor: typeof db = db
 ): Promise<{ materialCost: number; laborCost: number; overheadCost: number }> {
   // Get BOM lines
-  const bom = await db.query.billOfMaterials.findFirst({
+  const bom = await executor.query.billOfMaterials.findFirst({
     where: eq(billOfMaterials.id, bomId),
     with: { lines: true },
   });
 
   if (!bom) return { materialCost: 0, laborCost: 0, overheadCost: 0 };
 
-  const run = await db.query.productionRuns.findFirst({
+  const run = await executor.query.productionRuns.findFirst({
     where: eq(productionRuns.id, productionRunId),
   });
   if (!run) return { materialCost: 0, laborCost: 0, overheadCost: 0 };
@@ -59,13 +60,15 @@ export async function snapshotPlannedCosts(
   // --- Material cost: sum standard_cost × BOM qty × planned qty ---
   let materialCost = 0;
   for (const line of bom.lines) {
-    const stdCost = await db.query.standardCosts.findFirst({
+    if (line.type && line.type !== "COMPONENT") continue;
+    const stdCost = await executor.query.standardCosts.findFirst({
       where: and(
         eq(standardCosts.companyId, run.companyId),
         eq(standardCosts.productId, line.componentProductId),
         lte(standardCosts.effectiveFrom, today),
-        or(isNull(standardCosts.effectiveTo), lte(standardCosts.effectiveTo, today))
+        or(isNull(standardCosts.effectiveTo), gte(standardCosts.effectiveTo, today))
       ),
+      orderBy: [desc(standardCosts.effectiveFrom)],
     });
     if (stdCost) {
       const componentQty =
@@ -80,7 +83,7 @@ export async function snapshotPlannedCosts(
   let laborCost = 0;
   let overheadCost = 0;
   if (routingId) {
-    const operations = await db.query.manufacturingRoutingOperations.findMany({
+    const operations = await executor.query.manufacturingRoutingOperations.findMany({
       where: eq(manufacturingRoutingOperations.routingId, routingId),
       with: { workCenter: true },
     });
@@ -96,7 +99,7 @@ export async function snapshotPlannedCosts(
   }
 
   // Persist snapshot onto production run
-  await db
+  await executor
     .update(productionRuns)
     .set({
       plannedMaterialCost: materialCost.toFixed(2),
@@ -199,7 +202,7 @@ export async function calculateVariances(productionRunId: number): Promise<{
     parseFloat(run.actualMaterialCost ?? "0") -
     parseFloat(run.plannedMaterialCost ?? "0");
   const varianceLabor =
-    parseFloat(run.actualLaborCost ?? "0") -
+    laborCost -
     parseFloat(run.plannedLaborCost ?? "0");
   const varianceOverhead =
     totalActualOverhead -

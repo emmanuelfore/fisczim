@@ -550,6 +550,10 @@ export const NAV_PERMISSION_MAP: Record<string, PermissionKey | PermissionKey[]>
   "/inventory/grvs": "nav.inventory",
   // Inventory sub-reports
   "/inventory/adjustments/report": "nav.inventory",
+  "/inventory/reports/projected-sales": "nav.inventory",
+  "/inventory/reports/replenishment": "nav.inventory",
+  "/inventory/reports/stock-takes": "nav.inventory",
+  "/inventory/reports/transfers": "nav.inventory",
   "/inventory/reports/ledger": "nav.inventory",
   "/inventory/reports/overview": "nav.inventory",
   "/inventory/reports/historical": "nav.inventory",
@@ -640,12 +644,16 @@ export const NAV_PERMISSION_MAP: Record<string, PermissionKey | PermissionKey[]>
   "/hr/leave": "nav.payroll",
   "/hr/loans": "nav.payroll",
   "/hr/setup": "nav.payroll",
+  "/hr/operations": "payroll.approve",
   "/hr/reports": "nav.payroll",
   "/hr/reports/zimra": "nav.payroll",
   "/hr/reports/remittances": "nav.payroll",
 
   // ─── Bus Ticketing ────────────────────────────────────────────────────────────
   "/bus/dashboard": "nav.bus",
+  "/bus/tracking": "nav.bus",
+  "/bus/tickets": "nav.bus",
+  "/bus/trip-performance": "nav.bus",
   "/bus/trips": "nav.bus",
   "/bus/fleet": "nav.bus",
   "/bus/conductors": "nav.bus",

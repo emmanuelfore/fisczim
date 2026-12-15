@@ -114,7 +114,7 @@ export function TripManifestScreen({ onClose, userRole, userName, userId, compan
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      <StatusBar barStyle={C.statusBarStyle} backgroundColor={C.bg} />
+      <StatusBar barStyle={C.statusBarStyle} />
       <View style={styles.header}>
         <TouchableOpacity onPress={onClose} style={styles.backBtn}>
           <MaterialCommunityIcons name="arrow-left" size={22} color={C.white} />

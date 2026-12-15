@@ -224,7 +224,7 @@ export function Receipt48({ id = "receipt-48", invoice, company, customer, items
                 </div>
                 <div className="flex justify-between mt-1 pt-1 border-t border-dotted border-black/20">
                     <span className="uppercase text-[9px]">TENDERED:</span>
-                    <span>{Number(invoice.paymentAmount || ((invoice.total || invoice.receiptTotal) * (invoice.exchangeRate || 1))).toFixed(2)}</span>
+                    <span>{Number(invoice.paymentMethod === "CREDIT" ? 0 : (invoice.paymentAmount ?? ((invoice.total || invoice.receiptTotal) * (invoice.exchangeRate || 1)))).toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between">
                     <span className="uppercase text-[9px]">CHANGE:</span>

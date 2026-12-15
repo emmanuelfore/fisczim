@@ -8,7 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import type { TextInputProps } from "react-native";
+import type { TextInputProps, TextInputInstance } from "react-native";
 
 const ACTION_KEYBOARDS = new Set(["decimal-pad", "number-pad", "numeric", "phone-pad"]);
 
@@ -16,7 +16,7 @@ type Props = TextInputProps & {
   onAccessoryDone?: () => void;
 };
 
-export const DoneTextInput = forwardRef<RNTextInput, Props>(function DoneTextInput(
+export const DoneTextInput = forwardRef<TextInputInstance, Props>(function DoneTextInput(
   { keyboardType, onAccessoryDone, onSubmitEditing, returnKeyType, blurOnSubmit, ...props },
   ref
 ) {

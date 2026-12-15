@@ -1,3 +1,4 @@
+import { isFocusedProduct, productHomePath } from "./product-scope";
 import { normalizeAppMode } from "@shared/app-mode";
 import { normalizeBusSettings } from "@shared/bus-settings";
 
@@ -23,6 +24,7 @@ function pickActiveCompany(companies: CompanyLike[]) {
 export function getCompanyHomeRoute(companies: CompanyLike[] | undefined, user?: { isSuperAdmin?: boolean } | null) {
   if (!Array.isArray(companies) || companies.length === 0) return "/onboarding";
 
+  if (isFocusedProduct) return productHomePath;
   const company = pickActiveCompany(companies);
   const isCashier = company?.role === "cashier" && !user?.isSuperAdmin;
   if (isCashier) return "/pos";

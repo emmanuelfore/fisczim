@@ -337,7 +337,7 @@ export class ReceiptTemplate {
     encoder.bold(true);
     encoder.tableRow(`GRAND TOTAL (Incl. VAT):`, formatCurrencyAmount(Number(invoice.total || invoice.receiptTotal), invoice.currency), width);
     encoder.bold(false);
-    encoder.tableRow(`AMT TENDERED:`, formatCurrencyAmount(Number(invoice.paymentAmount || invoice.total), invoice.currency), width);
+    encoder.tableRow(`AMT TENDERED:`, formatCurrencyAmount(Number(invoice.paymentMethod === "CREDIT" ? 0 : (invoice.paymentAmount ?? invoice.total)), invoice.currency), width);
     encoder.tableRow(`CHANGE:`, formatCurrencyAmount(Number(invoice.change || 0), invoice.currency), width);
     encoder.separator(width);
     encoder.tableRow("NUMBER OF ITEMS:", totalQty.toFixed(3), width);

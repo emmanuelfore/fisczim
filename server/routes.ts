@@ -1,4 +1,6 @@
 import { getAdjustmentNoteReasonError } from "../shared/adjustment-note.js";
+import { isHrPermission, isHrRole } from "../shared/hr-access";
+import { creditCollectionInput, validateCreditCollection, creditCollectionShiftNote } from "./lib/pos-credit.js";
 
 import express, { type Express } from "express";
 import * as XLSX from "xlsx";
@@ -964,6 +966,11 @@ export async function registerRoutes(
     const shiftInvoices = await db.select().from(invoices)
       .where(and(eq(invoices.shiftId, shiftId), eq(invoices.companyId, companyId)));
     const transactions = await getShiftTransactions(shiftId, companyId);
+    const creditCollections = await db.select().from(payments).where(and(
+      eq(payments.companyId, companyId), eq(payments.notes, creditCollectionShiftNote(shiftId))
+    ));
+    const cashCollections = creditCollections.filter(p => p.paymentMethod === "CASH");
+    const creditCashReceived = cashCollections.reduce((sum, p) => sum + Number(p.amount), 0);
     const companyBaseCurrency = await db.query.currencies.findFirst({
       where: and(eq(currencies.companyId, shift.companyId), eq(currencies.isBase, true))
     });
@@ -978,7 +985,7 @@ export async function registerRoutes(
     const cashSales = shiftInvoices
       .filter((inv: any) => String(inv.paymentMethod || "CASH").toUpperCase() === "CASH")
       .reduce((sum, inv: any) => sum + invoiceSign(inv) * Number(inv.total || 0), 0);
-    const expectedCash = Number(shift.openingBalance || 0) + cashSales - totalPayouts - totalDrops;
+    const expectedCash = Number(shift.openingBalance || 0) + cashSales + creditCashReceived - totalPayouts - totalDrops;
     const actualCash = shift.actualCash == null ? null : Number(shift.actualCash);
     const variance = actualCash == null ? null : actualCash - expectedCash;
     const salesByPaymentMethod = shiftInvoices.reduce((acc: Record<string, number>, inv: any) => {
@@ -991,6 +998,7 @@ export async function registerRoutes(
     const cashSinceLastTx = shiftInvoices
       .filter((inv: any) => String(inv.paymentMethod || "CASH").toUpperCase() === "CASH" && new Date(inv.issueDate) > lastTxTime)
       .reduce((sum, inv: any) => sum + invoiceSign(inv) * Number(inv.total || 0), 0);
+    const creditCashSinceLastTx = cashCollections.filter(p => new Date(p.paymentDate) > lastTxTime).reduce((sum, p) => sum + Number(p.amount), 0);
     const totalsByCurrency: Record<string, any> = {};
 
     const baseCurr = companyBaseCurrency?.code || "USD";
@@ -1035,6 +1043,13 @@ export async function registerRoutes(
       totalsByCurrency[curr].salesByPaymentMethod[method] = (totalsByCurrency[curr].salesByPaymentMethod[method] || 0) + sign * amount;
     });
 
+    creditCollections.forEach(p => {
+      const curr = p.currency || baseCurr;
+      totalsByCurrency[curr] ||= { currency: curr, totalSales: 0, cashSales: 0, refundTotal: 0, salesByPaymentMethod: {}, totalPayouts: 0, totalDrops: 0, openingBalance: 0, expectedCash: 0 };
+      totalsByCurrency[curr].creditCollections = (totalsByCurrency[curr].creditCollections || 0) + Number(p.amount);
+      if (p.paymentMethod === "CASH") totalsByCurrency[curr].expectedCash += Number(p.amount);
+    });
+
     return {
       shiftId,
       status: shift.status,
@@ -1048,9 +1063,10 @@ export async function registerRoutes(
       totalPayouts: totalPayouts.toFixed(2),
       totalDrops: totalDrops.toFixed(2),
       cashSales: cashSales.toFixed(2),
+      creditCollections: creditCollections.reduce((sum, p) => sum + Number(p.amount), 0).toFixed(2),
       expectedCash: expectedCash.toFixed(2),
       variance: variance == null ? null : variance.toFixed(2),
-      cashSinceLastTx: cashSinceLastTx.toFixed(2),
+      cashSinceLastTx: (cashSinceLastTx + creditCashSinceLastTx).toFixed(2),
       lastTxTime: lastTx ? lastTx.createdAt : null,
       salesByPaymentMethod,
       currency: shiftInvoices[0]?.currency || companyBaseCurrency?.code || "USD",
@@ -5338,6 +5354,20 @@ export async function registerRoutes(
   });
 
   // 2. Add User
+  app.use("/api/companies/:companyId/users", requireAuthOrApiKey, async (req, res, next) => {
+    if (req.hostname !== "payroll.fiscalstack.co.zw" || !["POST", "PATCH"].includes(req.method)) return next();
+    try {
+      if (req.body.role || req.body.ownerGroupScope !== undefined) return res.status(403).json({ message: "Platform roles cannot be assigned from Payroll" });
+      const roleId = req.method === "POST" ? req.body.roleId : req.body.accessRoleId;
+      if (req.method === "POST" || roleId !== undefined) {
+        const [role] = await db.select().from(companyRoles).where(and(eq(companyRoles.id, Number(roleId) || 0), eq(companyRoles.companyId, Number(req.params.companyId)))).limit(1);
+        const permissions = role ? await storage.getRolePermissions(role.id) : [];
+        if (!role || !isHrRole({ ...role, permissions })) return res.status(400).json({ message: "Choose an HR-only role before assigning this user" });
+      }
+      next();
+    } catch { res.status(500).json({ message: "Could not validate HR access" }); }
+  });
+
   app.post("/api/companies/:companyId/users", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
@@ -5357,7 +5387,7 @@ export async function registerRoutes(
       const me = companyUsersList.find(u => u.id === userId);
       const isSuperAdmin = (req as any).user?.isSuperAdmin;
 
-      if (!isSuperAdmin && (!me || (me.role !== 'owner' && me.role !== 'admin'))) {
+      if (!isSuperAdmin && (!me || (me.role !== 'owner' && me.role !== 'admin' && !(await userHasPermission(userId, companyId, 'users.manage', false))))) {
         return res.status(403).json({ message: "Insufficient permissions" });
       }
 
@@ -7438,6 +7468,8 @@ export async function registerRoutes(
     }
   });
 
+  const isPayrollSurface = (req: any) => req.hostname === "payroll.fiscalstack.co.zw";
+  // Apply before role/user handlers, including validation before any mutation.
   app.get("/api/companies/:companyId/access-roles", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
@@ -7467,7 +7499,7 @@ export async function registerRoutes(
         });
       }
 
-      res.json(result);
+      res.json(isPayrollSurface(req) ? result.filter(isHrRole) : result);
     } catch (err: any) {
       res.status(500).json({ message: err.message || "Failed to list access roles" });
     }
@@ -7477,7 +7509,7 @@ export async function registerRoutes(
     try {
       const companyId = Number(req.params.companyId);
       const currentRole = await storage.getCompanyUserRole((req as any).user.id, companyId);
-      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin") {
+      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin" && !(await userHasPermission((req as any).user.id, companyId, "roles.manage", false))) {
         return res.status(403).json({ message: "Insufficient permissions" });
       }
 
@@ -7487,6 +7519,9 @@ export async function registerRoutes(
         permissions: z.array(z.string()).default([]),
       }).parse(req.body);
 
+      if (isPayrollSurface(req) && body.permissions.some(p => !isHrPermission(p))) {
+        return res.status(400).json({ message: "Payroll roles can only contain HR permissions" });
+      }
       // Drop unknown/stale permission keys (e.g. legacy keys no longer in the
       // catalog) instead of failing the whole save.
       body.permissions = body.permissions.filter((p) => ALL_PERMISSION_KEYS.includes(p));
@@ -7503,7 +7538,7 @@ export async function registerRoutes(
       const companyId = Number(req.params.companyId);
       const roleId = Number(req.params.roleId);
       const currentRole = await storage.getCompanyUserRole((req as any).user.id, companyId);
-      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin") {
+      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin" && !(await userHasPermission((req as any).user.id, companyId, "roles.manage", false))) {
         return res.status(403).json({ message: "Insufficient permissions" });
       }
 
@@ -7518,6 +7553,13 @@ export async function registerRoutes(
         body.permissions = body.permissions.filter((p) => ALL_PERMISSION_KEYS.includes(p));
       }
 
+      if (isPayrollSurface(req)) {
+        const [existing] = await db.select().from(companyRoles).where(and(eq(companyRoles.id, roleId), eq(companyRoles.companyId, companyId))).limit(1);
+        const permissions = await storage.getRolePermissions(roleId);
+        if (!existing || !isHrRole({ ...existing, permissions }) || body.permissions?.some(p => !isHrPermission(p))) {
+          return res.status(403).json({ message: "Only HR roles can be edited from Payroll" });
+        }
+      }
       const updated = await storage.updateCompanyRole(roleId, companyId, body);
       res.json(updated);
     } catch (err: any) {
@@ -7530,10 +7572,14 @@ export async function registerRoutes(
       const companyId = Number(req.params.companyId);
       const roleId = Number(req.params.roleId);
       const currentRole = await storage.getCompanyUserRole((req as any).user.id, companyId);
-      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin") {
+      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin" && !(await userHasPermission((req as any).user.id, companyId, "roles.manage", false))) {
         return res.status(403).json({ message: "Insufficient permissions" });
       }
 
+      if (isPayrollSurface(req)) {
+        const role = await storage.getCompanyRole(roleId, companyId);
+        if (!role || !isHrRole(role)) return res.status(403).json({ message: "Only HR roles can be deleted from Payroll" });
+      }
       await storage.deleteCompanyRole(roleId, companyId);
       res.sendStatus(204);
     } catch (err: any) {
@@ -11936,6 +11982,21 @@ export async function registerRoutes(
   });
 
   // Report Routes
+  // Use the same company and owner scope for demand history and current stock.
+  app.get("/api/companies/:companyId/reports/inventory-projection-data", requireAuthOrApiKey, async (req, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const ownerGroupScope = await getUserOwnerGroupScope((req.user as any)?.id);
+      const [stock, movements] = await Promise.all([
+        storage.getStockValuationReport(companyId, ownerGroupScope),
+        storage.getInventoryTransactions(companyId, undefined, ownerGroupScope),
+      ]);
+      res.json({ stock, movements, records: [] });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/companies/:companyId/reports/stock-valuation", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = parseInt(req.params.companyId);
@@ -13111,10 +13172,24 @@ export async function registerRoutes(
       const input = api.invoices.create.input.parse(body);
       markPerf("input_validated");
 
+      if (input.transactionType === "ProformaInvoice") {
+        if (input.status && !["draft", "quote"].includes(input.status)) {
+          return res.status(400).json({ message: "Pro forma invoices are non-tax documents and cannot be issued as fiscal invoices." });
+        }
+        input.status = "quote";
+        input.taxInclusive = false;
+        input.isFiscalized = false;
+        input.isPos = false;
+        input.items = input.items.map((item: any) => ({ ...item, taxRate: "0", taxTypeId: null }));
+      }
+
       const companyId = Number(req.params.companyId);
       const userId = (req.user as any)?.id;
       const isSuperAdmin = !!(req.user as any)?.isSuperAdmin;
-      const requestBranchId = getBranchId(req);
+      // Mobile POS sends the selected branch in the validated invoice body.
+      // Prefer the authenticated branch context, but retain that explicit
+      // branch when the session does not carry a branch header.
+      const requestBranchId = getBranchId(req) ?? (input.branchId != null ? Number(input.branchId) : undefined);
       const company = await storage.getCompany(companyId);
 
       // Use invoice, product, or dispatch warehouse dimensions when available.
@@ -13231,6 +13306,11 @@ export async function registerRoutes(
         }
       }
       markPerf("prefetch_done");
+      if (input.isPos && input.paymentMethod === "CREDIT" && (
+        !customer || customer.companyId !== companyId || /walk[- ]?in|guest/i.test(customer.name) ||
+        String(customer.id) === String((company?.posSettings as any)?.defaultCustomerId)
+      )) return res.status(400).json({ message: "Credit sales require a named customer belonging to this company." });
+
 
       // Money is recomputed after department/customer context is final: line
       // prices come from company price lists, and client totals are only
@@ -13255,6 +13335,12 @@ export async function registerRoutes(
         preserveSubmittedUnitPrice: posAmountsInInvoiceCurrency,
         declared: { discountAmount: input.discountAmount },
       });
+      if (input.transactionType === "ProformaInvoice") {
+        computed.items = computed.items.map((item: any) => ({ ...item, taxRate: "0.00", taxTypeId: null }));
+        computed.taxAmount = 0;
+        computed.grossTotal = computed.subtotal;
+        computed.total = roundMoney(computed.subtotal - computed.headerDiscountAmount);
+      }
       if (priceExchangeRate !== undefined) input.exchangeRate = priceExchangeRate.toFixed(6);
       (input as any).items = computed.items;
       (input as any).subtotal = computed.subtotal.toFixed(2);
@@ -13867,6 +13953,13 @@ export async function registerRoutes(
       }
 
       const lineSource = input.items || existingInvoice.items || [];
+      const proformaUpdate = (input.transactionType ?? existingInvoice.transactionType) === "ProformaInvoice";
+      if (proformaUpdate && requestedStatus !== "draft" && requestedStatus !== "quote") {
+        return res.status(400).json({ message: "Pro forma invoices remain non-tax documents and cannot be issued as fiscal invoices." });
+      }
+      const normalizedLineSource = proformaUpdate
+        ? lineSource.map((item: any) => ({ ...item, taxRate: "0", taxTypeId: null }))
+        : lineSource;
       const invoiceCompany = await storage.getCompany(existingInvoice.companyId);
       // The stored discount includes line discounts that were already deducted
       // from the subtotal and tax. Only carry forward the payable reduction.
@@ -13880,8 +13973,8 @@ export async function registerRoutes(
         : invoiceCurrency === existingInvoice.currency && Number.isFinite(savedRate) && savedRate > 0
           ? savedRate
           : await getInvoicePriceExchangeRate(existingInvoice.companyId, invoiceCurrency);
-      const computed = await computeInvoiceAmountsServer(existingInvoice.companyId, lineSource, {
-        taxInclusive: input.taxInclusive ?? existingInvoice.taxInclusive ?? false,
+      const computed = await computeInvoiceAmountsServer(existingInvoice.companyId, normalizedLineSource, {
+        taxInclusive: proformaUpdate ? false : input.taxInclusive ?? existingInvoice.taxInclusive ?? false,
         vatRegistered: Boolean(invoiceCompany?.vatRegistered),
         allowManualPriceOverride: true,
         departmentId: input.departmentId ?? existingInvoice.departmentId,
@@ -13892,6 +13985,12 @@ export async function registerRoutes(
           discountAmount: input.discountAmount ?? savedHeaderDiscount,
         },
       });
+      if (proformaUpdate) {
+        computed.items = computed.items.map((item: any) => ({ ...item, taxRate: "0.00", taxTypeId: null }));
+        computed.taxAmount = 0;
+        computed.grossTotal = computed.subtotal;
+        computed.total = roundMoney(computed.subtotal - computed.headerDiscountAmount);
+      }
 
       const editableFields = [
         "invoiceNumber", "issueDate", "dueDate", "customerId", "notes", "currency",
@@ -13923,7 +14022,12 @@ export async function registerRoutes(
       updateData.total = computed.total.toFixed(2);
       if (priceExchangeRate !== undefined) updateData.exchangeRate = priceExchangeRate.toFixed(6);
       updateData.discountAmount = computed.discountAmount.toFixed(2);
-      if (input.items) updateData.items = computed.items;
+      if (input.items || proformaUpdate) updateData.items = computed.items;
+      if (proformaUpdate) {
+        updateData.transactionType = "ProformaInvoice";
+        updateData.status = requestedStatus;
+        updateData.taxInclusive = false;
+      }
 
       if (isIssueTransition && existingInvoice.invoiceNumber?.startsWith("DRAFT")) {
         updateData.invoiceNumber = await storage.getNextInvoiceNumber(existingInvoice.companyId);
@@ -14257,6 +14361,9 @@ export async function registerRoutes(
       if (!invoice) {
         return res.status(404).json({ message: "Invoice not found" });
       }
+      if (invoice.transactionType === "ProformaInvoice") {
+        return res.status(400).json({ message: "Pro forma invoices are non-tax documents and cannot be fiscalized." });
+      }
 
       // Check permissions: User must belong to the company AND hold invoices.fiscalize
       const isSuperAdmin = (req.user as any)?.isSuperAdmin;
@@ -14366,7 +14473,11 @@ export async function registerRoutes(
       const [existing] = await db.select({ companyId: currencies.companyId }).from(currencies).where(eq(currencies.id, id)).limit(1);
       if (!existing) return res.status(404).json({ message: "Currency not found" });
       if (!(await checkCompanyAccess(storage, req.user, existing.companyId))) return res.status(403).json({ message: "Forbidden" });
-      await storage.deleteCurrency(id);
+      try {
+        await storage.deleteCurrency(id);
+      } catch (err: any) {
+        return res.status(409).json({ message: err?.message || "Currency cannot be deleted" });
+      }
       res.status(204).end();
     } catch (err) {
       console.error(err);
@@ -14902,6 +15013,72 @@ export async function registerRoutes(
     }
     return (await assertRowCompanyAccess(req, res, (invoice as any).companyId)) ? invoice : null;
   };
+
+  app.get("/api/companies/:companyId/pos/credit-sales", requireAuth, async (req, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!(await assertRowCompanyAccess(req, res, companyId))) return;
+      const branchId = getBranchId(req);
+      const search = String(req.query.search || "").trim().slice(0, 100);
+      const rows = await db.select({
+        id: invoices.id, invoiceNumber: invoices.invoiceNumber, customerName: customers.name,
+        currency: invoices.currency, total: invoices.total, paidAmount: invoices.paidAmount,
+        balance: sql<string>`${invoices.total} - coalesce(${invoices.paidAmount}, 0)`,
+      }).from(invoices).leftJoin(customers, eq(customers.id, invoices.customerId)).where(and(
+        eq(invoices.companyId, companyId), eq(invoices.isPos, true), eq(invoices.paymentMethod, "CREDIT"),
+        inArray(invoices.status, ["issued", "partial"]),
+        sql`${invoices.total} > coalesce(${invoices.paidAmount}, 0)`,
+        ...(branchId ? [eq(invoices.branchId, branchId)] : []),
+        ...(search ? [or(ilike(invoices.invoiceNumber, `%${search}%`), ilike(customers.name, `%${search}%`))] : []),
+      )).orderBy(desc(invoices.issueDate)).limit(100);
+      res.json(rows);
+    } catch (err) {
+      console.error("POS credit sales lookup failed", err);
+      res.status(500).json({ message: "Unable to load credit sales" });
+    }
+  });
+
+  app.post("/api/invoices/:invoiceId/pos-collection", requireAuth, async (req, res) => {
+    try {
+      const invoiceId = Number(req.params.invoiceId);
+      const invoice = await invoiceForRequester(req, res, invoiceId);
+      if (!invoice) return;
+      const branchId = getBranchId(req);
+      if (branchId && invoice.branchId !== branchId) return res.status(403).json({ message: "Invoice belongs to another branch" });
+      const input = creditCollectionInput.parse(req.body);
+      const reference = `POS-COLLECTION-${input.requestId}`;
+      const result = await db.transaction(async (tx) => {
+        const [locked] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
+        const [existing] = await tx.select().from(payments).where(and(eq(payments.invoiceId, invoiceId), eq(payments.reference, reference)));
+        if (existing) {
+          if (Number(existing.amount) !== Number(input.amount) || existing.paymentMethod !== input.paymentMethod) throw new Error("This payment reference was already used for a different payment.");
+          return { payment: existing, balance: (Number(locked.total) - Number(locked.paidAmount || 0)).toFixed(2) };
+        }
+        const balance = validateCreditCollection(locked, input.amount);
+        const collectionBranchId = branchId || invoice.branchId;
+        const [shift] = await tx.select().from(posShifts).where(and(
+          eq(posShifts.companyId, invoice.companyId), eq(posShifts.userId, req.user!.id), eq(posShifts.status, "open"),
+          collectionBranchId ? eq(posShifts.branchId, collectionBranchId) : isNull(posShifts.branchId)
+        )).limit(1).for("update");
+        if (!shift) throw new Error("Open a POS shift before collecting payment.");
+        const payment = await storage.createPayment({
+          companyId: invoice.companyId, branchId: shift.branchId, invoiceId,
+          customerId: invoice.customerId, amount: Number(input.amount).toFixed(2),
+          currency: invoice.currency || "USD", exchangeRate: invoice.exchangeRate || "1",
+          paymentMethod: input.paymentMethod, paymentDate: new Date(),
+          reference, notes: creditCollectionShiftNote(shift.id),
+        }, tx);
+        return { payment, balance };
+      });
+      res.status(201).json(result);
+    } catch (err: any) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      console.error("POS collection failed", err);
+      const validationMessages = ["This invoice is not an outstanding POS credit sale.", "Payment must be positive and cannot exceed the outstanding balance.", "Open a POS shift before collecting payment.", "This payment reference was already used for a different payment."];
+      const invalid = validationMessages.includes(err.message);
+      res.status(invalid ? 400 : 500).json({ message: invalid ? err.message : "Unable to confirm payment. Retry with the same payment reference." });
+    }
+  });
 
   app.get("/api/invoices/:invoiceId/payments", requireAuth, async (req, res) => {
     try {
@@ -15538,9 +15715,20 @@ export async function registerRoutes(
         }
       }
 
+      const creditCashRows = await db.select({ userId: payments.createdBy, cashierName: users.name, amount: payments.amount, paymentDate: payments.paymentDate })
+        .from(payments).leftJoin(users, eq(payments.createdBy, users.id)).where(and(
+          eq(payments.companyId, companyId), eq(payments.paymentMethod, "CASH"), like(payments.notes, "POS credit collection; shift=%")
+        ));
+      for (const payment of creditCashRows) {
+        if (!isOwner && payment.userId !== currentUserId) continue;
+        const row = ensure(payment.userId, payment.cashierName);
+        row.creditCollections = (row.creditCollections || 0) + Number(payment.amount);
+        if (!row.lastCollectionAt || new Date(payment.paymentDate) > row.lastCollectionAt) row.cashSinceLastCollection += Number(payment.amount);
+      }
+
       const result = Array.from(balances.values())
         .map((row) => {
-          const outstandingCash = row.cashSales - row.collections;
+          const outstandingCash = row.cashSales + (row.creditCollections || 0) - row.collections;
           const expectedCash = useSinceLastCollection ? row.cashSinceLastCollection : outstandingCash;
           return {
             ...row,
@@ -16609,7 +16797,11 @@ export async function registerRoutes(
           .filter(t => t.type === 'PAYOUT' && new Date(t.createdAt!) >= sinceDate)
           .reduce((sum, t) => sum + Number(t.amount), 0);
 
-        const availableCash = cashSales - payoutsSinceLastDrop;
+        const creditCashRows = await db.select().from(payments).where(and(
+          eq(payments.companyId, companyId), eq(payments.notes, creditCollectionShiftNote(shift.id)),
+          eq(payments.paymentMethod, "CASH"), gte(payments.paymentDate, sinceDate)
+        ));
+        const availableCash = cashSales + creditCashRows.reduce((sum, p) => sum + Number(p.amount), 0) - payoutsSinceLastDrop;
 
         return {
           ...shift,
@@ -16705,7 +16897,11 @@ export async function registerRoutes(
           .reduce((sum, t) => sum + Number(t.amount), 0);
 
         // Expected cash in drawer
-        const expectedCash = Number(shift.openingBalance) + cashSales - cashDrops - cashPayouts;
+        const creditCashRows = await db.select().from(payments).where(and(
+          eq(payments.companyId, companyId), eq(payments.notes, creditCollectionShiftNote(shift.id)), eq(payments.paymentMethod, "CASH")
+        ));
+        const creditCashReceived = creditCashRows.reduce((sum, p) => sum + Number(p.amount), 0);
+        const expectedCash = Number(shift.openingBalance) + cashSales + creditCashReceived - cashDrops - cashPayouts;
 
         // Calculate variance if shift is closed and has actual cash
         const actualCash = shift.actualCash ? Number(shift.actualCash) : null;
@@ -16805,7 +17001,11 @@ export async function registerRoutes(
         .filter(t => t.type === 'PAYOUT')
         .reduce((sum, t) => sum + Number(t.amount), 0);
 
-      const expectedCash = Number(shift.openingBalance) + cashSales - cashDrops - cashPayouts;
+      const creditCashRows = await db.select().from(payments).where(and(
+        eq(payments.companyId, companyId), eq(payments.notes, creditCollectionShiftNote(shift.id)), eq(payments.paymentMethod, "CASH")
+      ));
+      const creditCashReceived = creditCashRows.reduce((sum, p) => sum + Number(p.amount), 0);
+      const expectedCash = Number(shift.openingBalance) + cashSales + creditCashReceived - cashDrops - cashPayouts;
       const variance = Number(effectiveActualCash) - expectedCash;
       const variancePercentage = expectedCash > 0 ? (Math.abs(variance) / expectedCash) * 100 : 0;
 

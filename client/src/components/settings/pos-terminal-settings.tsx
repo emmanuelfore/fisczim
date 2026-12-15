@@ -144,7 +144,7 @@ export function PosTerminalSettings({
     printingEnabled: true,
     autoPrint: true,
     allowSellOutOfStock: false,
-    allowedPaymentMethods: ["CASH", "CARD", "ECOCASH", "usd", "zig"],
+    allowedPaymentMethods: ["CASH", "CARD", "CREDIT", "ECOCASH", "usd", "zig"],
     defaultCustomerId: "",
     silentPrinting: true,
     printServerUrl: "http://localhost:12312",
@@ -451,7 +451,7 @@ export function PosTerminalSettings({
                   />
                 </div>
 
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between p-4 bg-white/80 rounded-2xl border border-indigo-100">
                   <div className="space-y-0.5">
                     <Label className=" font-bold text-slate-900">
                       Auto Print
@@ -468,7 +468,7 @@ export function PosTerminalSettings({
                   />
                 </div>
 
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between p-4 bg-white/80 rounded-2xl border border-indigo-100">
                   <div className="space-y-0.5">
                     <Label className=" font-bold text-indigo-900">
                       Use Local Printer Client
@@ -477,7 +477,7 @@ export function PosTerminalSettings({
                       Connect to physical thermal printers via Desktop App.
                     </p>
                   </div>
-                  <Checkbox
+                  <Switch
                     checked={posSettings.usePrinterClient}
                     onCheckedChange={(checked) =>
                       updatePosSetting("usePrinterClient", checked)
@@ -737,12 +737,12 @@ export function PosTerminalSettings({
                   <div className="grid grid-cols-1 md:grid-cols-2 sm:grid-cols-3 gap-2">
                     {(isLesothoInstance() ? [
                       { id: "CASH", label: "LSL Cash" },
-                      { id: "TRANSFER", label: "Bank Transfer" },
+                      { id: "CREDIT", label: "Credit (On Account)" },
                       { id: "usd", label: "USD Cash" },
                     ] : [
                       { id: "CASH", label: "ZWL Cash" },
                       { id: "CARD", label: "Card" },
-                      { id: "TRANSFER", label: "Bank Transfer" },
+                      { id: "CREDIT", label: "Credit (On Account)" },
                       { id: "ECOCASH", label: "EcoCash" },
                       { id: "usd", label: "USD Cash" },
                       { id: "zig", label: "ZiG Cash" },

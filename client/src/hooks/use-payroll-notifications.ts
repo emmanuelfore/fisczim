@@ -33,12 +33,12 @@ export function usePendingPayrollRuns() {
   const { activeCompanyId } = useActiveCompany();
   const { can } = usePermissions();
 
-  return useQuery<{ runs: PendingPayrollRun[]; count: number; currentPeriod?: { periodStart: string; periodEnd: string; dueDate: string } }>({
+  return useQuery<{ runs: PendingPayrollRun[]; count: number; configured?: boolean; currentPeriod?: { periodStart: string; periodEnd: string; dueDate: string } | null }>({
     queryKey: ["pending-payroll-runs", activeCompanyId],
     queryFn: async () => {
-      if (!activeCompanyId) return { runs: [], count: 0 };
+      if (!activeCompanyId) return { runs: [], count: 0, configured: false };
       const res = await apiFetch(`/api/companies/${activeCompanyId}/payroll/pending-runs`);
-      if (!res.ok) return { runs: [], count: 0 };
+      if (!res.ok) throw new Error("Could not load payroll runs");
       return await res.json();
     },
     enabled: !!activeCompanyId && can("payroll.view"),

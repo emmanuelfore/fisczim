@@ -100,10 +100,10 @@ export function BankingSettings({
         <CardHeader>
           <CardTitle className="flex items-center text-lg text-indigo-600">
             <ScrollText className="w-5 h-5 mr-2" />
-            Invoice Terms &amp; Conditions
+            Default Invoice Notes &amp; Terms
           </CardTitle>
           <CardDescription>
-            Printed at the bottom of every customer invoice and quotation
+            Prefilled on new invoices, and printed at the bottom of customer invoices and quotations
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-4">
@@ -111,7 +111,7 @@ export function BankingSettings({
             id="invoice-terms"
             value={formData.invoiceTerms || ""}
             onChange={(e) => setFormData({ ...formData, invoiceTerms: e.target.value })}
-            placeholder={"1. Deposits are non-refundable once the vehicle has been purchased.\n2. Ownership passes on full payment.\n3. ..."}
+            placeholder={"Payment instructions, delivery terms, or other notes for your customers..."}
             className="min-h-[180px] text-sm"
           />
         </CardContent>

@@ -16,10 +16,9 @@ import { apiFetch, apiJson } from "../lib/api";
 import { ensureInvoiceReadyForPrint } from "../lib/fiscal-print";
 import { mergeCompanyWithCachedZimraConfig } from "../lib/fiscalStorage";
 import { printReceipt, printToBluetooth } from "../lib/printing";
-import { getAccountStorage } from "../lib/accountStorage";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import NetInfo from "@react-native-community/netinfo";
 import { NoteModal } from "../components/NoteModal";
-import { ReportOutput, type PrintableReport } from "../components/ReportOutput";
 import { usePrinter } from "../hooks/usePrinter";
 
 import { useTheme, hexAlpha } from "../ui/PremiumColors";
@@ -183,18 +182,6 @@ type Period = "Today" | "This Week" | "This Month" | "All Time" | "Custom";
 type ActiveTab = "sales" | "pnl" | "inventory" | "abc" | "collections";
 type InventorySubTab = "valuation" | "movements" | "purchases";
 
-function reportDate(date: Date): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-function parseReportDate(value: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const date = new Date(`${value}T00:00:00`);
-  return reportDate(date) === value ? date : null;
-}
-
-const reportAmount = (value: unknown) => Number(value ?? 0).toFixed(2);
-
 function getDateRange(period: Period, customStart?: string, customEnd?: string): { start: Date; end: Date } {
   const end = new Date(); end.setHours(23, 59, 59, 999);
   const start = new Date(); start.setHours(0, 0, 0, 0);
@@ -203,10 +190,9 @@ function getDateRange(period: Period, customStart?: string, customEnd?: string):
   else if (period === "This Month") { start.setDate(1); }
   else if (period === "All Time") { start.setFullYear(2020, 0, 1); }
   else if (period === "Custom" && customStart && customEnd) {
-    const s = parseReportDate(customStart);
-    const e = parseReportDate(customEnd);
-    e?.setHours(23, 59, 59, 999);
-    return { start: s ?? start, end: e ?? end };
+    const s = new Date(customStart); s.setHours(0, 0, 0, 0);
+    const e = new Date(customEnd); e.setHours(23, 59, 59, 999);
+    return { start: isNaN(s.getTime()) ? start : s, end: isNaN(e.getTime()) ? end : e };
   }
   return { start, end };
 }
@@ -239,6 +225,7 @@ function ExpandedSaleContent({ sale, currencySymbols, onReprint, isPrinting, onC
         <InvoiceItemRow
           invoiceId={sale.id}
           currencyCode={sale.currency}
+          exchangeRate={sale.exchangeRate}
           symbols={currencySymbols}
           items={items || []}
         />
@@ -301,14 +288,16 @@ function ExpandedSaleContent({ sale, currencySymbols, onReprint, isPrinting, onC
   );
 }
 
-function InvoiceItemRow({ invoiceId, currencyCode, symbols, items }: {
+function InvoiceItemRow({ invoiceId, currencyCode, exchangeRate, symbols, items }: {
   invoiceId: number;
   currencyCode?: string;
+  exchangeRate?: string;
   symbols?: Record<string, string>;
   items: any[];
 }) {
   const { theme: C } = useTheme();
   const styles = getStyles(C);
+  const rate = Number(exchangeRate || 1);
   const symbol = symbols?.[currencyCode || "USD"] || (currencyCode === "USD" ? "$" : currencyCode || "$");
 
   if (!items || items.length === 0) return <Text style={{ color: C.text.secondary, fontSize: 12, paddingVertical: 8 }}>No items found.</Text>;
@@ -316,9 +305,11 @@ function InvoiceItemRow({ invoiceId, currencyCode, symbols, items }: {
   return (
     <View style={styles.itemsList}>
       {items.map((item: any, idx: number) => {
-        const unitPrice = Number(item.unitPrice || 0);
-        const lineTotal = Number(item.lineTotal || 0);
-        const discount = Number(item.discountAmount || 0);
+        // Invoice values are stored in the base currency. Convert them once to
+        // the invoice currency, matching the tendered amount and displayed total.
+        const unitPrice = Number(item.unitPrice || 0) * rate;
+        const lineTotal = Number(item.lineTotal || 0) * rate;
+        const discount = Number(item.discountAmount || 0) * rate;
         const qty = parseFloat(item.quantity || "0");
         return (
           <View key={idx} style={styles.itemRow}>
@@ -343,10 +334,7 @@ function InvoiceItemRow({ invoiceId, currencyCode, symbols, items }: {
   );
 }
 
-function InventoryContent({ tab, companyId, start, end, symbol, ownerGroup, onNavigate, reportDetails }: {
-  tab: InventorySubTab; companyId: number; start: Date; end: Date; symbol: string; ownerGroup?: string;
-  onNavigate?: (screen: any) => void; reportDetails?: string[];
-}) {
+function InventoryContent({ tab, companyId, start, end, symbol, ownerGroup, onNavigate }: { tab: InventorySubTab; companyId: number; start: Date; end: Date; symbol: string; ownerGroup?: string; onNavigate?: (screen: any) => void }) {
   const { theme: C } = useTheme();
   const styles = getStyles(C);
   const [data, setData] = useState<any[]>([]);
@@ -388,34 +376,6 @@ function InventoryContent({ tab, companyId, start, end, symbol, ownerGroup, onNa
     );
   }, [data, normalizedQuery, tab]);
 
-  const getStockReport = (): PrintableReport => {
-    const details = [...(reportDetails ?? []), normalizedQuery ? `Search: ${searchQuery.trim()}` : ""];
-    switch (tab) {
-      case "valuation":
-        return { title: "Stock valuation", details, tables: [{
-          columns: ["Product", "SKU", "Category", "Units", "Unit cost", "Method", "Stock value"],
-          rows: filteredData.map(item => [item.name, item.sku, item.category, item.stockLevel,
-            reportAmount(item.unitCost), item.valuationMethod, reportAmount(item.totalValue ?? item.totalValuation)]),
-        }, {
-          columns: ["Total inventory value"],
-          rows: [[reportAmount(filteredData.reduce((sum, item) => sum + Number(item.totalValue ?? item.totalValuation ?? 0), 0))]],
-        }] };
-      case "movements":
-        return { title: "Stock movements", details, tables: [{
-          columns: ["Product", "Date", "Type", "Quantity", "Reference"],
-          rows: filteredData.map(item => [item.productName, new Date(item.date).toLocaleString(), item.type,
-            item.quantity, item.reference || item.notes]),
-        }] };
-      case "purchases":
-        return { title: "Stock purchases", details, tables: [{
-          columns: ["Supplier", "Product", "Date", "Quantity", "Total cost"],
-          rows: filteredData.map(item => [item.supplierName || "Direct Vendor", item.productName,
-            new Date(item.date).toLocaleDateString(), item.quantity, reportAmount(item.totalCost)]),
-        }] };
-    }
-  };
-  const output = reportDetails && <ReportOutput getReport={getStockReport} />;
-
   if (loading) return <ActivityIndicator color={C.amber.primary} style={{ marginTop: 40 }} />;
 
   if (data.length === 0) {
@@ -442,7 +402,6 @@ function InventoryContent({ tab, companyId, start, end, symbol, ownerGroup, onNa
             onChangeText={setSearchQuery}
           />
         </View>
-        {output}
         <View style={[styles.netProfitCard, { backgroundColor: hexAlpha(C.amber.primary, 0.08), borderColor: C.amber.primary, marginBottom: 20 }]}>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" }}>
             <View>
@@ -519,7 +478,6 @@ function InventoryContent({ tab, companyId, start, end, symbol, ownerGroup, onNa
             onChangeText={setSearchQuery}
           />
         </View>
-        {output}
         {filteredData.map((item, idx) => (
           <View key={idx} style={styles.inventoryRow}>
             <View style={{ flex: 1 }}>
@@ -564,7 +522,6 @@ function InventoryContent({ tab, companyId, start, end, symbol, ownerGroup, onNa
             onChangeText={setSearchQuery}
           />
         </View>
-        {output}
         {filteredData.map((item, idx) => (
           <View key={idx} style={styles.inventoryRow}>
             <View style={{ flex: 1 }}>
@@ -606,7 +563,6 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
   const styles = getStyles(C);
   
   const isCashier = userRole.toLowerCase() === "cashier" || userRole.toLowerCase() === "member";
-  const canOutputReports = ["owner", "admin", "superadmin", "super_admin"].includes(userRole.toLowerCase());
   const { data: company } = useCompany(companyId);
   const { data: branches } = useBranches(companyId);
   const { config: printerConfig, print, getDebugLogs } = usePrinter();
@@ -631,7 +587,7 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
   }, []);
 
   useEffect(() => {
-    getAccountStorage().getItem(`credit_threshold_${companyId}`).then((val) => {
+    AsyncStorage.getItem(`credit_threshold_${companyId}`).then((val) => {
       if (val) setCreditThreshold(parseFloat(val) || 50);
     });
   }, [companyId]);
@@ -663,7 +619,7 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
     }
   };
 
-  const [period, setPeriod] = useState<Period>("Today");
+  const [period, setPeriod] = useState<Period>("This Week");
   const [customStart, setCustomStart] = useState("");
   const [customEnd, setCustomEnd] = useState("");
   const [showPeriodPicker, setShowPeriodPicker] = useState(false);
@@ -722,8 +678,7 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
 
   const { start, end } = useMemo(() => getDateRange(period, customStart, customEnd), [period, customStart, customEnd]);
   const selectedOwnerGroup = ownerGroupFilter === "all" ? undefined : ownerGroupFilter;
-  const validReportDates = period !== "Custom" || Boolean(parseReportDate(customStart) && parseReportDate(customEnd) && start <= end);
-  const { data: sales, isLoading: loadingSales, error: salesError } = usePosSales(companyId, start, end, selectedOwnerGroup);
+  const { data: sales, isLoading: loadingSales } = usePosSales(companyId, start, end, selectedOwnerGroup);
   const { data: currencies } = useCurrencies(companyId);
 
   const { data: expandedSaleItems, isLoading: loadingExpandedSaleItems } = useInvoiceItems(expandedSaleId);
@@ -742,34 +697,32 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
     }
   };
 
-  const [saleToVoid, setSaleToVoid] = useState<{ id: number; key: string } | null>(null);
-  const [voidReason, setVoidReason] = useState("");
-  const [voidSubmitting, setVoidSubmitting] = useState(false);
-
-  const handleVoidSale = (sale: { id: number }) => {
-    setVoidReason("");
-    setSaleToVoid({ id: sale.id, key: `void-${sale.id}-${Date.now()}` });
-  };
-
-  const confirmVoidSale = async () => {
-    if (!saleToVoid || !voidReason.trim() || voidSubmitting) return;
-    setVoidSubmitting(true);
-    try {
-      const res = await apiFetch(`/api/invoices/${saleToVoid.id}/void`, {
-        method: "POST",
-        headers: { "Idempotency-Key": saleToVoid.key },
-        body: JSON.stringify({ reason: voidReason.trim() }),
-      });
-      const result = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(result?.message || "Could not void sale.");
-      setSaleToVoid(null);
-      refreshProducts();
-      Alert.alert("Done", result?.creditNote ? "Draft credit note created." : "Draft sale cancelled.");
-    } catch (error: any) {
-      Alert.alert("Void Failed", error.message || "Could not void sale.");
-    } finally {
-      setVoidSubmitting(false);
-    }
+  const handleVoidSale = (sale: any) => {
+    Alert.alert(
+      "Void / Refund Sale",
+      "This creates a credit note for an issued or paid sale. Draft sales will be cancelled.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Void",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              const res = await apiFetch(`/api/invoices/${sale.id}/void`, {
+                method: "POST",
+                headers: { "Idempotency-Key": `void-${sale.id}-${Date.now()}` },
+                body: JSON.stringify({ reason: "Voided from mobile reports" }),
+              });
+              if (!res.ok) throw new Error(await res.text().catch(() => "Could not void sale"));
+              refreshProducts();
+              Alert.alert("Done", "Void/refund document created.");
+            } catch (error: any) {
+              Alert.alert("Void Failed", error.message || "Could not void sale.");
+            }
+          },
+        },
+      ]
+    );
   };
 
   const currencySymbols = useMemo(() => {
@@ -788,13 +741,8 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
 
   const [abcData, setAbcData] = useState<any[] | null>(null);
   const [loadingAbc, setLoadingAbc] = useState(false);
-  const [collectionsResult, setCollectionsResult] = useState<{ url: string; rows: any[] } | null>(null);
+  const [collections, setCollections] = useState<any[]>([]);
   const [loadingCollections, setLoadingCollections] = useState(false);
-  const collectionsUrl = `/api/companies/${companyId}/reports/cash-collections?from=${start.toISOString()}&to=${end.toISOString()}`;
-  const currentCollections = collectionsResult?.url === collectionsUrl ? collectionsResult.rows : null;
-  const collections = currentCollections ?? [];
-  const abcUrl = `/api/companies/${companyId}/reports/abc-analysis?from=${start.toISOString()}&to=${end.toISOString()}`;
-  const [loadedAbcUrl, setLoadedAbcUrl] = useState<string | null>(null);
 
   const cashierIdMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -824,27 +772,29 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
 
   useEffect(() => {
     if (activeTab !== "abc") return;
-    let cancelled = false;
     setLoadingAbc(true);
-    apiJson<any[]>(abcUrl)
-      .then(data => { if (!cancelled) { setAbcData(data); setLoadedAbcUrl(abcUrl); } })
-      .catch(() => { if (!cancelled) setAbcData(null); })
-      .finally(() => { if (!cancelled) setLoadingAbc(false); });
-    return () => { cancelled = true; };
-  }, [abcUrl, activeTab]);
+    const startStr = start.toISOString();
+    const endStr = end.toISOString();
+    apiJson<any[]>(`/api/companies/${companyId}/reports/abc-analysis?from=${startStr}&to=${endStr}`)
+      .then(data => { setAbcData(data); setLoadingAbc(false); })
+      .catch(() => { setAbcData(null); setLoadingAbc(false); });
+  }, [companyId, activeTab, start, end]);
 
   useEffect(() => {
     if (activeTab !== "collections") return;
-    let cancelled = false;
     setLoadingCollections(true);
-    apiJson<any[]>(collectionsUrl)
+    const startStr = start.toISOString();
+    const endStr = end.toISOString();
+    apiJson<any[]>(`/api/companies/${companyId}/reports/cash-collections?from=${startStr}&to=${endStr}`)
       .then((data) => {
-        if (!cancelled) setCollectionsResult(Array.isArray(data) ? { url: collectionsUrl, rows: data } : null);
+        setCollections(Array.isArray(data) ? data : []);
+        setLoadingCollections(false);
       })
-      .catch(() => { if (!cancelled) setCollectionsResult(null); })
-      .finally(() => { if (!cancelled) setLoadingCollections(false); });
-    return () => { cancelled = true; };
-  }, [collectionsUrl, activeTab]);
+      .catch(() => {
+        setCollections([]);
+        setLoadingCollections(false);
+      });
+  }, [companyId, activeTab, start, end]);
 
   const cashiers = useMemo(() => {
     if (!sales) return [];
@@ -859,117 +809,51 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
     return sales.filter((s: any) => (s.cashierName || "Unknown") === cashierFilter);
   }, [sales, cashierFilter, isCashier]);
 
-  const salesInBaseCurrency = useMemo(() => filteredSales.map((sale: any) => {
-    const rate = Number(sale.exchangeRate);
-    const amount = Number(sale.total || 0);
-    return {
-      method: (sale.paymentMethod || "CASH").toUpperCase(),
-      amount: !sale.currency || sale.currency === baseCurrency.code
-        ? amount
-        : Number.isFinite(rate) && rate > 0 ? amount / rate : null,
-    };
-  }), [filteredSales, baseCurrency.code]);
+  const currencyAmount = (code: string, amount: number) =>
+    `${code} ${currencySymbols[code] ? `${currencySymbols[code]} ` : ""}${Number(amount).toFixed(2)}`;
+  const saleAmount = (sale: any) => Number(sale.total || 0) * Number(sale.exchangeRate || 1);
 
   const stats = useMemo(() => {
-    const total = salesInBaseCurrency.reduce((sum: number, sale) => sum + (sale.amount ?? 0), 0);
+    const totals: Record<string, number> = {};
+    filteredSales.forEach((sale: any) => {
+      const currency = String(sale.currency || "USD").toUpperCase();
+      totals[currency] = (totals[currency] || 0) + saleAmount(sale);
+    });
     const count = filteredSales.length;
-    const complete = salesInBaseCurrency.every(sale => sale.amount !== null);
-    const avg = count > 0 ? total / count : 0;
-    return { total, count, avg, complete };
-  }, [filteredSales.length, salesInBaseCurrency]);
+    const averages: Record<string, number> = {};
+    Object.entries(totals).forEach(([currency, amount]) => {
+      averages[currency] = count > 0 ? amount / filteredSales.filter((s: any) => String(s.currency || "USD").toUpperCase() === currency).length : 0;
+    });
+    return { totals, averages, count };
+  }, [filteredSales]);
 
   const salesByPaymentMethod = useMemo(() => {
-    const breakdown: Record<string, { count: number; total: number; complete: boolean }> = {};
-    salesInBaseCurrency.forEach(({ method, amount }) => {
-      const entry = breakdown[method] ??= { count: 0, total: 0, complete: true };
-      entry.count += 1;
-      entry.total += amount ?? 0;
-      entry.complete &&= amount !== null;
+    const breakdown: Record<string, { method: string; currency: string; count: number; total: number }> = {};
+    filteredSales.forEach((sale: any) => {
+      const key = (sale.paymentMethod || "CASH").toUpperCase();
+      const currency = String(sale.currency || "USD").toUpperCase();
+      const breakdownKey = `${key}:${currency}`;
+      if (!breakdown[breakdownKey]) breakdown[breakdownKey] = { method: key, currency, count: 0, total: 0 };
+      breakdown[breakdownKey].count += 1;
+      breakdown[breakdownKey].total += saleAmount(sale);
     });
-    return Object.entries(breakdown).sort((a, b) => b[1].total - a[1].total);
-  }, [salesInBaseCurrency]);
+    return Object.entries(breakdown).sort((a, b) => b[1].count - a[1].count);
+  }, [filteredSales]);
 
   const dailyGroups = useMemo(() => {
     const groups: Record<string, { sales: any[]; currencyTotals: Record<string, number> }> = {};
     filteredSales.forEach((sale: any) => {
       const d = new Date(sale.issueDate || sale.createdAt);
-      const dateKey = reportDate(d);
+      const dateKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       if (!groups[dateKey]) groups[dateKey] = { sales: [], currencyTotals: {} };
       groups[dateKey].sales.push(sale);
 
       const cur = sale.currency || "USD";
       const localTotal = Number(sale.total || 0);
-      groups[dateKey].currencyTotals[cur] = (groups[dateKey].currencyTotals[cur] || 0) + localTotal;
+      groups[dateKey].currencyTotals[cur] = (groups[dateKey].currencyTotals[cur] || 0) + localTotal * Number(sale.exchangeRate || 1);
     });
     return Object.entries(groups).sort(([a], [b]) => b.localeCompare(a));
   }, [filteredSales]);
-
-  const companyDetails = [company?.name || `Company #${companyId}`];
-  const dateDetails = reportDate(start) === reportDate(end) ? reportDate(start) : `${reportDate(start)} to ${reportDate(end)}`;
-  const ownerDetails = selectedOwnerGroup ? `Cost center: ${selectedOwnerGroup}` : "";
-
-  const getSalesReport = (): PrintableReport => {
-    const tables: PrintableReport["tables"] = [];
-    for (const [date, group] of dailyGroups) {
-      const totals = new Map<string, { currency: string; method: string; amount: number }>();
-      const rows = group.sales.map(sale => {
-        const currency = sale.currency || "USD";
-        const method = (sale.paymentMethod || "CASH").toUpperCase();
-        const amount = sale.transactionType === "CreditNote" ? -Math.abs(Number(sale.total || 0)) : Number(sale.total || 0);
-        if (!["draft", "cancelled", "void", "voided"].includes(String(sale.status).toLowerCase())) {
-          const key = JSON.stringify([currency, method]);
-          const previous = totals.get(key)?.amount ?? 0;
-          totals.set(key, { currency, method, amount: previous + amount });
-        }
-        return [sale.invoiceNumber || `#${sale.id}`, sale.transactionType || "Sale", sale.status,
-          sale.cashierName || "Unknown", method, currency, reportAmount(amount)];
-      });
-      tables.push({
-        title: `${date} · ${rows.length} transactions`,
-        columns: ["Receipt", "Type", "Status", "Cashier", "Payment", "Currency", "Amount"], rows,
-      }, {
-        columns: ["Currency", "Payment method", "Net sales"],
-        rows: Array.from(totals.values(), ({ currency, method, amount }) => [currency, method, reportAmount(amount)]),
-      });
-    }
-    if (!tables.length) tables.push({ columns: ["Sales"], rows: [] });
-    return {
-      title: reportDate(start) === reportDate(end) ? "End-of-day sales report" : "Sales report",
-      details: [...companyDetails, dateDetails, cashierFilter === "all" ? "All cashiers" : `Cashier: ${cashierFilter}`, ownerDetails],
-      tables,
-    };
-  };
-
-  const getOtherReport = (): PrintableReport => {
-    if (activeTab === "pnl") {
-      return { title: "Profit and loss", details: [...companyDetails, "All time"], tables: [{
-        columns: ["Measure", baseCurrency.code],
-        rows: [
-          ["Total revenue", reportAmount(financialData.revenue)],
-          ["Cost of goods", reportAmount(financialData.cogs)],
-          ["Total expenses", reportAmount(financialData.expenses)],
-          ["Net profit", reportAmount(financialData.netProfit)],
-        ],
-      }, {
-        title: "Expense categories", columns: ["Category", baseCurrency.code],
-        rows: (financialData.expenseBreakdown ?? []).map((item: any) => [item.category || "Other", reportAmount(item.amount)]),
-      }] };
-    }
-    if (activeTab === "abc") {
-      return { title: "Sales ABC analysis", details: [...companyDetails, dateDetails], tables: [{
-        columns: ["Class", "Product", "SKU", `Revenue (${baseCurrency.code})`, "Share"],
-        rows: (abcData ?? []).map(item => [item.category, item.name, item.sku, reportAmount(item.revenue), `${Number(item.share).toFixed(1)}%`]),
-      }] };
-    }
-    return { title: "Cash collections", details: [...companyDetails, dateDetails], tables: [{
-      columns: ["Cashier", "Date", "Shift", "Reason", baseCurrency.code],
-      rows: collections.map(item => [item.cashierName || "System", new Date(item.createdAt).toLocaleString(),
-        item.shiftId, item.reason, reportAmount(item.amount)]),
-    }, {
-      columns: [`Total (${baseCurrency.code})`],
-      rows: [[reportAmount(collections.reduce((sum, item) => sum + Number(item.amount ?? 0), 0))]],
-    }] };
-  };
 
   const periods: Period[] = ["Today", "This Week", "This Month", "All Time", "Custom"];
 
@@ -988,14 +872,7 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
           </TouchableOpacity>
         ))}
       </View>
-      <InventoryContent
-        key={JSON.stringify([activeInvTab, companyId, activeInvTab === "valuation" ? null : dateDetails, selectedOwnerGroup])}
-        tab={activeInvTab} companyId={companyId} start={start} end={end} symbol={baseSymbol}
-        ownerGroup={selectedOwnerGroup} onNavigate={onNavigate}
-        reportDetails={canOutputReports && (!showDateFilter || validReportDates)
-          ? [...companyDetails, showDateFilter ? dateDetails : "", ownerDetails, `Currency: ${baseCurrency.code}`]
-          : undefined}
-      />
+      <InventoryContent tab={activeInvTab} companyId={companyId} start={start} end={end} symbol={baseSymbol} ownerGroup={selectedOwnerGroup} onNavigate={onNavigate} />
     </View>
   );
 
@@ -1236,37 +1113,8 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
           </View>
         )}
 
-        {canOutputReports && activeTab !== "inventory" && (
-          <ReportOutput
-            getReport={activeTab === "sales" ? getSalesReport : getOtherReport}
-            disabled={(showDateFilter && !validReportDates)
-              || (activeTab === "sales" && (loadingSales || !sales))
-              || (activeTab === "pnl" && (loadingFinancial || !financialData))
-              || (activeTab === "abc" && (loadingAbc || !abcData || loadedAbcUrl !== abcUrl))
-              || (activeTab === "collections" && (loadingCollections || !currentCollections))}
-          />
-        )}
-
         {activeTab === "sales" && (
           <>
-            <View style={styles.statsGrid}>
-              {[
-                { label: "Total Sales", value: stats.complete ? `${baseSymbol}${stats.total.toFixed(2)}` : "—", icon: DollarSign, color: C.amber.primary },
-                { label: "Transactions", value: stats.count.toString(), icon: TrendingUp, color: C.status.success },
-                { label: "Avg. Sale", value: stats.complete ? `${baseSymbol}${stats.avg.toFixed(2)}` : "—", icon: PieChart, color: "#3b9eff" },
-              ].map((stat, i) => {
-                const Icon = stat.icon;
-                return (
-                  <View key={i} style={styles.statCard}>
-                    <View style={[styles.statIconContainer, { backgroundColor: `${stat.color}15` }]}>
-                      <Icon size={18} color={stat.color} />
-                    </View>
-                    <Text style={styles.statLabel}>{stat.label}</Text>
-                    <Text style={styles.statValue}>{stat.value}</Text>
-                  </View>
-                );
-              })}
-            </View>
             <View style={styles.miniTableCard}>
               <View style={styles.miniTableHeader}>
                 <Text style={styles.miniTableHeaderText}>Payment Method</Text>
@@ -1278,13 +1126,13 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
                   <Text style={styles.miniTableValue}>{baseSymbol}0.00</Text>
                 </View>
               ) : (
-                salesByPaymentMethod.map(([method, info]) => (
-                  <View key={method} style={styles.miniTableRow}>
+                salesByPaymentMethod.map(([key, info]) => (
+                  <View key={key} style={styles.miniTableRow}>
                     <View>
-                      <Text style={styles.miniTableCellMain}>{method}</Text>
+                      <Text style={styles.miniTableCellMain}>{info.method} · {info.currency}</Text>
                       <Text style={styles.miniTableCellSub}>{info.count} txns</Text>
                     </View>
-                    <Text style={styles.miniTableValue}>{info.complete ? `${baseSymbol}${info.total.toFixed(2)}` : "—"}</Text>
+                    <Text style={styles.miniTableValue}>{currencyAmount(info.currency, info.total)}</Text>
                   </View>
                 ))
               )}
@@ -1294,7 +1142,7 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
             {!loadingSales && dailyGroups.length === 0 && (
               <View style={styles.emptyContainer}>
                 <Receipt size={40} color={C.text.secondary} strokeWidth={1} />
-                <Text style={styles.emptyText}>{salesError ? "Unable to load sales." : "No sales for this period."}</Text>
+                <Text style={styles.emptyText}>No sales for this period.</Text>
               </View>
             )}
           </>
@@ -1404,7 +1252,7 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
           <View style={{ alignItems: "flex-end" }}>
             {Object.entries(group.currencyTotals).map(([cur, amt]) => (
               <Text key={cur} style={[styles.dayTotal, cur !== "USD" && { color: C.amber.primary }]}>
-                {currencySymbols[cur] || (cur === "USD" ? "$" : cur)} {Number(amt).toFixed(2)}
+                {cur} {currencySymbols[cur] ? `${currencySymbols[cur]} ` : ""}{Number(amt).toFixed(2)}
               </Text>
             ))}
             <Text style={{ color: C.text.secondary, fontSize: 8, marginTop: 1 }}>{group.sales.length} sales</Text>
@@ -1449,7 +1297,7 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
                 <View style={styles.saleRight}>
                   <View style={{ alignItems: "flex-end" }}>
                     <Text style={styles.saleTotal}>
-                      {currencySymbols[sale.currency || "USD"] || "$"}{Number(Number(sale.total || 0)).toFixed(2)}
+                      {currencyAmount(String(sale.currency || "USD").toUpperCase(), saleAmount(sale))}
                     </Text>
                     {sale.currency !== "USD" && (
                       <View style={{ backgroundColor: `${C.amber.primary}20`, paddingHorizontal: 4, paddingVertical: 1, borderRadius: 4, marginTop: 2 }}>
@@ -1604,38 +1452,6 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
           }}
         />
       )}
-
-      <Modal visible={saleToVoid !== null} transparent animationType="slide" onRequestClose={() => !voidSubmitting && setSaleToVoid(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { height: "auto", paddingBottom: Math.max(insets.bottom, 24) }]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Void / Refund Sale</Text>
-              <TouchableOpacity accessibilityLabel="Close" onPress={() => setSaleToVoid(null)} disabled={voidSubmitting} style={styles.closeBtn}>
-                <X size={20} color={C.text.primary} />
-              </TouchableOpacity>
-            </View>
-            <Text style={styles.drillSubText}>Draft sales are cancelled. Issued and paid sales require a credit note.</Text>
-            <TextInput
-              accessibilityLabel="Void or refund reason"
-              placeholder="Enter a reason"
-              placeholderTextColor={C.text.secondary}
-              value={voidReason}
-              onChangeText={setVoidReason}
-              editable={!voidSubmitting}
-              multiline
-              style={{ color: C.text.primary, borderColor: C.border.default, borderWidth: 1, borderRadius: 12, padding: 12, marginTop: 12 }}
-            />
-            <TouchableOpacity
-              accessibilityRole="button"
-              onPress={confirmVoidSale}
-              disabled={!voidReason.trim() || voidSubmitting}
-              style={{ padding: 14, marginTop: 12, alignItems: "center", borderRadius: 12, backgroundColor: C.status.error, opacity: !voidReason.trim() || voidSubmitting ? 0.5 : 1 }}
-            >
-              <Text style={{ color: "#fff", fontWeight: "700" }}>{voidSubmitting ? "Saving…" : "Confirm void"}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
 
       <Modal
         visible={showDebugModal}

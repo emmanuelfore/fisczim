@@ -182,7 +182,7 @@ export function InvoicePreviewPanel({
   const handleShareWhatsapp = async () => {
     if (!invoice || !company) return;
     const phoneParam = (invoice.customer?.phone || "").replace(/\D/g, "");
-    const text = `Hello ${invoice.customer?.name || "Customer"},\n\nHere is your *Invoice ${invoice.invoiceNumber}* from *${company.tradingName || company.name}*.\n\nTotal: *${currencyLabel(invoice.currency)} ${Number(invoice.total).toFixed(2)}*`;
+    const text = `Hello ${invoice.customer?.name || "Customer"},\n\nHere is your *Invoice ${invoice.invoiceNumber}* from *${company.tradingName || company.name}*.\n\nTotal: *${currencyLabel(invoice.currency)} ${invoiceDisplayAmount(invoice, "total").toFixed(2)}*`;
     try {
       const blob = await pdf(
         <InvoicePDF
@@ -644,6 +644,7 @@ function DocumentTypePill({ invoice }: { invoice: any }) {
   const isCredit = rawType.includes("credit");
   const isDebit = rawType.includes("debit");
   const isQuote = rawType.includes("quote") || rawType.includes("quotation");
+  const isProforma = rawType.includes("proforma");
   
   let label = "Invoice";
   let className = "bg-[var(--platform-tint,#EFF6FF)] text-[var(--platform-hover,#1D4ED8)] border-[#BFDBFE]"; // default Invoice (Blue)
@@ -657,6 +658,9 @@ function DocumentTypePill({ invoice }: { invoice: any }) {
   } else if (invoice.salesOrderId || invoice.status === "converted") {
     label = "Sales Order";
     className = "bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]"; // Emerald
+  } else if (isProforma) {
+    label = "Pro Forma";
+    className = "bg-[#F5F3FF] text-[#6D28D9] border-[#DDD6FE]";
   } else if (isQuote) {
     label = "Quotation";
     className = "bg-[#F5F3FF] text-[#6D28D9] border-[#DDD6FE]"; // Purple
@@ -678,6 +682,7 @@ function getFiscalStatus(
   invoice: any,
   useFiscalWorkflow = true,
 ): "fiscalized" | "pending" | "failed" | "draft" | "issued" {
+  if (invoice.transactionType === "ProformaInvoice") return "draft";
   if (!useFiscalWorkflow) {
     if (invoice.status === "draft") return "draft";
     if (invoice.fiscalCode || invoice.status === "fiscalized")
@@ -706,6 +711,10 @@ function formatMoney(
   value: number | string | null | undefined,
 ) {
   return formatCurrencyAmount(Number(value || 0), currency);
+}
+
+function invoiceDisplayAmount(invoice: any, field: "subtotal" | "taxAmount" | "total") {
+  return Number(invoice?.[field] || 0);
 }
 
 function paymentStatusLabel(status: "paid" | "partial" | "unpaid") {
@@ -1001,9 +1010,9 @@ export default function InvoicesPage() {
         inv.status,
         getPaymentStatus(inv),
         inv.currency || "USD",
-        Number(inv.subtotal || 0).toFixed(2),
-        Number(inv.taxAmount || 0).toFixed(2),
-        Number(inv.total || 0).toFixed(2),
+        invoiceDisplayAmount(inv, "subtotal").toFixed(2),
+        invoiceDisplayAmount(inv, "taxAmount").toFixed(2),
+        invoiceDisplayAmount(inv, "total").toFixed(2),
       ]);
       const csv = [header, ...rows]
         .map((r) =>
@@ -1209,6 +1218,7 @@ export default function InvoicesPage() {
                     <SelectContent>
                       <SelectItem value="all">All Types</SelectItem>
                       <SelectItem value="FiscalInvoice">Invoices</SelectItem>
+                      <SelectItem value="ProformaInvoice">Pro Forma</SelectItem>
                       <SelectItem value="CreditNote">Credit Notes</SelectItem>
                       <SelectItem value="DebitNote">Debit Notes</SelectItem>
                     </SelectContent>
@@ -1420,7 +1430,7 @@ export default function InvoicesPage() {
                             </div>
                             <div className="text-right">
                               <span className="font-bold text-[var(--platform-navy,#0F172A)] block">
-                                {formatMoney(invoice.currency, invoice.total)}
+                                {formatMoney(invoice.currency, invoiceDisplayAmount(invoice, "total"))}
                               </span>
                               <DocumentTypePill invoice={invoice} />
                             </div>
@@ -1602,7 +1612,7 @@ export default function InvoicesPage() {
                               {invoice.createdByName || "System"}
                             </td>
                             <td className="whitespace-nowrap px-5 py-4 text-right font-bold text-[var(--platform-navy,#0F172A)]">
-                              {formatMoney(invoice.currency, invoice.total)}
+                              {formatMoney(invoice.currency, invoiceDisplayAmount(invoice, "total"))}
                             </td>
                             <td className="hidden sm:table-cell px-5 py-4">
                               <StatusPill

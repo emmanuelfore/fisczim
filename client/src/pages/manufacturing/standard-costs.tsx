@@ -102,15 +102,15 @@ export default function StandardCostsPage() {
       <div className="space-y-6 max-w-5xl mx-auto">
         <div className="flex justify-between items-center">
           <PageHeader 
-            title="Standard Costs" 
+            title="Planned Costs"
             subtitle="Manage baseline costs for manufacturing variance calculations"
           />
           <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
             <DialogTrigger asChild>
-              <Button><Plus className="mr-2 h-4 w-4" /> Add Standard Cost</Button>
+              <Button><Plus className="mr-2 h-4 w-4" /> Add Planned Cost</Button>
             </DialogTrigger>
             <DialogContent>
-              <DialogHeader><DialogTitle>Add Standard Cost</DialogTitle></DialogHeader>
+              <DialogHeader><DialogTitle>Add Planned Cost</DialogTitle></DialogHeader>
               <div className="space-y-4 py-4">
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Product</label>

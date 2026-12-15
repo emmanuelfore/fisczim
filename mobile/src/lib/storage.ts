@@ -6,8 +6,37 @@ const KEYS = {
   pausedState: "pausedState",
   fiscalizationEnabled: "fiscalizationEnabled",
   showStockOnPos: "showStockOnPos",
-  blockOutOfStock: "blockOutOfStock"
+  blockOutOfStock: "blockOutOfStock",
+  showSaleDateOnPos: "showSaleDateOnPos",
+  allowPriceEditOnPos: "allowPriceEditOnPos"
 } as const;
+
+export const DEFAULT_QUICK_TENDERS: Record<string, number[]> = {
+  ZAR: [10, 20, 50, 100, 200],
+  USD: [1, 2, 5, 10, 20],
+  ZWG: [5, 10, 20, 50],
+};
+
+export const QUICK_TENDER_DENOMINATIONS: Record<string, number[]> = {
+  ZAR: [5, 10, 20, 50, 100, 200],
+  USD: [1, 2, 5, 10, 20, 50, 100],
+  ZWG: [1, 2, 5, 10, 20, 50, 100, 200],
+};
+
+const quickTenderKey = (companyId: number, branchId?: number | null) => `quickTenders:${companyId}:${branchId || "terminal"}`;
+
+export async function getQuickTenders(companyId: number, branchId?: number | null): Promise<Record<string, number[]>> {
+  const raw = await AsyncStorage.getItem(quickTenderKey(companyId, branchId));
+  if (!raw) return { ...DEFAULT_QUICK_TENDERS };
+  try {
+    const parsed = JSON.parse(raw);
+    return Object.fromEntries(Object.entries({ ...DEFAULT_QUICK_TENDERS, ...parsed }).map(([code, values]) => [code, (values as unknown[]).map(Number).filter(Number.isFinite).sort((a, b) => a - b)]));
+  } catch { return { ...DEFAULT_QUICK_TENDERS }; }
+}
+
+export async function setQuickTenders(companyId: number, branchId: number | null | undefined, value: Record<string, number[]>): Promise<void> {
+  await AsyncStorage.setItem(quickTenderKey(companyId, branchId), JSON.stringify(value));
+}
 
 export async function getSelectedCompanyId(): Promise<number | null> {
   const raw = await getAccountStorage().getItem(KEYS.selectedCompanyId);
@@ -101,3 +130,20 @@ export async function setBlockOutOfStock(companyId: number, enabled: boolean): P
   await getAccountStorage().setItem(`${KEYS.blockOutOfStock}:${companyId}`, enabled ? "true" : "false");
 }
 
+export async function getShowSaleDateOnPos(companyId: number): Promise<boolean> {
+  const raw = await AsyncStorage.getItem(`${KEYS.showSaleDateOnPos}:${companyId}`);
+  return raw !== "false";
+}
+
+export async function setShowSaleDateOnPos(companyId: number, enabled: boolean): Promise<void> {
+  await AsyncStorage.setItem(`${KEYS.showSaleDateOnPos}:${companyId}`, enabled ? "true" : "false");
+}
+
+export async function getAllowPriceEditOnPos(companyId: number): Promise<boolean> {
+  const raw = await AsyncStorage.getItem(`${KEYS.allowPriceEditOnPos}:${companyId}`);
+  return raw !== "false";
+}
+
+export async function setAllowPriceEditOnPos(companyId: number, enabled: boolean): Promise<void> {
+  await AsyncStorage.setItem(`${KEYS.allowPriceEditOnPos}:${companyId}`, enabled ? "true" : "false");
+}

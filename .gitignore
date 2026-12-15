@@ -13,6 +13,10 @@ public/*.AppImage
 public/*.exe
 client/public/downloads/*.exe
 client/public/downloads/*.AppImage
+# Installer binaries served at /downloads. Too large for git (the desktop
+# installer exceeds GitHub's 100 MB limit) — publish them with
+# scripts/publish-downloads.sh instead.
+/downloads/
 backups/
 backups/
 
@@ -32,3 +36,6 @@ uploads/
 *.zip
 *.tar.gz
 build-archive-fiscalbridge-20261031/
+
+# Independently built public product landing pages
+/dist-products/

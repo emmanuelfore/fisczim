@@ -1,0 +1,49 @@
+/* Product palettes extend shared components, including portalled menus. */
+:root[data-product-scope="bus"] { --primary: 158 70% 30% !important; --ring: 158 70% 30% !important; --product-soft: #eaf7ef; --product-ink: #12583f; --product-sidebar: #102e24; }
+:root[data-product-scope="hr"], :root[data-product-scope="bus"] { --sidebar-primary: var(--primary); --sidebar-ring: var(--primary); }
+html[data-product-scope="bus"] .admin-sidebar,
+html[data-product-scope="bus"] .admin-sidebar > div { background-color: var(--product-sidebar) !important; }
+html[data-product-scope="bus"] .admin-sidebar a[aria-current="page"] { background: hsl(var(--primary)); color: white; }
+.product-dashboard-hero { padding: 2rem; border-radius: 1.25rem; background: var(--product-soft, #f1f5f9); color: var(--product-ink, #0f172a); border: 1px solid hsl(var(--primary) / .16); }
+.product-dashboard-hero h1 { color: inherit; }
+
+html[data-product-scope="bus"] .admin-sidebar [class*="text-[#2563EB]"] { color: hsl(var(--primary)) !important; }
+html[data-product-scope="bus"] .admin-sidebar .bg-slate-900 { background: hsl(var(--primary) / .2) !important; }
+html[data-product-scope="bus"] .admin-header [class*="bg-[#2563EB]"] { background: hsl(var(--primary)) !important; }
+/* Payroll uses the FiscalStack admin shell with a purple version of its palette.
+   Root tokens also theme dialogs and menus rendered through portals. */
+:root[data-product-scope="hr"] {
+  --product-soft: #f4efff;
+  --product-ink: #4c2483;
+  --product-sidebar: #21133e;
+  --fs-navy: 33 19 64;
+  --fs-cobalt: 101 69 223;
+  --fs-hover: 80 49 190;
+  --fs-canvas: 248 245 255;
+  --fs-outline: 231 223 250;
+  --fs-tint: 244 239 255;
+  --fs-field: 251 249 255;
+  --fs-field-border: 225 214 248;
+  --fs-highlight: 167 139 250;
+  --primary: 253 71% 57% !important;
+  --ring: var(--primary) !important;
+  --platform-primary-hsl: 253 71% 57%;
+  --dashboard-sidebar-surface: #21133e;
+  --dashboard-sidebar-text: #f6f1ff;
+  --dashboard-sidebar-border: #49316f;
+  --sidebar-menu-hover: #352052;
+  --sidebar-menu-current: #6545df;
+  --foreground: 261 54% 16%;
+  --secondary: 260 100% 97%;
+  --muted: 260 100% 98%;
+  --border: 260 73% 93%;
+  --input: 260 71% 91%;
+}
+html[data-product-scope="hr"] .admin-blueprint {
+  --workspace-surface: #f4efff;
+  --workspace-panel-shadow: 0 8px 20px rgb(80 49 153 / 0.07);
+}
+html[data-product-scope="hr"] :is(.sidebar-menu-default, .sidebar-menu-parent, .sidebar-menu-current):focus-visible,
+html[data-product-scope="hr"] a:focus-visible > :is(.sidebar-menu-default, .sidebar-menu-current) {
+  outline-color: #c4b5fd;
+}

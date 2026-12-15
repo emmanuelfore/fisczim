@@ -1,4 +1,7 @@
+import { isHrPermission, isHrRole } from "@shared/hr-access";
 import { Layout } from "@/components/layout";
+import { HRLayout } from "@/pages/hr/layout";
+import { isHrOnly } from "@/lib/product-scope";
 import { PageHeader } from "@/components/page-header";
 import {
   Accordion,
@@ -56,7 +59,7 @@ import {
   Users,
 } from "lucide-react";
 import { useMemo, useState, useEffect } from "react";
-import { ALL_PERMISSIONS, PERMISSION_GROUPS as SYSTEM_PERMISSION_GROUPS } from "@shared/permissions";
+import { ALL_PERMISSIONS as PLATFORM_PERMISSIONS, PERMISSION_GROUPS as SYSTEM_PERMISSION_GROUPS } from "@shared/permissions";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
 
 type AccessRole = {
@@ -69,7 +72,10 @@ type AccessRole = {
   legacyRole?: string | null;
 };
 
+const ALL_PERMISSIONS = isHrOnly ? PLATFORM_PERMISSIONS.filter(p => isHrPermission(p.key)) : PLATFORM_PERMISSIONS;
+
 export default function TeamSettingsPage() {
+  const Shell = isHrOnly ? HRLayout : Layout;
   const { user } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -88,7 +94,7 @@ export default function TeamSettingsPage() {
     email: "",
     name: "",
     username: "",
-    password: "Zimra123!",
+    password: "",
     roleId: "",
   });
   const [roleForm, setRoleForm] = useState({
@@ -123,7 +129,7 @@ export default function TeamSettingsPage() {
 
   const systemUsersQuery = useQuery({
     queryKey: ["system-users"],
-    enabled: !!user?.isSuperAdmin,
+    enabled: !isHrOnly && !!user?.isSuperAdmin,
     queryFn: async () => {
       const res = await apiFetch(`/api/system/users`);
       if (!res.ok) throw new Error("Failed to fetch system users");
@@ -144,7 +150,7 @@ export default function TeamSettingsPage() {
   const { data: costCenters = [] } = useCostCenters(companyId);
 
   const users = usersQuery.data || [];
-  const accessRoles = accessRolesQuery.data || [];
+  const accessRoles = (accessRolesQuery.data || []).filter(role => !isHrOnly || isHrRole(role));
   const ownerCount = users.filter((user: any) => user.role === "owner").length;
   const branchScopedCount = users.filter((user: any) => user.branchIds?.length).length;
 
@@ -186,7 +192,7 @@ export default function TeamSettingsPage() {
       invalidateTeam();
       setIsAddUserOpen(false);
       const defaultRole = accessRoles.find(r => r.legacyRole === 'member') || accessRoles[0];
-      setUserForm({ email: "", name: "", username: "", password: "Zimra123!", roleId: defaultRole ? String(defaultRole.id) : "" });
+      setUserForm({ email: "", name: "", username: "", password: "", roleId: defaultRole ? String(defaultRole.id) : "" });
       toast({ title: "User Added", description: "The team member was added." });
     },
     onError: (err: Error) =>
@@ -238,7 +244,7 @@ export default function TeamSettingsPage() {
         : `/api/companies/${companyId}/access-roles`;
       const res = await apiFetch(path, {
         method: editingRole ? "PATCH" : "POST",
-        body: JSON.stringify(roleForm),
+        body: JSON.stringify({ ...roleForm, permissions: roleForm.permissions.filter(key => !isHrOnly || isHrPermission(key)) }),
       });
       if (!res.ok) {
         const err = await res.json();
@@ -403,22 +409,22 @@ export default function TeamSettingsPage() {
 
   if (isLoadingCompanies) {
     return (
-      <Layout>
+      <Shell>
         <PageSkeleton />
-      </Layout>
+      </Shell>
     );
   }
 
   if (!currentCompany) {
     return (
-      <Layout>
+      <Shell>
         <div className="p-8">No company selected.</div>
-      </Layout>
+      </Shell>
     );
   }
 
   return (
-    <Layout>
+    <Shell>
       <PageHeader
         title="Team Management"
         subtitle={`Manage users, custom roles, permissions, and branch scope for ${currentCompany.name}`}
@@ -489,7 +495,7 @@ export default function TeamSettingsPage() {
         <TabsList className="h-auto max-w-full flex-wrap justify-start">
           <TabsTrigger value="users">Company Users</TabsTrigger>
           <TabsTrigger value="roles">Roles</TabsTrigger>
-          {user?.isSuperAdmin && (
+          {!isHrOnly && user?.isSuperAdmin && (
             <TabsTrigger value="system-users">All System Users</TabsTrigger>
           )}
         </TabsList>
@@ -590,7 +596,7 @@ export default function TeamSettingsPage() {
           </Card>
         </TabsContent>
 
-        {user?.isSuperAdmin && (
+        {!isHrOnly && user?.isSuperAdmin && (
           <TabsContent value="system-users">
             <Card>
               <CardHeader>
@@ -635,6 +641,11 @@ export default function TeamSettingsPage() {
             <DialogDescription>{editingUser?.email}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
+            {isHrOnly && !editingRole && <div className="flex flex-wrap gap-2" aria-label="HR role templates">{[
+              {name:"Payroll Clerk", permissions:["nav.payroll","payroll.view","payroll.write","payroll.leave.request"]},
+              {name:"Payroll Reviewer", permissions:["nav.payroll","payroll.view","payroll.approve","payroll.leave.approve"]},
+              {name:"HR Administrator", permissions:["nav.payroll","nav.users","payroll.view","payroll.write","payroll.approve","payroll.leave.request","payroll.leave.approve","users.view","users.manage","roles.view","roles.manage"]},
+            ].map(template => <Button key={template.name} type="button" variant="outline" onClick={() => setRoleForm({...template,description:"HR-only access"})}>{template.name}</Button>)}</div>}
             <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-2">
                 <Label>Name</Label>
@@ -727,7 +738,7 @@ export default function TeamSettingsPage() {
                   payload: {
                     accessRoleId: accessDraft.accessRoleId ? Number(accessDraft.accessRoleId) : null,
                     branchIds: accessDraft.branchIds,
-                    ownerGroupScope: accessDraft.ownerGroupScope.trim() || null,
+                    ...(!isHrOnly ? { ownerGroupScope: accessDraft.ownerGroupScope.trim() || null } : {}),
                     name: accessDraft.name.trim() || undefined,
                     password: accessDraft.password || undefined,
                   },
@@ -748,6 +759,11 @@ export default function TeamSettingsPage() {
             <DialogDescription>Select permissions for this role. System roles can be customized.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
+            {isHrOnly && !editingRole && <div className="flex flex-wrap gap-2" aria-label="HR role templates">{[
+              {name:"Payroll Clerk", permissions:["nav.payroll","payroll.view","payroll.write","payroll.leave.request"]},
+              {name:"Payroll Reviewer", permissions:["nav.payroll","payroll.view","payroll.approve","payroll.leave.approve"]},
+              {name:"HR Administrator", permissions:["nav.payroll","nav.users","payroll.view","payroll.write","payroll.approve","payroll.leave.request","payroll.leave.approve","users.view","users.manage","roles.view","roles.manage"]},
+            ].map(template => <Button key={template.name} type="button" variant="outline" onClick={() => setRoleForm({...template,description:"HR-only access"})}>{template.name}</Button>)}</div>}
             <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-2">
                 <Label>Name</Label>
@@ -817,7 +833,7 @@ export default function TeamSettingsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Layout>
+    </Shell>
   );
 }
 

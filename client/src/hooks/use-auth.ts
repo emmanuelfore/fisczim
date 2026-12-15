@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiFetch, invalidateSessionCache } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { auth } from "@/lib/auth";
 import { useState, useEffect } from "react";
 import { useLocation } from "wouter";
@@ -149,7 +149,8 @@ export function useAuth() {
           return null;
         }
         if (res.status === 401) {
-          return null;
+          // A temporary renewal failure leaves the refresh credential intact.
+          return auth.canRefresh() ? auth.getUser() : null;
         }
         if (!res.ok) {
           throw new Error("Network response was not ok");
@@ -368,18 +369,13 @@ export function useAuth() {
     localStorage.removeItem("selectedCompanyId");
     localStorage.removeItem("selectedBranchId");
 
-    // Invalidate session cache so next apiFetch calls fresh getSession
-    invalidateSessionCache();
-
     // Mark auth as done so the login page never shows a spinner.
     // Do NOT reset authInitStarted — resetting it causes a second subscription
     // to race with the existing one, which can deadlock the login page offline.
     authInitDone = true;
     notifyAuthInitListeners();
 
-    if (getIsOnline()) {
-      try { await auth.logout(); } catch { /* ignore network errors */ }
-    }
+    await auth.logout(getIsOnline());
 
     setLocation(isElectron() ? "/pos-login" : "/auth");
 

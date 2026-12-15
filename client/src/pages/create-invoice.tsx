@@ -144,7 +144,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
   const { data: existingQuotation, isError: quotationLoadFailed } = useQuotation(
     quotation && editId ? parseInt(editId) : 0,
   );
-  const isLegacyQuotation = !!existingInvoice && isQuotationDocument(existingInvoice);
+  const isLegacyQuotation = !!existingInvoice && existingInvoice.transactionType !== "ProformaInvoice" && isQuotationDocument(existingInvoice);
   const isQuotation = quotation || isLegacyQuotation;
   const sourceReady = !sourceId || (quotation ? existingQuotation?.companyId === companyId : !!existingInvoice);
   const canIssueQuotation = !isEditing || existingQuotation?.status === "draft";
@@ -297,6 +297,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
       }
 
       setNotes(existingInvoice.notes || "");
+      setProformaMode(existingInvoice.transactionType === "ProformaInvoice");
       setDepartmentId((existingInvoice as any).departmentId?.toString() || "");
       setCostCenterId((existingInvoice as any).costCenterId?.toString() || "");
       setPoNumber((existingInvoice as any).poNumber || "");
@@ -323,10 +324,10 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
             description: item.description || "",
             quantity: Number(item.quantity),
             unitPrice: Number(item.unitPrice),
-            taxRate: Number(item.taxRate),
+            taxRate: existingInvoice.transactionType === "ProformaInvoice" ? 0 : Number(item.taxRate),
             segmentId: (item as any).segmentId,
             hsCode: (item as any).product?.hsCode || undefined,
-            taxTypeId: item.taxTypeId,
+            taxTypeId: existingInvoice.transactionType === "ProformaInvoice" ? undefined : item.taxTypeId,
             serialNumber: (item as any).serialNumber || undefined,
             isDiscount: Number(item.unitPrice) < 0,
           })),
@@ -349,6 +350,8 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
     return d.toISOString().split("T")[0];
   });
   const [notes, setNotes] = useState<string>("");
+  const [proformaMode, setProformaMode] = useState(false);
+  const isProforma = proformaMode;
   const [departmentId, setDepartmentId] = useState<string>("");
   const [costCenterId, setCostCenterId] = useState<string>("");
   const [poNumber, setPoNumber] = useState<string>("");
@@ -373,6 +376,23 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
       taxRate: getDefaultTaxRate(),
     },
   ]);
+
+  const selectProformaMode = (enabled: boolean) => {
+    setProformaMode(enabled);
+    setTaxInclusive(false);
+    setItems((current) => current.map((item) => {
+      const product = item.productId ? products?.find((candidate) => candidate.id === item.productId) : undefined;
+      let taxRate = getDefaultTaxRate();
+      if (enabled) taxRate = 0;
+      else if (product && company?.vatRegistered) {
+        taxRate = Number(product.taxRate ?? 15);
+        if (product.taxCategoryId && taxTypes.data) {
+          taxRate = Number(taxTypes.data.find((tax: any) => tax.id === product.taxCategoryId)?.rate ?? taxRate);
+        }
+      }
+      return { ...item, taxRate, taxTypeId: enabled ? undefined : item.taxTypeId };
+    }));
+  };
   const [isRestored, setIsRestored] = useState(false);
 
   const draftKey = `${quotation ? "quotation" : "invoice"}_draft_${companyId}`;
@@ -414,6 +434,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
     setAccountName(company.accountName || "");
     setAccountNumber(company.accountNumber || "");
     setBranchCode(company.branchCode || "");
+    if (!isEditing && !isDuplicating) setNotes(company.invoiceTerms || "");
     if (!isEditing) setTaxInclusive(company.vatEnabled ?? false);
   }, [company, isEditing, isDuplicating, quotation]);
 
@@ -543,7 +564,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
         description: "",
         quantity: 1,
         unitPrice: 0,
-        taxRate: getDefaultTaxRate(),
+        taxRate: isProforma ? 0 : getDefaultTaxRate(),
       },
     ]);
   };
@@ -552,7 +573,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
     // A stand-alone discount still needs an explicit FDMS tax bucket. Default
     // to the company's active taxable rate; a discount reduces the taxable
     // value of the sale it adjusts.
-    const discountTaxType = company?.vatRegistered
+    const discountTaxType = isProforma ? undefined : company?.vatRegistered
       ? taxTypes.data?.find((tax: any) => tax.isActive !== false && Number(tax.rate) > 0)
       : taxTypes.data?.find((tax: any) => tax.isActive !== false && Number(tax.rate) === 0);
     setItems([
@@ -563,7 +584,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
         description: 'Discount',
         quantity: 1,
         unitPrice: 0,
-        taxRate: discountTaxType ? Number(discountTaxType.rate) : getDefaultTaxRate(),
+        taxRate: isProforma ? 0 : discountTaxType ? Number(discountTaxType.rate) : getDefaultTaxRate(),
         taxTypeId: discountTaxType?.id,
         isDiscount: true,
       },
@@ -583,8 +604,8 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
       if ((product as any).departmentId && !departmentId) {
         setDepartmentId(String((product as any).departmentId));
       }
-      let taxRate = company?.vatRegistered ? Number(product.taxRate ?? 15) : 0;
-      if (company?.vatRegistered && product.taxCategoryId && taxTypes.data) {
+      let taxRate = isProforma ? 0 : company?.vatRegistered ? Number(product.taxRate ?? 15) : 0;
+      if (!isProforma && company?.vatRegistered && product.taxCategoryId && taxTypes.data) {
         const category = taxTypes.data.find((t: any) => t.id === product.taxCategoryId);
         if (category) {
           taxRate = Number(category.rate);
@@ -599,7 +620,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
         unitPrice: Number(product.price) * Number(exchangeRate),
         taxRate,
         hsCode: product.hsCode || "0000",
-        taxTypeId: product.taxTypeId,
+        taxTypeId: isProforma ? undefined : product.taxTypeId,
       };
       setItems((prev) => append
         ? [...prev, productLine]
@@ -692,7 +713,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
   const hasTaxMethod = typeof taxInclusive === "boolean";
   const hasFiscalDevice = Boolean(company?.fdmsDeviceId);
   const useFiscalWorkflow = Boolean(
-    !isQuotation && hasFiscalDevice && company?.vatRegistered !== false,
+    !isQuotation && !isProforma && hasFiscalDevice && company?.vatRegistered !== false,
   );
   const readinessChecks = [
     { label: "Customer selected", complete: hasCustomer },
@@ -737,9 +758,13 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
     const invoiceNumber =
       isEditing && existingInvoice
         ? existingInvoice.invoiceNumber
-        : `DRAFT-${Date.now().toString().slice(-6)}`;
+        : isProforma ? `PF-${Date.now().toString().slice(-6)}` : `DRAFT-${Date.now().toString().slice(-6)}`;
 
-    const newTransactionType = existingInvoice?.transactionType === "Quotation" ? "FiscalInvoice" : (existingInvoice?.transactionType || "FiscalInvoice");
+      const newTransactionType = isProforma
+        ? "ProformaInvoice"
+        : existingInvoice?.transactionType === "Quotation" || existingInvoice?.transactionType === "ProformaInvoice"
+          ? "FiscalInvoice"
+          : (existingInvoice?.transactionType || "FiscalInvoice");
 
     const draftIssueDate = issueDate ? new Date(issueDate) : new Date();
     const invoiceData = {
@@ -760,21 +785,21 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
       currency: currencyCode,
       exchangeRate: exchangeRate,
       paymentMethod,
-      status: "draft",
+      status: isProforma ? "quote" : "draft",
       transactionType: newTransactionType,
       subtotal: subtotal.toString(),
-      taxAmount: taxAmount.toString(),
-      total: total.toString(),
-      taxInclusive: taxInclusive,
+      taxAmount: isProforma ? "0.00" : taxAmount.toString(),
+      total: isProforma ? subtotal.toString() : total.toString(),
+      taxInclusive: isProforma ? false : taxInclusive,
       items: items.map((item) => ({
         productId: item.productId,
         description: item.description,
         quantity: item.quantity.toString(),
         unitPrice: item.unitPrice.toString(),
-        taxRate: item.taxRate.toString(),
+        taxRate: isProforma ? "0.00" : item.taxRate.toString(),
         segmentId: item.segmentId,
         lineTotal: (item.quantity * item.unitPrice).toString(),
-        taxTypeId: item.taxTypeId,
+        taxTypeId: isProforma ? undefined : item.taxTypeId,
         serialNumber: item.serialNumber,
       })),
     };
@@ -787,10 +812,9 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
         })
         : await createInvoice.mutateAsync(invoiceData as any);
       clearAutoSave();
-      toast({
-        title: "Draft invoice saved",
-        description: "Team members with invoice access can find it under Invoices → Draft.",
-      });
+      toast(isProforma
+        ? { title: "Pro forma invoice saved", description: "This non-tax document is available under Invoices." }
+        : { title: "Draft invoice saved", description: "Team members with invoice access can find it under Invoices → Draft." });
       setLocation(`/invoices/${savedDraft.id}`);
     } catch (error: any) {
       toast({
@@ -1096,7 +1120,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
         `⚠️ Some items are missing valid HS Codes. ${fa.authorityShortName} requires proper classification.`,
       );
     }
-    if (items.some((item) => item.unitPrice === 0)) {
+    if (!isProforma && items.some((item) => item.unitPrice === 0)) {
       warnings.push(
         "⚠️ Some items have a price of 0.00. Ensure this is intentional.",
       );
@@ -1194,17 +1218,18 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
       return isNaN(d.getTime()) ? null : d.toISOString();
     })(),
     expiryDate: isQuotation && dueDate ? dueDate : undefined,
-    status: isQuotation ? "quote" : "draft",
+    status: isQuotation || isProforma ? "quote" : "draft",
+    transactionType: isProforma ? "ProformaInvoice" : undefined,
     items: items.map((item) => ({
       ...item,
       lineTotal: (item.quantity * item.unitPrice).toString(),
       product: { hsCode: item.hsCode || products?.find((product) => product.id === item.productId)?.hsCode },
     })),
     subtotal: subtotal.toString(),
-    taxAmount: taxAmount.toString(),
-    total: total.toString(),
+    taxAmount: isProforma ? "0.00" : taxAmount.toString(),
+    total: isProforma ? subtotal.toString() : total.toString(),
     currency: currencyCode,
-    taxInclusive,
+    taxInclusive: isProforma ? false : taxInclusive,
     notes,
     poNumber: poNumber.trim() || undefined,
     invoiceTemplate,
@@ -1275,7 +1300,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
               ) : (
                 <ShieldCheck className="w-4 h-4" />
               )}
-              {quotation ? "Save Draft" : "Save Draft Invoice"}
+              {quotation ? "Save Draft" : isProforma ? "Save Pro Forma" : "Save Draft Invoice"}
             </Button>}
             {isQuotation && (!quotation || canIssueQuotation) && <Button
               variant={quotation ? "default" : "outline"}
@@ -1350,7 +1375,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                 Cancel Revision
               </Button>
             )}
-            {!isQuotation && <Button
+            {!isQuotation && !isProforma && <Button
               onClick={() => handleActionClick("issue")}
               disabled={loadingAction !== null || isLockedByOther || (!!sourceId && !existingInvoice)}
               className="h-9 gap-2 bg-[var(--platform-cobalt,#2563EB)] text-white shadow-sm hover:bg-[var(--platform-hover,#1D4ED8)]"
@@ -1364,7 +1389,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                 ? "Save Changes"
                 : hasDirectAccess ? "Issue Invoice" : "Request Approval"}
             </Button>}
-            {!isQuotation && (hasDirectAccess || canFiscalizeSavedDocument) && (
+            {!isQuotation && !isProforma && (hasDirectAccess || canFiscalizeSavedDocument) && (
               <Button
                 onClick={() => handleActionClick("issueAndFiscalize")}
                 disabled={
@@ -1406,10 +1431,12 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-base font-semibold text-[var(--platform-navy,#0F172A)]">
-                        {isQuotation ? "Quotation Setup" : "Invoice Setup"}
+                        {isQuotation ? "Quotation Setup" : isProforma ? "Pro Forma Setup" : "Invoice Setup"}
                       </h3>
                       <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-[#64748B]">
-                        {isQuotation
+                        {isProforma
+                          ? "Non-tax document · not for tax purposes"
+                          : isQuotation
                           ? "Official quotation"
                           : existingInvoice?.fiscalCode
                             ? existingInvoice?.transactionType === "CreditNote"
@@ -1428,7 +1455,13 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                     </div>
 
                     <div className="flex flex-col items-start gap-1 lg:items-end">
-                      <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                      {!isQuotation && (!existingInvoice || (["draft", "quote"].includes(existingInvoice.status || "") && !existingInvoice.fiscalCode)) && (
+                        <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                          <Button type="button" variant={!isProforma ? "default" : "ghost"} size="sm" onClick={() => selectProformaMode(false)} className="h-8 px-3 text-xs font-semibold">Tax Invoice</Button>
+                          <Button type="button" variant={isProforma ? "default" : "ghost"} size="sm" onClick={() => selectProformaMode(true)} className="h-8 px-3 text-xs font-semibold">Pro Forma · No Tax</Button>
+                        </div>
+                      )}
+                      {!isProforma && <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
                         <Button
                           variant={taxInclusive ? "ghost" : "default"}
                           size="sm"
@@ -1445,7 +1478,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                         >
                           Tax Inclusive
                         </Button>
-                      </div>
+                      </div>}
                     </div>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-3">
@@ -1957,9 +1990,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                           <TableHead className="w-28 pl-2 pr-5 text-right">
                             Unit price
                           </TableHead>
-                          <TableHead className="w-24 px-2 text-right">
-                            Tax
-                          </TableHead>
+                          {!isProforma && <TableHead className="w-24 px-2 text-right">Tax</TableHead>}
                           <TableHead className="w-28 pl-2 pr-3 text-right">
                             Total
                           </TableHead>
@@ -2342,12 +2373,12 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                                     className="h-11 min-w-0 appearance-none rounded-lg px-3 text-right tabular-nums md:h-10 [&::-webkit-inner-spin-button]:appearance-none"
                                   />
                                 </TableCell>
-                                <TableCell className="col-span-1 block md:table-cell align-top py-0 md:py-3 mt-4 md:mt-0 pt-4 md:px-2 md:pt-3 text-left md:text-right tabular-nums font-semibold text-slate-500 border-none md:border-b border-t border-slate-100 md:border-t-0 border-dashed md:border-solid">
+                                {!isProforma && <TableCell className="col-span-1 block md:table-cell align-top py-0 md:py-3 mt-4 md:mt-0 pt-4 md:px-2 md:pt-3 text-left md:text-right tabular-nums font-semibold text-slate-500 border-none md:border-b border-t border-slate-100 md:border-t-0 border-dashed md:border-solid">
                                   <div className="md:hidden text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">VAT Amount</div>
                                   <div className="h-10 flex items-center justify-start break-all md:justify-end">
                                     <span>{currentSymbol}{vatAmt.toFixed(2)}</span>
                                   </div>
-                                </TableCell>
+                                </TableCell>}
                                 <TableCell className="col-span-1 block md:table-cell text-left md:text-right font-semibold tabular-nums text-slate-900 align-top py-0 md:py-3 pr-0 md:pr-3 mt-4 md:mt-0 pt-4 border-none md:border-b border-t border-slate-100 md:border-t-0 border-dashed md:border-solid md:pt-3">
                                   <div className="md:hidden text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Total Amount</div>
                                   <div className="h-10 flex items-center justify-start break-all md:justify-end">
@@ -2576,7 +2607,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                   <div className="space-y-3">
                     <div className="flex justify-between items-center border-b border-slate-100 py-2">
                       <span className=" font-medium text-[#64748B]">
-                        {!taxInclusive ? "Total (excl. tax)" : "Subtotal"}
+                        {isProforma ? "Amount" : !taxInclusive ? "Total (excl. tax)" : "Subtotal"}
                       </span>
                       <span className="font-mono  font-bold text-slate-900">
                         {currentSymbol}
@@ -2584,7 +2615,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                       </span>
                     </div>
 
-                    <div className="my-3 rounded-[10px] border border-slate-200 bg-slate-50 p-3">
+                    {!isProforma && <div className="my-3 rounded-[10px] border border-slate-200 bg-slate-50 p-3">
                       <h4 className="text-[10px] font-bold text-slate-700 uppercase mb-2 text-center">
                         Tax Analysis
                       </h4>
@@ -2639,9 +2670,9 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                           );
                         })}
                       </div>
-                    </div>
+                    </div>}
 
-                    <div className="flex justify-between items-center border-b border-slate-100 py-2">
+                    {!isProforma && <div className="flex justify-between items-center border-b border-slate-100 py-2">
                       <span className=" font-medium text-[#64748B]">
                         Total Tax
                       </span>
@@ -2649,7 +2680,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                         {currentSymbol}
                         {taxAmount.toFixed(2)}
                       </span>
-                    </div>
+                    </div>}
 
                     <div className="flex justify-between items-center border-b border-slate-100 py-2">
                       <span className=" font-medium text-[#64748B]">

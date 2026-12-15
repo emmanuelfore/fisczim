@@ -1,3 +1,4 @@
+import { isHrOnly } from "@/lib/product-scope";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -63,7 +64,7 @@ export default function HRDashboard() {
 
   const [closePeriod, setClosePeriod] = useState(currentPeriod);
 
-  const { data: pendingRuns, isLoading: pendingRunsLoading } = usePendingPayrollRuns();
+  const { data: pendingRuns, isLoading: pendingRunsLoading, isError: pendingRunsError } = usePendingPayrollRuns();
 
   const {
     data: checklist,
@@ -94,10 +95,25 @@ export default function HRDashboard() {
   return (
     <HRLayout>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">HR Dashboard</h1>
-          <p className="text-muted-foreground">Live overview of your HR & Payroll metrics.</p>
+        <div className={isHrOnly ? "product-dashboard-hero" : undefined}>
+          {isHrOnly && <p className="mb-2 text-sm font-semibold uppercase tracking-widest">FiscalStack Payroll</p>}
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{isHrOnly ? "People & payroll overview" : "HR Dashboard"}</h1>
+          <p className="text-muted-foreground">Your employees, pay runs, leave requests and month-end readiness in one place.</p>
         </div>
+
+        {!isLoading && !data?.latestRun && <Card className="border-purple-200 bg-purple-50/40">
+          <CardHeader><CardTitle>Set up your first payroll</CardTitle><p className="text-sm text-slate-600">No payroll run has been created for this company. Complete your setup before preparing a draft.</p></CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2">
+            {[
+              ["1. Confirm your payroll calendar", "/hr/setup?tab=calendar", pendingRuns?.configured ? "Calendar settings saved — review pay dates" : "Choose pay frequency, cut-off and pay date"],
+              ["2. Add employees and documents", "/hr/employees", `${data?.totalEmployees ?? 0} active employees. Add contracts, banking and required documents.`],
+              ["3. Review tax and statutory settings", "/hr/setup?tab=taxes", "Confirm effective tables and currencies before calculating pay"],
+              ["4. Assign HR access", "/team-settings", "Create HR roles and separate preparation from approval"],
+              ["5. Preview your first run", "/hr/payroll", "Review the worksheet before submitting for approval"],
+              ["6. Approve, lock and issue payslips", "/hr/payroll", "An authorised reviewer approves before finalising the run"],
+            ].map(([title, href, description]) => <Link key={href + title} href={href} className="rounded-xl border border-purple-100 bg-white p-4 hover:border-purple-400"><p className="font-semibold text-[#6545df]">{title}</p><p className="mt-1 text-sm text-slate-600">{description}</p></Link>)}
+          </CardContent>
+        </Card>}
 
         {isLoading ? (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4" aria-busy="true">
@@ -164,7 +180,7 @@ export default function HRDashboard() {
               </Card>
             </div>
 
-            <Card className="border-blue-200 bg-blue-50/40 shadow-sm dark:border-blue-900/50 dark:bg-blue-900/10">
+            {(pendingRunsLoading || pendingRunsError || !!pendingRuns?.runs?.length) && <Card className="border-blue-200 bg-blue-50/40 shadow-sm dark:border-blue-900/50 dark:bg-blue-900/10">
               <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2 flex-wrap">
                 <CardTitle className="text-sm font-medium flex items-center gap-2">
                   <CalendarClock className="h-4 w-4 text-blue-500" />
@@ -182,13 +198,11 @@ export default function HRDashboard() {
               <CardContent>
                 {pendingRunsLoading ? (
                   <LoadingRows rows={3} />
-                ) : !pendingRuns?.runs?.length ? (
-                  <p className="py-2 text-sm text-slate-500">
-                    No pending runs. The next pay period is {pendingRuns?.currentPeriod?.periodStart} – {pendingRuns?.currentPeriod?.periodEnd}, due {pendingRuns?.currentPeriod?.dueDate}.
-                  </p>
+                ) : pendingRunsError ? (
+                  <p role="alert" className="py-2 text-sm text-red-700">Payroll runs could not be loaded. Please retry.</p>
                 ) : (
                   <div className="space-y-2">
-                    {pendingRuns.runs.map((run) => (
+                    {(pendingRuns?.runs ?? []).map((run) => (
                       <Link
                         key={run.id}
                         href={`/hr/payroll?run=${run.id}`}
@@ -213,7 +227,7 @@ export default function HRDashboard() {
                   </div>
                 )}
               </CardContent>
-            </Card>
+            </Card>}
 
             <Card className="border-slate-200 shadow-sm">
               <CardHeader className="pb-2">

@@ -1,6 +1,13 @@
 import { Layout } from "@/components/layout";
 import { cn } from "@/lib/utils";
 import { currencyLabel, formatCurrencyAmount } from "@shared/currency";
+
+function displayInvoiceAmount(invoice: any, value: unknown) {
+  const amount = Number(value || 0);
+  const rate = Number(invoice?.exchangeRate || 1);
+  const converted = amount * (Number.isFinite(rate) && rate > 0 ? rate : 1);
+  return Math.round((converted + Number.EPSILON) * 100) / 100;
+}
 import { isQuotationDocument } from "@shared/quotation-document";
 import { useQuotationLogo } from "@/hooks/use-quotation-logo";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -114,7 +121,8 @@ export default function InvoiceDetailsPage() {
   const { canAccessPath } = usePermissions();
   const invoiceId = parseInt(params?.id || "0");
   const { data: invoice, isLoading } = useInvoice(invoiceId);
-  const isQuotation = !!invoice && isQuotationDocument(invoice);
+  const isProforma = invoice?.transactionType === "ProformaInvoice";
+  const isQuotation = !!invoice && !isProforma && isQuotationDocument(invoice);
 
   // ── List panel state ──────────────────────────────────────────────────────
   const selectedCompanyId = parseInt(
@@ -329,7 +337,7 @@ export default function InvoiceDetailsPage() {
   const handleShareWhatsapp = async () => {
     if (!invoice || !company) return;
     const phoneParam = (invoice.customer?.phone || "").replace(/\D/g, "");
-    const text = `Hello ${invoice.customer?.name || "Customer"},\n\nHere is your *Invoice ${invoice.invoiceNumber}* from *${company.tradingName || company.name}*.\n\nTotal: *${currencyLabel(invoice.currency)} ${Number(invoice.total).toFixed(2)}*`;
+    const text = `Hello ${invoice.customer?.name || "Customer"},\n\nHere is your *Invoice ${invoice.invoiceNumber}* from *${company.tradingName || company.name}*.\n\nTotal: *${currencyLabel(invoice.currency)} ${displayInvoiceAmount(invoice, invoice.total).toFixed(2)}*`;
     try {
       const blob = await pdf(
         <InvoicePDF
@@ -765,7 +773,9 @@ export default function InvoiceDetailsPage() {
                     <ArrowLeft className="w-4 h-4" />
                   </Button>
                   <span className=" font-bold text-slate-900 truncate">
-                    {isQuotation
+                    {isProforma
+                      ? "Pro Forma Invoice"
+                      : isQuotation
                       ? "Quotation"
                       : isCreditNote
                         ? "Credit Note"
@@ -774,10 +784,11 @@ export default function InvoiceDetailsPage() {
                   </span>
                   <StatusBadge
                     status={
-                      isQuotation ? "quote" : canIssueDraft ? "draft" :
+                      isQuotation || isProforma ? "quote" : canIssueDraft ? "draft" :
                         invoice.fdmsStatus === "failed" || invoice.validationStatus === "red" ? "failed" : invoice.status!
                     }
                   >
+                    {isProforma ? "Pro Forma" : undefined}
                   </StatusBadge>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
@@ -883,7 +894,7 @@ export default function InvoiceDetailsPage() {
                     </DropdownMenu>
                     </>
                   )}
-                  {(isQuotation || ["issued", "paid", "fiscalized"].includes(
+                  {(isQuotation || isProforma || ["issued", "paid", "fiscalized"].includes(
                     invoice.status || "",
                   )) &&
                     canPreview && !quotationLogo.isLoading && (
@@ -922,7 +933,7 @@ export default function InvoiceDetailsPage() {
                               taxTypes={taxTypes.data}
                             />
                           }
-                          fileName={`${isCreditNote ? "CreditNote" : isQuotation ? "Quotation" : "Invoice"}-${invoice.invoiceNumber}.pdf`}
+                          fileName={`${isCreditNote ? "CreditNote" : isProforma ? "ProForma" : isQuotation ? "Quotation" : "Invoice"}-${invoice.invoiceNumber}.pdf`}
                         >
                           {({ loading }) => (
                             <Button
@@ -958,6 +969,11 @@ export default function InvoiceDetailsPage() {
                           }
                         >
                           Edit Draft
+                        </DropdownMenuItem>
+                      )}
+                      {isProforma && (
+                        <DropdownMenuItem onClick={() => setLocation(`/invoices/new?edit=${invoiceId}`)}>
+                          Edit Pro Forma
                         </DropdownMenuItem>
                       )}
                       {isQuotation && (
@@ -1131,7 +1147,7 @@ export default function InvoiceDetailsPage() {
                             </p>
                             <p className="mt-1 truncate text-2xl font-black text-slate-950">
                               {currencyLabel(invoice.currency)}{" "}
-                              {Number(invoice.total || 0).toFixed(2)}
+                              {displayInvoiceAmount(invoice, invoice.total).toFixed(2)}
                             </p>
                           </div>
                           <StatusBadge

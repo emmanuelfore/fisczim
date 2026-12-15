@@ -18,7 +18,7 @@ import { useState } from "react";
 
 const workCenterSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  code: z.string().optional(),
+  code: z.string().trim().min(1, "Code is required"),
 });
 
 export default function WorkCenters() {
@@ -44,7 +44,7 @@ export default function WorkCenters() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/manufacturing/work-centers`] });
-      toast({ title: "Success", description: "Work center created" });
+      toast({ title: "Success", description: "Workstation created" });
       setOpen(false);
       form.reset();
     },
@@ -57,15 +57,15 @@ export default function WorkCenters() {
     <Layout>
       <div className="space-y-6 max-w-5xl mx-auto">
         <div className="flex justify-between items-center">
-          <PageHeader title="Work Centers" subtitle="Manage manufacturing workstations and zones" />
+          <PageHeader title="Workstations" subtitle="Manage manufacturing workstations and zones" />
           
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button><Plus className="mr-2 h-4 w-4" /> New Work Center</Button>
+              <Button><Plus className="mr-2 h-4 w-4" /> New Workstation</Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>Create Work Center</DialogTitle>
+                <DialogTitle>Create Workstation</DialogTitle>
               </DialogHeader>
               <Form {...form}>
                 <form onSubmit={form.handleSubmit((d) => createMutation.mutate(d))} className="space-y-4">
@@ -85,7 +85,7 @@ export default function WorkCenters() {
                     name="code"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Code (Optional)</FormLabel>
+                        <FormLabel>Code</FormLabel>
                         <FormControl><Input {...field} placeholder="e.g. AS-01" /></FormControl>
                         <FormMessage />
                       </FormItem>

@@ -71,6 +71,11 @@ export function getPaymentAccountKey(method: unknown): PaymentAccountKey {
   return PAYMENT_ACCOUNT_KEYS.find((key) => PAYMENT_ACCOUNT_SETTINGS[key].methods.includes(normalized)) ?? "cashAccountCode";
 }
 
+export function isPosBankPayment(method: unknown): boolean {
+  const normalized = String(method ?? "").trim().toUpperCase().replace(/[\s-]+/g, "_");
+  return PAYMENT_ACCOUNT_SETTINGS.posBankAccountCode.methods.includes(normalized);
+}
+
 export function isCashbookAccount(
   account: { type: string; code: string; name: string; category?: string | null },
   settings: unknown,

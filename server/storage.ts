@@ -7733,7 +7733,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getFinancialSummary(companyId: number, dateFrom?: Date, dateTo?: Date, cashierId?: string, drillDown?: boolean) {
-    // 1. Revenue (VAT-exclusive net sales: Invoices minus Credit Notes, converted to base currency)
+    // 1. Revenue (base-currency net sales for P&L, plus document-currency totals for display)
     const invoiceFilters: any[] = [
       eq(invoices.companyId, companyId),
       sql`lower(${invoices.status}) not in ('cancelled', 'void', 'draft', 'quote')`,
@@ -7749,17 +7749,20 @@ export class DatabaseStorage implements IStorage {
 
     let revenue = 0;
     const revenueByCurrency: Record<string, number> = {};
+    const totalSalesByCurrency: Record<string, number> = {};
     const revenueItems: any[] = [];
 
     companyInvoices.forEach(inv => {
       const rate = Number(inv.exchangeRate || 1);
       const validRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
       const baseNetSale = Number(inv.subtotal ?? (Number(inv.total || 0) - Number(inv.taxAmount || 0))) / validRate;
-      // Invoice amounts are stored in base units; dashboard display totals
-      // must be converted back to the invoice currency before labeling them.
-      const netSale = Number(inv.subtotal ?? (Number(inv.total || 0) - Number(inv.taxAmount || 0))) * validRate;
+      // Invoice subtotal is already in the document currency; keep that amount
+      // unchanged in the per-currency dashboard totals.
+      const netSale = Number(inv.subtotal ?? (Number(inv.total || 0) - Number(inv.taxAmount || 0)));
       const currency = String(inv.currency || "USD").toUpperCase();
       revenueByCurrency[currency] = (revenueByCurrency[currency] || 0) + (inv.transactionType === 'CreditNote' ? -netSale : netSale);
+      const totalSale = Number(inv.total || 0);
+      totalSalesByCurrency[currency] = (totalSalesByCurrency[currency] || 0) + (inv.transactionType === 'CreditNote' ? -totalSale : totalSale);
       if (inv.transactionType === 'CreditNote') {
         revenue -= baseNetSale;
         if (drillDown) revenueItems.push({ ...inv, total: -netSale });
@@ -7836,6 +7839,7 @@ export class DatabaseStorage implements IStorage {
       revenue,
       currency: Object.keys(revenueByCurrency).length === 1 ? Object.keys(revenueByCurrency)[0] : undefined,
       revenueByCurrency: Object.fromEntries(Object.entries(revenueByCurrency).map(([code, amount]) => [code, this.roundMoney(amount)])),
+      totalSalesByCurrency: Object.fromEntries(Object.entries(totalSalesByCurrency).map(([code, amount]) => [code, this.roundMoney(amount)])),
       cogs,
       grossProfit,
       expenses: totalExpenses,

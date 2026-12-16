@@ -85,8 +85,8 @@ export function DashboardScreen({ companyId, userName, userRole, appMode, onOpen
   }, [abc]);
 
   const revenue = Number(financial?.revenue || 0);
-  const revenueByCurrency = financial?.revenueByCurrency || financial?.totalRevenueByCurrency || {};
-  const revenueSummary = formatCurrencyTotals(revenueByCurrency, revenue, financial?.currency || financial?.defaultCurrency || "USD");
+  const salesByCurrency = financial?.totalSalesByCurrency || financial?.revenueByCurrency || financial?.totalRevenueByCurrency || {};
+  const revenueSummary = formatCurrencyTotals(salesByCurrency, revenue, financial?.currency || financial?.defaultCurrency || "USD");
   const grossProfit = Number(financial?.grossProfit || 0);
   const netProfit = Number(financial?.netProfit || 0);
   const grossMargin = revenue > 0 ? (grossProfit / revenue) * 100 : 0;

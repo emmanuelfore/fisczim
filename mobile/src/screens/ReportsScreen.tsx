@@ -225,7 +225,6 @@ function ExpandedSaleContent({ sale, currencySymbols, onReprint, isPrinting, onC
         <InvoiceItemRow
           invoiceId={sale.id}
           currencyCode={sale.currency}
-          exchangeRate={sale.exchangeRate}
           symbols={currencySymbols}
           items={items || []}
         />
@@ -288,16 +287,14 @@ function ExpandedSaleContent({ sale, currencySymbols, onReprint, isPrinting, onC
   );
 }
 
-function InvoiceItemRow({ invoiceId, currencyCode, exchangeRate, symbols, items }: {
+function InvoiceItemRow({ invoiceId, currencyCode, symbols, items }: {
   invoiceId: number;
   currencyCode?: string;
-  exchangeRate?: string;
   symbols?: Record<string, string>;
   items: any[];
 }) {
   const { theme: C } = useTheme();
   const styles = getStyles(C);
-  const rate = Number(exchangeRate || 1);
   const symbol = symbols?.[currencyCode || "USD"] || (currencyCode === "USD" ? "$" : currencyCode || "$");
 
   if (!items || items.length === 0) return <Text style={{ color: C.text.secondary, fontSize: 12, paddingVertical: 8 }}>No items found.</Text>;
@@ -305,11 +302,10 @@ function InvoiceItemRow({ invoiceId, currencyCode, exchangeRate, symbols, items 
   return (
     <View style={styles.itemsList}>
       {items.map((item: any, idx: number) => {
-        // Invoice values are stored in the base currency. Convert them once to
-        // the invoice currency, matching the tendered amount and displayed total.
-        const unitPrice = Number(item.unitPrice || 0) * rate;
-        const lineTotal = Number(item.lineTotal || 0) * rate;
-        const discount = Number(item.discountAmount || 0) * rate;
+        // Invoice and line values are already stored in the document currency.
+        const unitPrice = Number(item.unitPrice || 0);
+        const lineTotal = Number(item.lineTotal || 0);
+        const discount = Number(item.discountAmount || 0);
         const qty = parseFloat(item.quantity || "0");
         return (
           <View key={idx} style={styles.itemRow}>
@@ -811,7 +807,7 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
 
   const currencyAmount = (code: string, amount: number) =>
     `${code} ${currencySymbols[code] ? `${currencySymbols[code]} ` : ""}${Number(amount).toFixed(2)}`;
-  const saleAmount = (sale: any) => Number(sale.total || 0) * Number(sale.exchangeRate || 1);
+  const saleAmount = (sale: any) => Number(sale.total || 0);
 
   const stats = useMemo(() => {
     const totals: Record<string, number> = {};
@@ -850,7 +846,7 @@ export function ReportsScreen({ onOpenDrawer, companyId, userRole = "member", us
 
       const cur = sale.currency || "USD";
       const localTotal = Number(sale.total || 0);
-      groups[dateKey].currencyTotals[cur] = (groups[dateKey].currencyTotals[cur] || 0) + localTotal * Number(sale.exchangeRate || 1);
+      groups[dateKey].currencyTotals[cur] = (groups[dateKey].currencyTotals[cur] || 0) + localTotal;
     });
     return Object.entries(groups).sort(([a], [b]) => b.localeCompare(a));
   }, [filteredSales]);

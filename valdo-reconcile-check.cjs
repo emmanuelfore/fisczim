@@ -1,0 +1,15 @@
+const fs=require('fs'),pg=require('pg');
+for(const line of fs.readFileSync('/var/www/fisczim/.env','utf8').split(/\r?\n/)){const m=line.match(/^([A-Z_]+)=(.*)$/);if(m&&!process.env[m[1]])process.env[m[1]]=m[2].replace(/^['"]|['"]$/g,'')}
+const c=new pg.Client({connectionString:process.env.DATABASE_URL});
+(async()=>{await c.connect();await c.query('begin transaction isolation level repeatable read read only');
+const q=async(label,sql)=>console.log(label,JSON.stringify((await c.query(sql)).rows));
+await q('company',"select id,name,inventory_valuation_method from companies where id=166");
+await q('product_status',"select is_active,count(*)::int n,sum(coalesce(stock_level::numeric,0)*coalesce(cost_price::numeric,0)) value from products where company_id=166 and is_tracked=true group by is_active");
+await q('duplicate',"select id,name,sku,stock_level,is_active from products where company_id=166 and sku='WM-5050-2-1.8'");
+await q('remaining_inactive',"select id,name from products where company_id=166 and is_active=false");
+await q('quantity_discrepancies',"with m as (select product_id,sum(quantity::numeric) qty from inventory_transactions where company_id=166 group by product_id), w as (select product_id,sum(stock_level::numeric) qty from inventory_location_stocks group by product_id) select p.id,p.name,p.stock_level product_qty,coalesce(m.qty,0) movement_qty,w.qty warehouse_qty,p.cost_price from products p left join m on m.product_id=p.id left join w on w.product_id=p.id where p.company_id=166 and p.is_active=true and p.is_tracked=true and (p.stock_level::numeric<>coalesce(m.qty,0) or w.qty is distinct from p.stock_level::numeric) and p.stock_level::numeric<>0 order by p.id limit 30");
+await q('gl_inventory',"select a.id,a.code,a.name,sum(case when l.type='DEBIT' then l.base_amount::numeric else -l.base_amount::numeric end) balance from accounts a join ledger_entries l on l.account_id=a.id join journal_entries h on h.id=l.journal_entry_id where a.company_id=166 and a.code='1300' and h.status in ('POSTED','REVERSED') group by a.id,a.code,a.name");
+await q('inventory_journals',"select h.id,h.entry_date,h.description,h.reference_type,h.reference_id,l.type,l.base_amount,a.code,a.name from journal_entries h join ledger_entries l on l.journal_entry_id=h.id join accounts a on a.id=l.account_id where h.company_id=166 and h.id in (select distinct journal_entry_id from ledger_entries where account_id=19985) order by h.id,l.id");
+await q('positive_product_values',"select id,name,stock_level,cost_price,stock_level::numeric*coalesce(cost_price::numeric,0) value from products where company_id=166 and is_active=true and is_tracked=true and stock_level::numeric<>0 order by id");
+await q('negative_movements',"select id,product_id,type,quantity,unit_cost,total_cost,reference_type,reference_id,created_at from inventory_transactions where company_id=166 and product_id in (30710,30780) order by product_id,id");
+await c.query('commit');await c.end()})().catch(async e=>{console.error(e.message);try{await c.query('rollback');await c.end()}catch{}process.exit(1)});

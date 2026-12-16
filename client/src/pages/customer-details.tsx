@@ -1,3 +1,5 @@
+import { InvoiceCustomFields } from "@/components/invoice-custom-fields";
+import { useCurrencies } from "@/hooks/use-currencies";
 import { Layout } from "@/components/layout";
 import { useQuery } from "@tanstack/react-query";
 import { useRoute, useLocation } from "wouter";
@@ -93,7 +95,9 @@ export default function CustomerDetailsPage() {
     from: startOfMonth(new Date()),
     to: endOfMonth(new Date()),
   });
-  const [selectedCurrency, setSelectedCurrency] = useState<string>(getDefaultCurrency());
+  const { data: currencies = [] } = useCurrencies(companyId);
+  const [chosenCurrency, setSelectedCurrency] = useState("");
+  const selectedCurrency = chosenCurrency || customer?.currency || company?.currency || getDefaultCurrency();
 
   const {
     data: statementData,
@@ -110,12 +114,14 @@ export default function CustomerDetailsPage() {
     if (customer) {
       setFormData({
         name: customer.name,
+        customFields: customer.customFields || [],
         email: customer.email || "",
         phone: customer.phone || "",
         address: customer.address || "",
         city: customer.city || "",
         tin: customer.tin || "",
         vatNumber: customer.vatNumber || "",
+        bpNumber: customer.bpNumber || "",
         currency: customer.currency || "USD",
       });
     }
@@ -275,6 +281,7 @@ export default function CustomerDetailsPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
+                  <InvoiceCustomFields settings={company?.featureSettings} values={formData.customFields} onChange={customFields => setFormData({ ...formData, customFields })} />
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label>Name</Label>
@@ -311,6 +318,11 @@ export default function CustomerDetailsPage() {
                       setFormData({ ...formData, tin: e.target.value })
                     }
                   />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="customer-bp-number">BP Number (optional)</Label>
+                  <Input id="customer-bp-number" value={formData.bpNumber || ""} maxLength={10} inputMode="numeric"
+                    onChange={(e) => setFormData({ ...formData, bpNumber: e.target.value })} />
                 </div>
                 <div className="space-y-2">
                   <Label>Address</Label>
@@ -407,7 +419,7 @@ export default function CustomerDetailsPage() {
                       <SelectValue placeholder="Currency" />
                     </SelectTrigger>
                     <SelectContent>
-                      {(isLesothoInstance() ? ["LSL", "USD"] : ["USD", "ZWG"]).map((code) => (
+                      {Array.from(new Set([selectedCurrency, ...currencies.map(c => c.code)])).map((code) => (
                         <SelectItem key={code} value={code}>{code}</SelectItem>
                       ))}
                     </SelectContent>

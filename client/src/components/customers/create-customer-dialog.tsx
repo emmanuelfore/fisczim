@@ -1,3 +1,5 @@
+import { InvoiceCustomFields } from "@/components/invoice-custom-fields";
+import { useCompany } from "@/hooks/use-companies";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { insertCustomerSchema, type InsertCustomer } from "@shared/schema";
@@ -44,6 +46,7 @@ export function CreateCustomerDialog({
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const { data: fieldCompany } = useCompany(companyId);
   const createCustomer = useCreateCustomer(companyId);
   const { isLesotho } = useFiscalAuthority();
 
@@ -61,6 +64,7 @@ export function CreateCustomerDialog({
       tin: "",
       vatNumber: "",
       bpNumber: "",
+      customFields: [],
       notes: "",
       customerType: "individual",
       companyId: companyId, // Pre-fill company ID
@@ -317,6 +321,7 @@ export function CreateCustomerDialog({
               />
             </div>
 
+            <InvoiceCustomFields settings={fieldCompany?.featureSettings} values={form.watch("customFields")} onChange={values => form.setValue("customFields", values, { shouldDirty: true })} />
             <FormField
               control={form.control}
               name="notes"

@@ -121,8 +121,7 @@ export default function InvoiceDetailsPage() {
   const { canAccessPath } = usePermissions();
   const invoiceId = parseInt(params?.id || "0");
   const { data: invoice, isLoading } = useInvoice(invoiceId);
-  const isProforma = invoice?.transactionType === "ProformaInvoice";
-  const isQuotation = !!invoice && !isProforma && isQuotationDocument(invoice);
+  const isQuotation = !!invoice && isQuotationDocument(invoice);
 
   // ── List panel state ──────────────────────────────────────────────────────
   const selectedCompanyId = parseInt(
@@ -199,8 +198,8 @@ export default function InvoiceDetailsPage() {
     if (itemizedAgencyInvoice) setLocation(`/vehicles/${(invoice as any).vehicle.id}?tab=payments`);
     else setShowPaymentModal(true);
   };
-  const balanceDue = Math.max(0, Number(invoice?.total || 0) - totalPaid);
-  const isPaid = balanceDue <= 0.01;
+  const balanceDue = Math.max(0, Math.round(Number(invoice?.total || 0) * 100) - Math.round(totalPaid * 100)) / 100;
+  const isPaid = balanceDue === 0;
 
   useEffect(() => {
     let active = true;
@@ -773,9 +772,7 @@ export default function InvoiceDetailsPage() {
                     <ArrowLeft className="w-4 h-4" />
                   </Button>
                   <span className=" font-bold text-slate-900 truncate">
-                    {isProforma
-                      ? "Pro Forma Invoice"
-                      : isQuotation
+                    {isQuotation
                       ? "Quotation"
                       : isCreditNote
                         ? "Credit Note"
@@ -784,11 +781,10 @@ export default function InvoiceDetailsPage() {
                   </span>
                   <StatusBadge
                     status={
-                      isQuotation || isProforma ? "quote" : canIssueDraft ? "draft" :
+                      isQuotation ? "quote" : canIssueDraft ? "draft" :
                         invoice.fdmsStatus === "failed" || invoice.validationStatus === "red" ? "failed" : invoice.status!
                     }
                   >
-                    {isProforma ? "Pro Forma" : undefined}
                   </StatusBadge>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 lg:justify-end">
@@ -823,7 +819,7 @@ export default function InvoiceDetailsPage() {
                           : "Fiscalize"}
                       </Button>
                     )}
-                  {!isQuotation && !isPaid &&
+                  {!isQuotation && !isCreditNote && !isPaid &&
                     ["issued", "fiscalized", "partial"].includes(invoice.status || "") && (
                       <Button
                         variant="outline"
@@ -894,7 +890,7 @@ export default function InvoiceDetailsPage() {
                     </DropdownMenu>
                     </>
                   )}
-                  {(isQuotation || isProforma || ["issued", "paid", "fiscalized"].includes(
+                  {(isQuotation || ["issued", "paid", "fiscalized"].includes(
                     invoice.status || "",
                   )) &&
                     canPreview && !quotationLogo.isLoading && (
@@ -933,7 +929,7 @@ export default function InvoiceDetailsPage() {
                               taxTypes={taxTypes.data}
                             />
                           }
-                          fileName={`${isCreditNote ? "CreditNote" : isProforma ? "ProForma" : isQuotation ? "Quotation" : "Invoice"}-${invoice.invoiceNumber}.pdf`}
+                          fileName={`${isCreditNote ? "CreditNote" : isQuotation ? "Quotation" : "Invoice"}-${invoice.invoiceNumber}.pdf`}
                         >
                           {({ loading }) => (
                             <Button
@@ -969,11 +965,6 @@ export default function InvoiceDetailsPage() {
                           }
                         >
                           Edit Draft
-                        </DropdownMenuItem>
-                      )}
-                      {isProforma && (
-                        <DropdownMenuItem onClick={() => setLocation(`/invoices/new?edit=${invoiceId}`)}>
-                          Edit Pro Forma
                         </DropdownMenuItem>
                       )}
                       {isQuotation && (
@@ -1182,7 +1173,7 @@ export default function InvoiceDetailsPage() {
                             </p>
                           </div>
                         </div>
-                        {!isPaid &&
+                        {!isCreditNote && !isPaid &&
                           ["issued", "fiscalized", "partial"].includes(
                             invoice.status || "",
                           ) && (
@@ -1241,6 +1232,9 @@ export default function InvoiceDetailsPage() {
                                     {invoice.customer?.vatNumber}
                                   </span>
                                 </p>
+                              ) : null}
+                              {invoice.customer?.bpNumber?.trim() ? (
+                                <p>BP Number: <span className="font-mono text-slate-700">{invoice.customer.bpNumber.trim()}</span></p>
                               ) : null}
                               {invoice.customer?.email ? (
                                 <p className="truncate">
@@ -1417,7 +1411,7 @@ export default function InvoiceDetailsPage() {
                               <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">
                                 Receipt history
                               </p>
-                              {!isPaid &&
+                              {!isCreditNote && !isPaid &&
                                 ["issued", "fiscalized", "partial"].includes(
                                   invoice.status || "",
                                 ) && (
@@ -1490,7 +1484,8 @@ export default function InvoiceDetailsPage() {
                               Fiscal status
                             </p>
                             <div className="mt-3 space-y-2 ">
-                              <div className="flex justify-between gap-4">
+                              {(invoice.customFields || []).filter(field => field.value?.trim()).map(field => <div key={field.key} className="flex justify-between gap-4"><span className="text-slate-500">{field.label}</span><span className="font-semibold break-words">{field.value}</span></div>)}
+                                <div className="flex justify-between gap-4">
                                 <span className="text-slate-500">FDMS</span>
                                 <span className="font-semibold">
                                   {invoice.fdmsStatus || "Pending"}

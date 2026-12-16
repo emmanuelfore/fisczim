@@ -1,0 +1,1843 @@
+[
+  {
+    "path": "quotations",
+    "body": {
+      "companyId": 1,
+      "customerId": 1,
+      "quotationNumber": "Q01",
+      "currency": "USD",
+      "subtotal": "200",
+      "total": "200",
+      "taxAmount": "0",
+      "status": "approved",
+      "items": [
+        {
+          "productId": 1,
+          "description": "Test Item",
+          "quantity": "10",
+          "unitPrice": "20",
+          "taxRate": "0",
+          "total": "200",
+          "lineTotal": "200"
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/purchase-orders",
+    "body": {
+      "supplierId": 1,
+      "status": "SENT",
+      "items": [
+        {
+          "productId": 1,
+          "quantity": 10,
+          "unitCost": 10,
+          "taxRate": 0
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "purchase-orders/1/create-gdn",
+    "body": {},
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "sales-orders/from-quotation",
+    "body": {
+      "quotationId": 1
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/gdns/1/confirm",
+    "body": {
+      "supplierId": 1,
+      "grvNumber": "AUD-01",
+      "items": [
+        {
+          "productId": 1,
+          "quantity": 10,
+          "unitCost": 10,
+          "taxRate": 0,
+          "draftLineId": 1,
+          "id": 1
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/1/draft-invoice",
+    "body": {},
+    "role": "fixture",
+    "status": 409
+  },
+  {
+    "path": "sales-orders/1/dispatch",
+    "body": {},
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "sales-orders/1/pick-list",
+    "body": {
+      "locationId": 1
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/gdns/1/confirm",
+    "body": {
+      "supplierId": 1,
+      "grvNumber": "AUD-01",
+      "items": [
+        {
+          "productId": 1,
+          "quantity": 10,
+          "unitCost": 10,
+          "taxRate": 0,
+          "draftLineId": 1,
+          "id": 1
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 409
+  },
+  {
+    "path": "companies/1/supplier-invoices",
+    "body": {
+      "supplierId": 1,
+      "invoiceNumber": "AP001",
+      "date": "2026-12-15T16:11:36.948Z",
+      "totalAmount": "100",
+      "taxAmount": "0",
+      "currency": "USD",
+      "purchaseOrderId": 1,
+      "referenceGdnId": 1,
+      "grvReference": "AUD-01",
+      "items": [
+        {
+          "productId": 1,
+          "quantity": 10,
+          "unitPrice": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "sales-orders/1/pick-list/confirm",
+    "body": {
+      "items": [
+        {
+          "salesOrderItemId": 1,
+          "pickedQuantity": 6
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/1/dispatch",
+    "body": {},
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/1/draft-invoice",
+    "body": {},
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/supplier-payments",
+    "body": {
+      "companyId": 1,
+      "supplierId": 1,
+      "supplierInvoiceId": 1,
+      "amount": "100",
+      "paymentMethod": "Bank",
+      "currency": "USD"
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "invoices/1",
+    "body": {
+      "status": "issued"
+    },
+    "role": "fixture",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "companies/1/supplier-payments",
+    "body": {
+      "companyId": 1,
+      "supplierId": 1,
+      "supplierInvoiceId": 1,
+      "amount": "100",
+      "method": "Bank",
+      "currency": "USD"
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "sales-orders/1/pick-list",
+    "body": {
+      "locationId": 1,
+      "nextBatch": true
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/1/pick-list/confirm",
+    "body": {
+      "items": [
+        {
+          "salesOrderItemId": 1,
+          "pickedQuantity": 4
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/1/dispatch",
+    "body": {},
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/1/draft-invoice",
+    "body": {},
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/1/draft-invoice",
+    "body": {
+      "deliveryId": 2
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "invoices/2",
+    "body": {
+      "status": "issued"
+    },
+    "role": "fixture",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "companies/1/supplier-payments",
+    "body": {
+      "companyId": 1,
+      "supplierId": 1,
+      "supplierInvoiceId": 1,
+      "amount": "100",
+      "method": "Bank",
+      "currency": "USD"
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "accounting/receipts/customer",
+    "body": {
+      "customerId": 1,
+      "amount": 150,
+      "paymentMethod": "Bank",
+      "allocations": [
+        {
+          "invoiceId": 1,
+          "amount": 132
+        },
+        {
+          "invoiceId": 2,
+          "amount": 18
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "accounting/receipts/customer",
+    "body": {
+      "customerId": 1,
+      "amount": 70.01,
+      "paymentMethod": "Bank",
+      "allocations": [
+        {
+          "invoiceId": 2,
+          "amount": 70.01
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "accounting/receipts/customer",
+    "body": {
+      "customerId": 1,
+      "amount": 70,
+      "paymentMethod": "Bank",
+      "allocations": [
+        {
+          "invoiceId": 2,
+          "amount": 70
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "accounting/receipts/customer",
+    "body": {
+      "customerId": 1,
+      "amount": 70,
+      "paymentMethod": "Bank",
+      "allocations": [
+        {
+          "invoiceId": 2,
+          "amount": 70
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "accounting/trial-balance",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reports/profit-and-loss",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reports/balance-sheet",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reports/ar-aging",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reports/ap-aging",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reconciliation/statements",
+    "body": {
+      "statementDate": "2026-12-15",
+      "closingBalance": 120,
+      "accountId": 22,
+      "lines": [
+        {
+          "amount": -100,
+          "date": "2026-12-15",
+          "description": "AUD -100"
+        },
+        {
+          "amount": 150,
+          "date": "2026-12-15",
+          "description": "AUD 150"
+        },
+        {
+          "amount": 70,
+          "date": "2026-12-15",
+          "description": "AUD 70"
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "accounting/reconciliation/statements/1/auto-match",
+    "body": {},
+    "role": "fixture",
+    "status": 404
+  },
+  {
+    "path": "accounting/reconciliation/statements/1/lines",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reconciliation/statements",
+    "body": {
+      "statementDate": "2026-12-15",
+      "closingBalance": 120,
+      "accountId": 22,
+      "lines": [
+        {
+          "amount": -100,
+          "date": "2026-12-15",
+          "description": "AUD -100"
+        },
+        {
+          "amount": 150,
+          "date": "2026-12-15",
+          "description": "AUD 150"
+        },
+        {
+          "amount": 70,
+          "date": "2026-12-15",
+          "description": "AUD 70"
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "accounting/reconciliation/create-match",
+    "body": {
+      "statementLineId": 1
+    },
+    "role": "fixture",
+    "status": 404
+  },
+  {
+    "path": "accounting/periods",
+    "body": {
+      "name": "November",
+      "startDate": "2026-11-01",
+      "endDate": "2026-11-30",
+      "status": "LOCKED"
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/receipts/customer",
+    "body": {
+      "paymentDate": "2026-11-15",
+      "amount": 25,
+      "customerId": 1
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "accounting/periods",
+    "body": {
+      "name": "Overlap",
+      "startDate": "2026-11-10",
+      "endDate": "2026-11-19"
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "accounting/reconciliation/statements",
+    "body": {
+      "statementDate": "2026-12-15",
+      "closingBalance": 120,
+      "currency": "USD",
+      "accountId": 22,
+      "lines": [
+        {
+          "amount": -100,
+          "date": "2026-12-15",
+          "description": "AUD -100"
+        },
+        {
+          "amount": 150,
+          "date": "2026-12-15",
+          "description": "AUD 150"
+        },
+        {
+          "amount": 70,
+          "date": "2026-12-15",
+          "description": "AUD 70"
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reconciliation/statements/1/auto-match",
+    "body": {},
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reconciliation/statements/1/lines",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reconciliation/statements",
+    "body": {
+      "statementDate": "2026-12-15",
+      "closingBalance": 120,
+      "currency": "USD",
+      "accountId": 22,
+      "lines": [
+        {
+          "amount": -100,
+          "date": "2026-12-15",
+          "description": "AUD -100"
+        },
+        {
+          "amount": 150,
+          "date": "2026-12-15",
+          "description": "AUD 150"
+        },
+        {
+          "amount": 70,
+          "date": "2026-12-15",
+          "description": "AUD 70"
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reconciliation/create-match",
+    "body": {
+      "statementLineId": 1
+    },
+    "role": "fixture",
+    "status": 501
+  },
+  {
+    "path": "accounting/reconciliation/statements/2/auto-match",
+    "body": {},
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reconciliation/create-match",
+    "body": {
+      "statementLineId": 4
+    },
+    "role": "fixture",
+    "status": 501
+  },
+  {
+    "path": "invoices/1/credit-note",
+    "body": {},
+    "role": "fixture",
+    "status": 422
+  },
+  {
+    "path": "invoices/1/credit-note",
+    "body": {
+      "reason": "Customer returned goods",
+      "items": [
+        {
+          "productId": 1,
+          "quantity": 7
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "invoices/1/credit-note",
+    "body": {
+      "reason": "Customer returned goods",
+      "items": [
+        {
+          "productId": 1,
+          "quantity": 2
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "invoices/3",
+    "body": {
+      "status": "issued"
+    },
+    "role": "fixture",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "invoices/4",
+    "body": {
+      "status": "issued"
+    },
+    "role": "fixture",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "companies/1/reports/stock-valuation",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/products",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reports/ar-aging",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reports/profit-and-loss",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reports/balance-sheet",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/inventory/location-stocks",
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "accounting/revaluation",
+    "body": {
+      "cutOffDate": "2026-12-15"
+    },
+    "role": "fixture",
+    "status": 501
+  },
+  {
+    "path": "accounting/fixed-assets/1/dispose",
+    "body": {},
+    "role": "fixture",
+    "status": 501
+  },
+  {
+    "path": "accounting/allocations",
+    "role": "fixture",
+    "status": 501
+  },
+  {
+    "path": "companies/1/accounting/consolidated-trial-balance",
+    "role": "fixture",
+    "status": 501
+  },
+  {
+    "path": "companies/1/accounting/run-eliminations",
+    "body": {},
+    "role": "fixture",
+    "status": 501
+  },
+  {
+    "path": "companies/1/inventory/batch-stock-in",
+    "body": {
+      "supplierId": 1,
+      "grvNumber": "TRACK",
+      "items": [
+        {
+          "productId": 2,
+          "quantity": 10,
+          "unitCost": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "quotations",
+    "body": {
+      "companyId": 1,
+      "customerId": 1,
+      "quotationNumber": "Q02",
+      "currency": "USD",
+      "subtotal": "200",
+      "total": "200",
+      "taxAmount": "0",
+      "status": "approved",
+      "items": [
+        {
+          "productId": 2,
+          "description": "Test Item",
+          "quantity": "10",
+          "unitPrice": "20",
+          "taxRate": "0",
+          "total": "200",
+          "lineTotal": "200"
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "sales-orders/from-quotation",
+    "body": {
+      "quotationId": 2
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "sales-orders/2/pick-list",
+    "body": {
+      "locationId": 1
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/2/pick-list/confirm",
+    "body": {
+      "items": [
+        {
+          "salesOrderItemId": 2,
+          "pickedQuantity": 6
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/2/dispatch",
+    "body": {},
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/2/draft-invoice",
+    "body": {},
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "invoices/5",
+    "body": {
+      "status": "issued"
+    },
+    "role": "fixture",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "companies/1/reports/stock-valuation",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/stock-takes",
+    "body": {
+      "items": [
+        {
+          "productId": 2,
+          "systemCount": 4,
+          "physicalCount": 3,
+          "unitCost": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "stock-takes/1/complete",
+    "body": {},
+    "role": "fixture",
+    "status": 403
+  },
+  {
+    "path": "stock-takes/1/complete",
+    "body": {},
+    "role": "owner",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "companies/1/reports/stock-valuation",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/2/pick-list",
+    "body": {
+      "locationId": 1,
+      "nextBatch": true
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/2/pick-list/confirm",
+    "body": {
+      "items": [
+        {
+          "salesOrderItemId": 2,
+          "pickedQuantity": 9
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/2/dispatch",
+    "body": {},
+    "role": "fixture",
+    "status": 409
+  },
+  {
+    "path": "stock-takes/1/complete",
+    "body": {},
+    "role": "owner",
+    "key": null,
+    "status": 409
+  },
+  {
+    "path": "companies/1/inventory/batch-stock-in",
+    "body": {
+      "supplierId": 1,
+      "grvNumber": "NEG",
+      "items": [
+        {
+          "productId": 2,
+          "quantity": -1,
+          "unitCost": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/supplier-invoices",
+    "body": {
+      "supplierId": 1,
+      "invoiceNumber": "AP001",
+      "date": "2026-12-15T16:17:23.201Z",
+      "totalAmount": "100",
+      "taxAmount": "0",
+      "currency": "USD",
+      "purchaseOrderId": 1,
+      "referenceGdnId": 1,
+      "grvReference": "AUD-01",
+      "items": [
+        {
+          "productId": 1,
+          "quantity": 10,
+          "unitPrice": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "companies/1/inventory/batch-stock-in",
+    "body": {
+      "supplierId": 1,
+      "grvNumber": "ZERO",
+      "items": [
+        {
+          "productId": 2,
+          "quantity": 0,
+          "unitCost": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/inventory/batch-stock-in",
+    "body": {
+      "supplierId": 1,
+      "grvNumber": "TRACK",
+      "items": [
+        {
+          "productId": 2,
+          "quantity": 10,
+          "unitCost": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "accounting/receipts/customer",
+    "body": {
+      "customerId": 1,
+      "amount": 20,
+      "reference": "TEST-RETRY",
+      "allocations": [
+        {
+          "invoiceId": 5,
+          "amount": 20
+        }
+      ]
+    },
+    "role": "fixture",
+    "key": "same-token",
+    "status": 201
+  },
+  {
+    "path": "accounting/receipts/customer",
+    "body": {
+      "customerId": 1,
+      "amount": 20,
+      "reference": "TEST-RETRY",
+      "allocations": [
+        {
+          "invoiceId": 5,
+          "amount": 20
+        }
+      ]
+    },
+    "role": "fixture",
+    "key": "same-token",
+    "status": 201
+  },
+  {
+    "path": "sales-orders/2/dispatch",
+    "body": {},
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "invoices/from-sales-order",
+    "body": {
+      "salesOrderId": 2
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "quotations",
+    "body": {
+      "companyId": 1,
+      "customerId": 1,
+      "quotationNumber": "Q02",
+      "currency": "USD",
+      "subtotal": "200",
+      "total": "200",
+      "taxAmount": "0",
+      "status": "approved",
+      "items": [
+        {
+          "productId": 2,
+          "description": "Test Item",
+          "quantity": "10",
+          "unitPrice": "20",
+          "taxRate": "0",
+          "total": "200",
+          "lineTotal": "200"
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "sales-orders/from-quotation",
+    "body": {
+      "quotationId": 3
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "sales-orders/3/pick-list",
+    "body": {
+      "locationId": 1
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/3/pick-list/confirm",
+    "body": {
+      "items": [
+        {
+          "salesOrderItemId": 3,
+          "pickedQuantity": 2
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "sales-orders/3/dispatch",
+    "body": {},
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "invoices/from-sales-order",
+    "body": {
+      "salesOrderId": 3,
+      "itemsToInvoice": [
+        {
+          "salesOrderItemId": 3,
+          "quantityToInvoice": 2
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "invoices/6/void",
+    "body": {
+      "reason": "Cancel draft transaction"
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reports/ar-aging",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/reports/ap-aging",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/journal",
+    "body": {
+      "entryDate": "2026-12-15",
+      "description": "Audit reclass",
+      "lines": [
+        {
+          "accountCode": "5021",
+          "type": "DEBIT",
+          "amount": 10
+        },
+        {
+          "accountCode": "5001",
+          "type": "CREDIT",
+          "amount": 9.99
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "accounting/journal",
+    "body": {
+      "entryDate": "2026-12-15",
+      "description": "Audit reclass",
+      "lines": [
+        {
+          "accountCode": "5021",
+          "type": "DEBIT",
+          "amount": 10
+        },
+        {
+          "accountCode": "5001",
+          "type": "CREDIT",
+          "amount": 10
+        }
+      ]
+    },
+    "role": "cashier",
+    "key": null,
+    "status": 403
+  },
+  {
+    "path": "accounting/journal",
+    "body": {
+      "entryDate": "2026-12-15",
+      "description": "Audit reclass",
+      "lines": [
+        {
+          "accountCode": "5021",
+          "type": "DEBIT",
+          "amount": 10
+        },
+        {
+          "accountCode": "5001",
+          "type": "CREDIT",
+          "amount": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "key": "audit-reclass-001",
+    "status": 400
+  },
+  {
+    "path": "accounting/journal",
+    "body": {
+      "entryDate": "2026-12-15",
+      "description": "Audit reclass",
+      "lines": [
+        {
+          "accountCode": "5021",
+          "type": "DEBIT",
+          "amount": 10
+        },
+        {
+          "accountCode": "5001",
+          "type": "CREDIT",
+          "amount": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "key": "audit-reclass-001",
+    "status": 400
+  },
+  {
+    "path": "accounting/audit-trail",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/inventory/batch-stock-in",
+    "body": {
+      "supplierId": 1,
+      "grvNumber": "AUD-01",
+      "items": [
+        {
+          "productId": 1,
+          "quantity": 10,
+          "unitCost": 10,
+          "taxRate": 0
+        }
+      ]
+    },
+    "role": "cashier",
+    "key": null,
+    "status": 403
+  },
+  {
+    "path": "accounting/periods",
+    "body": {
+      "name": "bad dates",
+      "startDate": "2026-09-30",
+      "endDate": "2026-09-01"
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "accounting/journal",
+    "body": {
+      "entryDate": "2026-12-15",
+      "description": "Audit reclassification",
+      "referenceType": "JOURNAL",
+      "referenceId": "JV-001",
+      "lines": [
+        {
+          "accountId": 6,
+          "type": "DEBIT",
+          "amount": 10,
+          "memo": ""
+        },
+        {
+          "accountId": 96,
+          "type": "CREDIT",
+          "amount": 10,
+          "memo": ""
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "accounting/journal-drafts",
+    "body": {
+      "entryDate": "2026-12-15",
+      "description": "Audit reclassification",
+      "referenceType": "JOURNAL",
+      "referenceId": "JV-001",
+      "lines": [
+        {
+          "accountId": 6,
+          "type": "DEBIT",
+          "amount": 10,
+          "memo": ""
+        },
+        {
+          "accountId": 96,
+          "type": "CREDIT",
+          "amount": 10,
+          "memo": ""
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/journal-drafts/1/post",
+    "body": {},
+    "role": "owner",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "jobs/logs?companyId=1",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/zimra/logs",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/inventory/expiring-batches",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/procurement/requisitions",
+    "body": {
+      "departmentId": 1,
+      "costCenterId": 1,
+      "items": [
+        {
+          "description": "Tracked item",
+          "productId": 2,
+          "quantity": 10,
+          "unitCost": 10,
+          "requisitionItemId": 1
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/procurement/requisitions/1/submit",
+    "body": {},
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/procurement/requisitions/1/submit",
+    "body": {},
+    "role": "fixture",
+    "status": 409
+  },
+  {
+    "path": "companies/1/procurement/requisitions/1/quotes",
+    "body": {
+      "supplierId": 1,
+      "quoteNumber": "S1",
+      "items": [
+        {
+          "description": "Tracked item",
+          "productId": 2,
+          "quantity": 10,
+          "unitCost": 10,
+          "requisitionItemId": 1
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/procurement/quotes/1/select",
+    "body": {},
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/procurement/requisitions/1/create-po",
+    "body": {},
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/procurement/requisitions/1/create-po",
+    "body": {},
+    "role": "fixture",
+    "status": 409
+  },
+  {
+    "path": "purchase-orders/2/create-gdn",
+    "body": {},
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/gdns/2/confirm",
+    "body": {
+      "supplierId": 1,
+      "grvNumber": "PART1",
+      "items": [
+        {
+          "quantity": 6,
+          "unitCost": 10,
+          "productId": 2,
+          "id": 2,
+          "draftLineId": 2
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "purchase-orders/2/create-gdn",
+    "body": {},
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/supplier-invoices",
+    "body": {
+      "supplierId": 1,
+      "invoiceNumber": "AP002",
+      "date": "2026-12-15T16:19:20.507Z",
+      "totalAmount": "100",
+      "taxAmount": "0",
+      "currency": "USD",
+      "purchaseOrderId": 2,
+      "referenceGdnId": 2,
+      "grvReference": "PART1",
+      "items": [
+        {
+          "productId": 2,
+          "quantity": 10,
+          "unitPrice": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "companies/1/gdns",
+    "body": {
+      "gdnNumber": "PART2",
+      "purchaseOrderId": 2,
+      "supplierId": 1,
+      "items": [
+        {
+          "productId": 2,
+          "quantity": 5,
+          "quantityReceived": 5,
+          "unitCost": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "companies/1/gdns",
+    "body": {
+      "gdnNumber": "PART2",
+      "purchaseOrderId": 2,
+      "supplierId": 1,
+      "items": [
+        {
+          "productId": 2,
+          "quantity": 4,
+          "quantityReceived": 4,
+          "unitCost": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/gdns/3/confirm",
+    "body": {
+      "supplierId": 1,
+      "grvNumber": "PART2",
+      "items": [
+        {
+          "quantity": 4,
+          "unitCost": 10,
+          "productId": 2,
+          "id": 3,
+          "draftLineId": 3
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/supplier-invoices",
+    "body": {
+      "supplierId": 1,
+      "invoiceNumber": "P-2",
+      "date": "2026-12-15T16:19:43.148Z",
+      "totalAmount": "60",
+      "taxAmount": "0",
+      "currency": "USD",
+      "purchaseOrderId": 2,
+      "referenceGdnId": 2,
+      "grvReference": "PART1",
+      "items": [
+        {
+          "productId": 2,
+          "quantity": 6,
+          "unitPrice": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/supplier-invoices",
+    "body": {
+      "supplierId": 1,
+      "invoiceNumber": "P-3",
+      "date": "2026-12-15T16:19:43.237Z",
+      "totalAmount": "40",
+      "taxAmount": "0",
+      "currency": "USD",
+      "purchaseOrderId": 2,
+      "referenceGdnId": 3,
+      "grvReference": "PART2",
+      "items": [
+        {
+          "productId": 2,
+          "quantity": 4,
+          "unitPrice": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/supplier-payments",
+    "body": {
+      "companyId": 1,
+      "supplierId": 1,
+      "supplierInvoiceId": 2,
+      "amount": "60",
+      "method": "Bank",
+      "currency": "USD"
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/supplier-payments",
+    "body": {
+      "companyId": 1,
+      "supplierId": 1,
+      "supplierInvoiceId": 3,
+      "amount": "40",
+      "method": "Bank",
+      "currency": "USD"
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "accounting/reports/ap-aging",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/journal-drafts/1/post",
+    "body": {},
+    "role": "owner",
+    "key": null,
+    "status": 409
+  },
+  {
+    "path": "accounting/journal/19/reverse",
+    "body": {
+      "reason": "Cancel reclass"
+    },
+    "role": "owner",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "accounting/journal/19/reverse",
+    "body": {
+      "reason": "Cancel reclass"
+    },
+    "role": "owner",
+    "key": null,
+    "status": 400
+  },
+  {
+    "path": "companies/1/purchase-returns",
+    "body": {
+      "supplierId": 1,
+      "purchaseOrderId": 2,
+      "goodsDeliveryNoteId": 2,
+      "returnNumber": "RETURN-7",
+      "reason": "Damaged units",
+      "items": [
+        {
+          "productId": 2,
+          "quantity": 7,
+          "unitCost": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/inventory/locations",
+    "body": {
+      "name": "Second Warehouse",
+      "code": "TWO",
+      "type": "WAREHOUSE"
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/inventory/locations",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/inventory/transfers",
+    "body": {
+      "fromLocationId": 1,
+      "toLocationId": 1,
+      "items": [
+        {
+          "productId": 2,
+          "quantity": 2,
+          "unitCost": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "companies/1/inventory/transfers",
+    "body": {
+      "fromLocationId": 1,
+      "toLocationId": 2,
+      "items": [
+        {
+          "productId": 2,
+          "quantity": 2,
+          "unitCost": 10
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/inventory/transfers/1/submit",
+    "body": {},
+    "role": "fixture",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "companies/1/inventory/transfers/1/approve",
+    "body": {},
+    "role": "owner",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "companies/1/inventory/transfers/1/dispatch",
+    "body": {},
+    "role": "fixture",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "companies/1/inventory/transfers/1/receive",
+    "body": {},
+    "role": "fixture",
+    "key": null,
+    "status": 403
+  },
+  {
+    "path": "companies/1/inventory/transfers/1/receive",
+    "body": {},
+    "role": "fixture",
+    "key": null,
+    "status": 403
+  },
+  {
+    "path": "companies/1/inventory/transfers/1/receive",
+    "body": {},
+    "role": "owner",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "companies/1/inventory/transfers/1/receive",
+    "body": {},
+    "role": "owner",
+    "key": null,
+    "status": 400
+  },
+  {
+    "path": "purchase-returns/1/status",
+    "body": {
+      "status": "SHIPPED"
+    },
+    "role": "fixture",
+    "key": null,
+    "status": 400
+  },
+  {
+    "path": "purchase-returns/1/status",
+    "body": {
+      "status": "APPROVED"
+    },
+    "role": "fixture",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "purchase-returns/1/status",
+    "body": {
+      "status": "SHIPPED"
+    },
+    "role": "fixture",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "purchase-returns/1/status",
+    "body": {
+      "status": "COMPLETED"
+    },
+    "role": "fixture",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "purchase-returns/1/status",
+    "body": {
+      "status": "CANCELLED"
+    },
+    "role": "fixture",
+    "key": null,
+    "status": 200
+  },
+  {
+    "path": "companies/1/manufacturing/bom",
+    "body": {
+      "productId": 3,
+      "name": "Kit",
+      "items": [
+        {
+          "componentProductId": 2,
+          "quantity": 2,
+          "unitOfMeasure": "each"
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "accounting/fixed-assets",
+    "body": {
+      "name": "Machine",
+      "purchaseDate": "2026-12-01",
+      "purchasePrice": 1200,
+      "usefulLifeYears": 5,
+      "assetAccountId": 42,
+      "depreciationExpenseAccountId": 103,
+      "accumulatedDepreciationAccountId": 46,
+      "requestId": "28d7a4b7-472c-4bd4-ba95-084c08a452b9",
+      "fundingId": 22
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "accounting/fixed-assets",
+    "body": {
+      "name": "Machine",
+      "purchaseDate": "2026-12-01",
+      "purchasePrice": 1200,
+      "usefulLifeYears": 5,
+      "assetAccountId": 42,
+      "depreciationExpenseAccountId": 103,
+      "accumulatedDepreciationAccountId": 46,
+      "requestId": "28d7a4b7-472c-4bd4-ba95-084c08a452b9",
+      "fundingId": 22
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "accounting/fixed-assets/depreciate",
+    "body": {
+      "date": "2026-12-31"
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/fixed-assets/depreciate",
+    "body": {
+      "date": "2026-12-31"
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "accounting/fixed-assets",
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/manufacturing/production-runs",
+    "body": {
+      "bomId": 1,
+      "plannedQuantity": 2
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/manufacturing/production-runs/1/release",
+    "body": {
+      "goodQuantity": 2
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/manufacturing/production-runs/1/start",
+    "body": {
+      "goodQuantity": 2
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/manufacturing/production-runs/1/complete",
+    "body": {
+      "goodQuantity": 2
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/manufacturing/production-runs/1/complete",
+    "body": {
+      "goodQuantity": 2
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "companies/1/manufacturing/production-runs",
+    "body": {
+      "bomId": 1,
+      "plannedQuantity": 2,
+      "status": "COMPLETED"
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/manufacturing/production-runs/2/release",
+    "body": {
+      "goodQuantity": 2
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/manufacturing/production-runs/2/start",
+    "body": {
+      "goodQuantity": 2
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/manufacturing/production-runs/2/complete",
+    "body": {
+      "goodQuantity": 2
+    },
+    "role": "fixture",
+    "status": 200
+  },
+  {
+    "path": "companies/1/manufacturing/production-runs/2/complete",
+    "body": {
+      "goodQuantity": 2
+    },
+    "role": "fixture",
+    "status": 400
+  },
+  {
+    "path": "companies/1/manufacturing/bom",
+    "body": {
+      "productId": 3,
+      "name": "Kit2",
+      "lines": [
+        {
+          "componentProductId": 2,
+          "quantity": 2,
+          "unitOfMeasure": "each"
+        }
+      ]
+    },
+    "role": "fixture",
+    "status": 201
+  },
+  {
+    "path": "companies/1/manufacturing/production-runs",
+    "body": {
+      "bomId": 2,
+      "plannedQuantity": 2
+    },
+    "role": "fixture",
+    "status": 201
+  }
+]

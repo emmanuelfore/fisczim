@@ -3,6 +3,7 @@ import { pgTable, text, serial, integer, boolean, timestamp, decimal, numeric, j
 import { relations, sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { customFieldValuesSchema, type CustomFieldValue } from "./invoice-custom-fields";
 
 // Users - Compatible with Supabase Auth
 export const users = pgTable("users", {
@@ -84,6 +85,7 @@ export const companies = pgTable("companies", {
   vatEnabled: boolean("vat_enabled").default(true),
   defaultPaymentTerms: text("default_payment_terms"),
   invoiceTerms: text("invoice_terms"), // Terms & conditions printed on invoices/quotations
+  defaultInvoiceNotes: text("default_invoice_notes"),
   correctionPeriodMonths: integer("correction_period_months").default(12), // Credit/debit note correction window
   fiscalDayStalenessHours: integer("fiscal_day_staleness_hours").default(24), // Hours before fiscal day considered stale
   bankDetails: text("bank_details"),
@@ -443,6 +445,7 @@ export type InsertCompanyAccessRole = z.infer<typeof insertCompanyAccessRoleSche
 
 // Customers
 export const customers = pgTable("customers", {
+  customFields: jsonb("custom_fields").$type<CustomFieldValue[]>().default([]),
   id: serial("id").primaryKey(),
   companyId: integer("company_id").references(() => companies.id).notNull(),
   name: text("name").notNull(),
@@ -1703,6 +1706,7 @@ export type InsertPriceAdjustment = z.infer<typeof insertPriceAdjustmentSchema>;
 
 // Invoices
 export const invoices = pgTable("invoices", {
+  customFields: jsonb("custom_fields").$type<CustomFieldValue[]>().default([]),
   id: serial("id").primaryKey(),
   companyId: integer("company_id").references(() => companies.id).notNull(),
   branchId: integer("branch_id").references(() => branches.id), // Nullable for migration
@@ -1807,6 +1811,7 @@ export const invoices = pgTable("invoices", {
 export const invoiceItems = pgTable("invoice_items", {
   id: serial("id").primaryKey(),
   invoiceId: integer("invoice_id").references(() => invoices.id).notNull(),
+  sourcePickListItemId: integer("source_pick_list_item_id").references((): AnyPgColumn => salesPickListItems.id),
   productId: integer("product_id").references(() => products.id),
   description: text("description").notNull(),
   quantity: decimal("quantity", { precision: 10, scale: 2 }).notNull(),
@@ -1944,6 +1949,8 @@ export const insertCompanySchema = insertCompanyBaseSchema.superRefine((data, ct
   }
 });
 export const insertCustomerSchema = createInsertSchema(customers).omit({ id: true, createdAt: true }).extend({
+  customFields: customFieldValuesSchema.optional(),
+  name: z.string().trim().min(1, "Customer name is required"),
   // Counterparty TINs are free text at the schema level (same as suppliers):
   // Lesotho imposes no format, and customers are often cross-border. ZIMRA's
   // 10-digit rule is enforced in the customer dialogs where the active
@@ -1961,6 +1968,7 @@ export const insertInvoiceSchema = createInsertSchema(invoices).omit({
   sourcePickListId: true,
   sourceQuotationId: true,
 }).extend({
+  customFields: customFieldValuesSchema.optional(),
   invoiceNumber: z.string().optional(),
   fiscalDayNo: z.number().int().optional(),
   fiscalCode: z.string().optional(),
@@ -1977,7 +1985,7 @@ export const insertInvoiceSchema = createInsertSchema(invoices).omit({
   isFiscalized: z.boolean().optional(),
 });
 // When creating an invoice, the invoiceId foreign key is added after the invoice record is created.
-export const insertInvoiceItemSchema = createInsertSchema(invoiceItems).omit({ id: true, invoiceId: true });
+export const insertInvoiceItemSchema = createInsertSchema(invoiceItems).omit({ id: true, invoiceId: true, sourcePickListItemId: true });
 
 // TYPES
 export type User = typeof users.$inferSelect;
@@ -2636,7 +2644,7 @@ export const inventoryTransactions = pgTable("inventory_transactions", {
 
   type: text("type").notNull(), // "STOCK_IN" (GRN), "STOCK_OUT" (Invoice), "ADJUSTMENT"
   quantity: decimal("quantity", { precision: 10, scale: 2 }).notNull(),
-  unitCost: decimal("unit_cost", { precision: 10, scale: 2 }),
+  unitCost: decimal("unit_cost", { precision: 16, scale: 6 }),
   totalCost: decimal("total_cost", { precision: 10, scale: 2 }),
 
   referenceType: text("reference_type"), // "GRN", "INVOICE", "MANUAL"
@@ -2705,6 +2713,7 @@ export const landedCostAllocations = pgTable("landed_cost_allocations", {
 }));
 
 export const goodsDeliveryNotes = pgTable("goods_delivery_notes", {
+  exchangeRate: decimal("exchange_rate", { precision: 16, scale: 6 }),
   id: serial("id").primaryKey(),
   companyId: integer("company_id").references(() => companies.id).notNull(),
   supplierId: integer("supplier_id").references(() => suppliers.id),
@@ -3192,7 +3201,7 @@ export const recipeItemsRelations = relations(recipeItems, ({ one }) => ({
 }));
 
 // Zod schemas for new tables
-export const insertSupplierSchema = createInsertSchema(suppliers).omit({ id: true, createdAt: true });
+export const insertSupplierSchema = createInsertSchema(suppliers).omit({ id: true, createdAt: true }).extend({name:z.string().trim().min(1,"Supplier name is required")});
 export type Supplier = typeof suppliers.$inferSelect;
 export type InsertSupplier = z.infer<typeof insertSupplierSchema>;
 
@@ -3777,6 +3786,7 @@ export const supplierInvoiceItems = pgTable("supplier_invoice_items", {
 });
 
 export const supplierPayments = pgTable("supplier_payments", {
+  exchangeRate: decimal("exchange_rate", { precision: 16, scale: 6 }),
   id: serial("id").primaryKey(),
   companyId: integer("company_id").references(() => companies.id).notNull(),
   supplierId: integer("supplier_id").references(() => suppliers.id).notNull(),
@@ -4071,7 +4081,18 @@ export const revenueContracts = pgTable("revenue_contracts", {
 // ==========================================
 // BANK RECONCILIATION
 // ==========================================
+export const costAllocationRules = pgTable("cost_allocation_rules", {
+  id: serial("id").primaryKey(),
+  companyId: integer("company_id").notNull().references(() => companies.id),
+  name: text("name").notNull(),
+  sourceAccountId: integer("source_account_id").notNull().references(() => accounts.id),
+  targets: jsonb("targets").$type<{accountId:number; basisPoints:number}[]>().notNull(),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, t => ({ companyName: unique().on(t.companyId, t.name) }));
+
 export const bankStatements = pgTable("bank_statements", {
+  currency: text("currency"), // null until a legacy statement is confirmed
   id: serial("id").primaryKey(),
   companyId: integer("company_id").references(() => companies.id).notNull(),
   accountId: integer("account_id").references(() => accounts.id).notNull(),
@@ -5013,6 +5034,8 @@ export const payrollCompanySettings = pgTable("payroll_company_settings", {
   payDay: integer("pay_day").default(25).notNull(),
   periodCutoffDay: integer("period_cutoff_day").default(20).notNull(),
   reminderDaysBefore: integer("reminder_days_before").default(7).notNull(),
+  setupCompletedAt: timestamp("setup_completed_at"),
+  statutoryProfile: jsonb("statutory_profile").$type<Record<string, string>>().default({}).notNull(),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 }, (table) => ({

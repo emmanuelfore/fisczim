@@ -1,3 +1,4 @@
+import type { CustomFieldValue } from "@shared/invoice-custom-fields";
 
 import { Document, Page, Text, View, StyleSheet, Image, Font } from "@react-pdf/renderer";
 import { format } from "date-fns";
@@ -311,13 +312,10 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
             )}
         </View>
     ) : null;
-    const isProforma = invoice.transactionType === 'ProformaInvoice';
-    const isQuotation = invoice.status === 'quote' && !isProforma;
-    const showHeader = !compact || logoGroup || showDualLogo || showHeaderQr || (invoice.fiscalCode && !isQuotation);
+    const isQuotation = invoice.status === 'quote';
+    const showHeader = !compact || logoGroup || showDualLogo || showHeaderQr || (invoice.fiscalCode && invoice.status !== 'quote');
 
-    const documentTitle = isProforma
-        ? "PRO FORMA INVOICE"
-        : isQuotation
+    const documentTitle = invoice.status === 'quote'
         ? "OFFICIAL QUOTATION"
         : (invoice.transactionType === 'CreditNote'
             ? "CREDIT NOTE"
@@ -362,7 +360,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                         {showHeaderQr && designerSettings.qrPlacement === "header-center" ? (
                             <Image style={{ width: 62, height: 62, marginBottom: 3 }} src={qrCodeUrl} />
                         ) : null}
-                        {invoice.fiscalCode && !isQuotation ? (
+                        {invoice.fiscalCode && invoice.status !== 'quote' ? (
                             <>
                                 <Text style={{ fontSize: 9, fontWeight: 700, color: '#1e293b', marginBottom: 1 }}>
                                     Verification Code: {verificationCode}
@@ -394,7 +392,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                     </Text>
                     <View style={{ width: 60, height: 2, backgroundColor: accentColor, marginTop: 5, marginBottom: 3 }} />
                     {!compact && <Text style={{ fontSize: 8, color: '#64748b' }}>
-                        {isProforma ? "Non-tax document · not valid for tax purposes" : isQuotation ? "Prepared quotation" : (invoice.fiscalCode ? `${fa.authorityShortName} fiscal document` : "Customer document")}
+                        {invoice.status === 'quote' ? "Prepared quotation" : (invoice.fiscalCode ? `${fa.authorityShortName} fiscal document` : "Customer document")}
                     </Text>}
                 </View>}
                 
@@ -416,8 +414,9 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                         <View style={styles.infoText}>
                             <Text>{company?.address}</Text>
                             <Text>{company?.city}, {company?.country}</Text>
-                            {!isProforma && <Text style={{ marginTop: 4 }}>TIN: {company?.tin}</Text>}
-                            {!isProforma && <Text>VAT No: {company?.vatNumber || "N/A"}</Text>}
+                            <Text style={{ marginTop: 4 }}>TIN: {company?.tin}</Text>
+                            <Text>VAT No: {company?.vatNumber || "N/A"}</Text>
+                            {company?.bpNumber?.trim() ? <Text>BP Number: {company.bpNumber.trim()}</Text> : null}
                             {company?.vendorNumber?.trim() ? (
                                 <Text>Vendor Number: {company.vendorNumber.trim()}</Text>
                             ) : null}
@@ -433,8 +432,9 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                                     <Text style={[styles.bold, { fontSize: 10, marginBottom: 2 }]}>{customer.name}</Text>
                                     <Text>{customer.address || "No Address"}</Text>
                                     <Text>{customer.city} {customer.country}</Text>
-                                    {!isProforma && <Text style={{ marginTop: 4 }}>TIN: {customer.tin || "N/A"}</Text>}
-                                    {!isProforma && <Text>VAT No: {customer.vatNumber || "N/A"}</Text>}
+                                    <Text style={{ marginTop: 4 }}>TIN: {customer.tin || "N/A"}</Text>
+                                    <Text>VAT No: {customer.vatNumber || "N/A"}</Text>
+                                    {customer.bpNumber?.trim() ? <Text>BP Number: {customer.bpNumber.trim()}</Text> : null}
                                     {customer.email ? <Text>Email: {customer.email}</Text> : null}
                                     {customer.phone ? <Text>Phone: {customer.phone}</Text> : null}
                                 </>
@@ -457,22 +457,22 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
                         <View style={{ width: '48%' }}>
                             <View style={styles.fiscalRow}>
-                                <Text style={styles.fiscalLabel}>{isQuotation ? "Quote No:" : "Invoice No:"}</Text>
+                                <Text style={styles.fiscalLabel}>{invoice.status === 'quote' ? "Quote No:" : "Invoice No:"}</Text>
                                 <Text style={styles.fiscalValue}>
-                                    {!isQuotation && invoice.receiptCounter !== null && invoice.receiptCounter !== undefined &&
+                                    {invoice.status !== 'quote' && invoice.receiptCounter !== null && invoice.receiptCounter !== undefined &&
                                         invoice.receiptGlobalNo !== null && invoice.receiptGlobalNo !== undefined
                                         ? `${invoice.receiptCounter}/${invoice.receiptGlobalNo}`
                                         : invoice.invoiceNumber}
                                 </Text>
                             </View>
                             <View style={styles.fiscalRow}>
-                                <Text style={styles.fiscalLabel}>{isQuotation ? "Reference No:" : "Customer Reference No:"}</Text>
+                                <Text style={styles.fiscalLabel}>{invoice.status === 'quote' ? "Reference No:" : "Customer Reference No:"}</Text>
                                 {/* For documents pushed by an external system (Palladium via
                                     FiscalBridge) the caller's number is the reference the
                                     customer holds; older rows only kept it in externalRef. */}
                                 <Text style={styles.fiscalValue}>{invoice.externalRef || invoice.invoiceNumber}</Text>
                             </View>
-                            {!isQuotation && !isProforma && (
+                            {invoice.status !== 'quote' && (
                                 <View style={styles.fiscalRow}>
                                     <Text style={styles.fiscalLabel}>Fiscal Day No:</Text>
                                     <Text style={styles.fiscalValue}>{invoice.fiscalDayNo || "N/A"}</Text>
@@ -486,17 +486,23 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                             ) : null}
                         </View>
                         <View style={{ width: '48%' }}>
+                            {(invoice.customFields || []).filter((field: CustomFieldValue) => field.value?.trim()).map((field: CustomFieldValue) => (
+                                <View key={field.key} style={styles.fiscalRow}>
+                                    <Text style={styles.fiscalLabel}>{field.label}:</Text>
+                                    <Text style={styles.fiscalValue}>{field.value}</Text>
+                                </View>
+                            ))}
                             <View style={styles.fiscalRow}>
                                 <Text style={styles.fiscalLabel}>Date:</Text>
                                 <Text style={styles.fiscalValue}>{format(new Date(invoice.issueDate), "dd/MM/yyyy")}</Text>
                             </View>
-                            {isQuotation && invoice.expiryDate && (
+                            {invoice.status === 'quote' && invoice.expiryDate && (
                                 <View style={styles.fiscalRow}>
                                     <Text style={styles.fiscalLabel}>Valid Until:</Text>
                                     <Text style={styles.fiscalValue}>{format(new Date(invoice.expiryDate), "dd/MM/yyyy")}</Text>
                                 </View>
                             )}
-                            {!isQuotation && !isProforma && (
+                            {invoice.status !== 'quote' && (
                                 <>
                                     <View style={styles.fiscalRow}>
                                         <Text style={styles.fiscalLabel}>Fiscal Device ID:</Text>
@@ -564,7 +570,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                                     <Text style={[styles.colExQty, styles.headerText]}>Qty</Text>
                                     <Text style={[styles.colExPrice, styles.headerText]}>Price</Text>
                                     <Text style={[styles.colExAmt, styles.headerText]}>Amount{"\n"}(excl.)</Text>
-                                    {!isProforma && <Text style={[styles.colExVat, styles.headerText]}>VAT</Text>}
+                                    <Text style={[styles.colExVat, styles.headerText]}>VAT</Text>
                                     <Text style={[styles.colExTotal, styles.headerText]}>Total{"\n"}(incl.)</Text>
                                 </>
                             ) : (
@@ -573,7 +579,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                                     <Text style={[styles.colDesc, styles.headerText]}>Description</Text>
                                     <Text style={[styles.colQty, styles.headerText]}>Qty</Text>
                                     <Text style={[styles.colPrice, styles.headerText]}>Price</Text>
-                                    {!isProforma && <Text style={[styles.colVat, styles.headerText]}>VAT</Text>}
+                                    <Text style={[styles.colVat, styles.headerText]}>VAT</Text>
                                     <Text style={[styles.colTotal, styles.headerText]}>Total{"\n"}(incl.)</Text>
                                 </>
                             )}
@@ -639,7 +645,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                                             <Text style={styles.colExQty}>{qty}</Text>
                                             <Text style={styles.colExPrice}>{displayPrice.toFixed(2)}</Text>
                                             <Text style={styles.colExAmt}>{displayAmtExcl.toFixed(2)}</Text>
-                                            {!isProforma && <Text style={styles.colExVat}>{isExempt ? "-" : (isZeroRated || vatAmt === 0 ? "0.00" : vatAmt.toFixed(2))}</Text>}
+                                            <Text style={styles.colExVat}>{isExempt ? "-" : (isZeroRated || vatAmt === 0 ? "0.00" : vatAmt.toFixed(2))}</Text>
                                             <Text style={styles.colExTotal}>{displayTotalIncl.toFixed(2)}</Text>
                                         </>
                                     ) : (
@@ -660,7 +666,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                                             </View>
                                             <Text style={styles.colQty}>{qty}</Text>
                                             <Text style={styles.colPrice}>{displayPrice.toFixed(2)}</Text>
-                                            {!isProforma && <Text style={styles.colVat}>{isExempt ? "-" : (isZeroRated || vatAmt === 0 ? "0.00" : vatAmt.toFixed(2))}</Text>}
+                                            <Text style={styles.colVat}>{isExempt ? "-" : (isZeroRated || vatAmt === 0 ? "0.00" : vatAmt.toFixed(2))}</Text>
                                             <Text style={styles.colTotal}>{displayTotalIncl.toFixed(2)}</Text>
                                         </>
                                     )}
@@ -708,7 +714,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                 {/* 5. Summary & Totals */}
                 <View style={styles.summarySection}>
                     {/* Tax Analysis */}
-                    {!isProforma && <View style={[styles.taxTable, { borderColor, borderRadius: radius }]}>
+                    <View style={[styles.taxTable, { borderColor, borderRadius: radius }]}>
                         <Text style={[styles.sectionTitle, { marginBottom: 6, color: accentColor }]}>Tax Analysis</Text>
                         <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: '#e2e8f0', paddingBottom: 2 }}>
                                 <Text style={{ fontSize: 8, width: '25%', color: '#64748b' }}>VAT %</Text>
@@ -770,7 +776,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                                     </View>
                                 ));
                             })()}
-                    </View>}
+                        </View>
 
                     {/* Totals */}
                     <View style={[styles.totalsBox, { borderColor, backgroundColor: sectionBg, borderRadius: radius }]}>
@@ -782,14 +788,14 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                         </View>
 
                         <View style={styles.totalRow}>
-                            <Text>{isProforma ? "Amount" : "Total (excl. tax)"}</Text>
+                            <Text>Total (excl. tax)</Text>
                             <Text>{invoiceAmount(invoice, invoice.subtotal).toFixed(2)}</Text>
                         </View>
 
-                        {!isProforma && <View style={styles.totalRow}>
+                        <View style={styles.totalRow}>
                             <Text>Total VAT</Text>
                             <Text>{invoiceAmount(invoice, invoice.taxAmount).toFixed(2)}</Text>
-                        </View>}
+                        </View>
 
                         <View style={styles.totalRow}>
                             <Text>Invoice total, {invoice.currency}</Text>
@@ -797,7 +803,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                         </View>
 
                         <View style={[styles.grandTotal, { borderTopColor: accentColor }]}>
-                            <Text>{isProforma ? "Pro forma amount" : `Total amount ${company?.vatRegistered ? "(incl. tax)" : ""}`}</Text>
+                            <Text>Total amount {company?.vatRegistered ? "(incl. tax)" : ""}</Text>
                             <Text>{formatCurrencyAmount(invoiceAmount(invoice, invoice.total), invoice.currency)}</Text>
                         </View>
                         {itemizedAgencyInvoice && [
@@ -855,7 +861,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                         <Text style={{ fontSize: 8, fontWeight: 700, color: accentColor, marginBottom: 4, textTransform: 'uppercase' }}>
                             {invoice.transactionType === 'CreditNote' || invoice.transactionType === 'DebitNote' 
                                 ? "REASON" 
-                                : (isQuotation ? "Terms & Conditions" : "Notes")}
+                                : (invoice.status === 'quote' ? "Terms & Conditions" : "Notes")}
                         </Text>
                         <Text style={{ fontSize: 9, color: '#475569' }}>{invoice.notes}</Text>
                     </View>
@@ -938,8 +944,8 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
                         {company?.phone ? ` | ${company.phone}` : ""}
                         {company?.email ? ` | ${company.email}` : ""}
                     </Text>
-                    <Text style={{ fontSize: 7, color: (invoice.fiscalCode || !company?.vatRegistered || isProforma) ? '#94a3b8' : '#b45309', textAlign: 'center' }}>
-                        {isProforma ? "PRO FORMA — NOT VALID FOR TAX PURPOSES" : (invoice.fiscalCode || !company?.vatRegistered) ? "Thank you for your business." : "PROFORMA - NOT VALID FOR TAX PURPOSES"}
+                    <Text style={{ fontSize: 7, color: (invoice.fiscalCode || !company?.vatRegistered) ? '#94a3b8' : '#b45309', textAlign: 'center' }}>
+                        {(invoice.fiscalCode || !company?.vatRegistered) ? "Thank you for your business." : "PROFORMA - NOT VALID FOR TAX PURPOSES"}
                     </Text>
                 </View>
 

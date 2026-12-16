@@ -1,3 +1,4 @@
+import { InvoiceFieldSettings } from "./invoice-field-settings";
 import {
   Card,
   CardContent,
@@ -379,6 +380,7 @@ export function OrganizationProfile({
           </Card>
         </div>
       </div>
+      <InvoiceFieldSettings formData={formData} setFormData={setFormData} />
     </div>
   );
 }

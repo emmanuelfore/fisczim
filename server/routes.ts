@@ -1,5 +1,7 @@
-import { isHrPermission, isHrRole } from "../shared/hr-access";
-import { creditCollectionInput, validateCreditCollection, creditCollectionShiftNote } from "./lib/pos-credit.js";
+import * as accountingOps from "./lib/accounting-operations.js";
+import { documentRate } from "./lib/document-rate.js";
+import { assertAllocation, isMoney } from "../shared/settlement.js";
+import { getAdjustmentNoteReasonError } from "../shared/adjustment-note.js";
 
 import express, { type Express } from "express";
 import * as XLSX from "xlsx";
@@ -452,6 +454,7 @@ export async function registerRoutes(
       customerId?: number | string | null;
       asOf?: Date;
       priceExchangeRate?: number;
+      preserveSubmittedUnitPrice?: boolean;
       vatRegistered?: boolean;
       allowManualPriceOverride?: boolean;
       declared?: { discountAmount?: unknown };
@@ -527,7 +530,7 @@ export async function registerRoutes(
           raw?.unitPrice !== null && raw?.unitPrice !== "";
         const isManualPriceOverride = options.allowManualPriceOverride &&
           hasRequestedUnitPrice && Number.isFinite(requestedUnitPrice) &&
-          Math.abs(requestedUnitPrice - resolvedDocumentUnitPrice) > 0.01;
+          (options.preserveSubmittedUnitPrice || Math.abs(requestedUnitPrice - resolvedDocumentUnitPrice) > 0.01);
         // The invoice form supports editable line prices. Keep those entered
         // document-currency prices while still computing every total on-server.
         unitPrice = roundMoney(isManualPriceOverride ? requestedUnitPrice : resolvedDocumentUnitPrice);
@@ -864,7 +867,7 @@ export async function registerRoutes(
         locations.find((item: any) => item.type === "WAREHOUSE" && !item.branchId);
     }
 
-    if (!location) throw new Error("Inventory location not found.");
+    if (!location || !location.isActive || location.code==="IN-TRANSIT") throw new Error("Choose an active stock location outside transit.");
     if (location.companyId !== companyId) throw new Error("Inventory location does not belong to this company.");
     return location;
   };
@@ -882,54 +885,7 @@ export async function registerRoutes(
     return Number(stock?.stockLevel || 0);
   };
 
-  const adjustStockAtInventoryLocation = async (
-    tx: any,
-    productId: number,
-    quantityDelta: number,
-    location: any,
-    options?: { skipGlobalUpdate?: boolean }
-  ) => {
-    const [stock] = await tx
-      .select()
-      .from(inventoryLocationStocks)
-      .where(and(eq(inventoryLocationStocks.locationId, location.id), eq(inventoryLocationStocks.productId, productId)))
-      .limit(1);
-    const next = Number(stock?.stockLevel || 0) + quantityDelta;
-    const nextText = next.toString();
-
-    if (stock) {
-      await tx
-        .update(inventoryLocationStocks)
-        .set({
-          stockLevel: nextText,
-          availableQuantity: nextText,
-          updatedAt: new Date(),
-        })
-        .where(eq(inventoryLocationStocks.id, stock.id));
-    } else {
-      await tx.insert(inventoryLocationStocks).values({
-        locationId: location.id,
-        productId,
-        stockLevel: nextText,
-        reservedQuantity: "0",
-        availableQuantity: nextText,
-      });
-    }
-
-    if (!options?.skipGlobalUpdate) {
-      if (location.branchId) {
-        await adjustStockAtLocation(tx, productId, quantityDelta, location.branchId);
-      } else if (location.type === "WAREHOUSE") {
-        await adjustStockAtLocation(tx, productId, quantityDelta, null);
-      }
-    } else {
-      if (location.branchId) {
-        await adjustStockAtLocation(tx, productId, quantityDelta, location.branchId);
-      }
-    }
-
-    return next;
-  };
+  const adjustStockAtInventoryLocation = (await import("./lib/location-stock.js")).adjustLocationStock;
 
   const ensureTransitLocation = async (tx: any, companyId: number) => {
     let [location] = await tx
@@ -964,11 +920,6 @@ export async function registerRoutes(
     const shiftInvoices = await db.select().from(invoices)
       .where(and(eq(invoices.shiftId, shiftId), eq(invoices.companyId, companyId)));
     const transactions = await getShiftTransactions(shiftId, companyId);
-    const creditCollections = await db.select().from(payments).where(and(
-      eq(payments.companyId, companyId), eq(payments.notes, creditCollectionShiftNote(shiftId))
-    ));
-    const cashCollections = creditCollections.filter(p => p.paymentMethod === "CASH");
-    const creditCashReceived = cashCollections.reduce((sum, p) => sum + Number(p.amount), 0);
     const companyBaseCurrency = await db.query.currencies.findFirst({
       where: and(eq(currencies.companyId, shift.companyId), eq(currencies.isBase, true))
     });
@@ -983,7 +934,7 @@ export async function registerRoutes(
     const cashSales = shiftInvoices
       .filter((inv: any) => String(inv.paymentMethod || "CASH").toUpperCase() === "CASH")
       .reduce((sum, inv: any) => sum + invoiceSign(inv) * Number(inv.total || 0), 0);
-    const expectedCash = Number(shift.openingBalance || 0) + cashSales + creditCashReceived - totalPayouts - totalDrops;
+    const expectedCash = Number(shift.openingBalance || 0) + cashSales - totalPayouts - totalDrops;
     const actualCash = shift.actualCash == null ? null : Number(shift.actualCash);
     const variance = actualCash == null ? null : actualCash - expectedCash;
     const salesByPaymentMethod = shiftInvoices.reduce((acc: Record<string, number>, inv: any) => {
@@ -996,7 +947,6 @@ export async function registerRoutes(
     const cashSinceLastTx = shiftInvoices
       .filter((inv: any) => String(inv.paymentMethod || "CASH").toUpperCase() === "CASH" && new Date(inv.issueDate) > lastTxTime)
       .reduce((sum, inv: any) => sum + invoiceSign(inv) * Number(inv.total || 0), 0);
-    const creditCashSinceLastTx = cashCollections.filter(p => new Date(p.paymentDate) > lastTxTime).reduce((sum, p) => sum + Number(p.amount), 0);
     const totalsByCurrency: Record<string, any> = {};
 
     const baseCurr = companyBaseCurrency?.code || "USD";
@@ -1041,13 +991,6 @@ export async function registerRoutes(
       totalsByCurrency[curr].salesByPaymentMethod[method] = (totalsByCurrency[curr].salesByPaymentMethod[method] || 0) + sign * amount;
     });
 
-    creditCollections.forEach(p => {
-      const curr = p.currency || baseCurr;
-      totalsByCurrency[curr] ||= { currency: curr, totalSales: 0, cashSales: 0, refundTotal: 0, salesByPaymentMethod: {}, totalPayouts: 0, totalDrops: 0, openingBalance: 0, expectedCash: 0 };
-      totalsByCurrency[curr].creditCollections = (totalsByCurrency[curr].creditCollections || 0) + Number(p.amount);
-      if (p.paymentMethod === "CASH") totalsByCurrency[curr].expectedCash += Number(p.amount);
-    });
-
     return {
       shiftId,
       status: shift.status,
@@ -1061,10 +1004,9 @@ export async function registerRoutes(
       totalPayouts: totalPayouts.toFixed(2),
       totalDrops: totalDrops.toFixed(2),
       cashSales: cashSales.toFixed(2),
-      creditCollections: creditCollections.reduce((sum, p) => sum + Number(p.amount), 0).toFixed(2),
       expectedCash: expectedCash.toFixed(2),
       variance: variance == null ? null : variance.toFixed(2),
-      cashSinceLastTx: (cashSinceLastTx + creditCashSinceLastTx).toFixed(2),
+      cashSinceLastTx: cashSinceLastTx.toFixed(2),
       lastTxTime: lastTx ? lastTx.createdAt : null,
       salesByPaymentMethod,
       currency: shiftInvoices[0]?.currency || companyBaseCurrency?.code || "USD",
@@ -2139,7 +2081,7 @@ export async function registerRoutes(
       const suppImportIsSuperAdmin = !!(req as any).user?.isSuperAdmin;
       if (!suppImportIsSuperAdmin) {
         const { userHasPermission } = await import("./lib/permissions.js");
-        const canImport = await userHasPermission(suppImportUserId, targetCompanyId, "nav.inventory");
+        const canImport = await userHasPermission(suppImportUserId, targetCompanyId, "purchasing.supplier.approve.direct");
         if (!canImport) {
           return res.status(403).json({ message: "You do not have permission to import suppliers" });
         }
@@ -2200,7 +2142,7 @@ export async function registerRoutes(
           await storage.createSupplier({
             ...validated,
             companyId: targetCompanyId
-          });
+          },suppImportUserId);
           results.success++;
         } catch (err: any) {
           results.failed++;
@@ -3040,7 +2982,7 @@ export async function registerRoutes(
         "address", "city", "country", "currency", "phone", "email",
         "website", "logoUrl", "logo", "primaryColor", "branchName", "invoiceTemplate",
         "bankName", "accountName", "accountNumber", "branchCode", "bankDetails",
-        "defaultPaymentTerms", "invoiceTerms",
+        "defaultPaymentTerms", "invoiceTerms", "defaultInvoiceNotes",
         "fiscalProvider", "lekukaGatewayUrl",
         "emailSettings", "posSettings", "accountingSettings",
         "inventoryValuationMethod", "restaurantSettings", "pharmacySettings",
@@ -5352,20 +5294,6 @@ export async function registerRoutes(
   });
 
   // 2. Add User
-  app.use("/api/companies/:companyId/users", requireAuthOrApiKey, async (req, res, next) => {
-    if (req.hostname !== "payroll.fiscalstack.co.zw" || !["POST", "PATCH"].includes(req.method)) return next();
-    try {
-      if (req.body.role || req.body.ownerGroupScope !== undefined) return res.status(403).json({ message: "Platform roles cannot be assigned from Payroll" });
-      const roleId = req.method === "POST" ? req.body.roleId : req.body.accessRoleId;
-      if (req.method === "POST" || roleId !== undefined) {
-        const [role] = await db.select().from(companyRoles).where(and(eq(companyRoles.id, Number(roleId) || 0), eq(companyRoles.companyId, Number(req.params.companyId)))).limit(1);
-        const permissions = role ? await storage.getRolePermissions(role.id) : [];
-        if (!role || !isHrRole({ ...role, permissions })) return res.status(400).json({ message: "Choose an HR-only role before assigning this user" });
-      }
-      next();
-    } catch { res.status(500).json({ message: "Could not validate HR access" }); }
-  });
-
   app.post("/api/companies/:companyId/users", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
@@ -5385,7 +5313,7 @@ export async function registerRoutes(
       const me = companyUsersList.find(u => u.id === userId);
       const isSuperAdmin = (req as any).user?.isSuperAdmin;
 
-      if (!isSuperAdmin && (!me || (me.role !== 'owner' && me.role !== 'admin' && !(await userHasPermission(userId, companyId, 'users.manage', false))))) {
+      if (!isSuperAdmin && (!me || (me.role !== 'owner' && me.role !== 'admin'))) {
         return res.status(403).json({ message: "Insufficient permissions" });
       }
 
@@ -6991,6 +6919,9 @@ export async function registerRoutes(
         items: parsedItems
       };
 
+      const reasonError = getAdjustmentNoteReasonError(invoiceData.transactionType, invoiceData.notes);
+      if (reasonError) return res.status(422).json(formatRevMaxResponse("0", reasonError, {}, company));
+
       let invoice = await storage.createInvoice(invoiceData);
 
       // storage.createInvoice always draws a number from the company sequence.
@@ -7257,6 +7188,9 @@ export async function registerRoutes(
         items: parsedItems
       };
 
+      const reasonError = getAdjustmentNoteReasonError(invoiceData.transactionType, invoiceData.notes);
+      if (reasonError) return res.status(422).json(formatRevMaxResponse("0", reasonError, {}, company));
+
       let invoice = await storage.createInvoice(invoiceData);
 
       // Keep the caller's number — storage draws its own sequence by default.
@@ -7460,8 +7394,6 @@ export async function registerRoutes(
     }
   });
 
-  const isPayrollSurface = (req: any) => req.hostname === "payroll.fiscalstack.co.zw";
-  // Apply before role/user handlers, including validation before any mutation.
   app.get("/api/companies/:companyId/access-roles", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
@@ -7491,7 +7423,7 @@ export async function registerRoutes(
         });
       }
 
-      res.json(isPayrollSurface(req) ? result.filter(isHrRole) : result);
+      res.json(result);
     } catch (err: any) {
       res.status(500).json({ message: err.message || "Failed to list access roles" });
     }
@@ -7501,7 +7433,7 @@ export async function registerRoutes(
     try {
       const companyId = Number(req.params.companyId);
       const currentRole = await storage.getCompanyUserRole((req as any).user.id, companyId);
-      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin" && !(await userHasPermission((req as any).user.id, companyId, "roles.manage", false))) {
+      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin") {
         return res.status(403).json({ message: "Insufficient permissions" });
       }
 
@@ -7511,9 +7443,6 @@ export async function registerRoutes(
         permissions: z.array(z.string()).default([]),
       }).parse(req.body);
 
-      if (isPayrollSurface(req) && body.permissions.some(p => !isHrPermission(p))) {
-        return res.status(400).json({ message: "Payroll roles can only contain HR permissions" });
-      }
       // Drop unknown/stale permission keys (e.g. legacy keys no longer in the
       // catalog) instead of failing the whole save.
       body.permissions = body.permissions.filter((p) => ALL_PERMISSION_KEYS.includes(p));
@@ -7530,7 +7459,7 @@ export async function registerRoutes(
       const companyId = Number(req.params.companyId);
       const roleId = Number(req.params.roleId);
       const currentRole = await storage.getCompanyUserRole((req as any).user.id, companyId);
-      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin" && !(await userHasPermission((req as any).user.id, companyId, "roles.manage", false))) {
+      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin") {
         return res.status(403).json({ message: "Insufficient permissions" });
       }
 
@@ -7545,13 +7474,6 @@ export async function registerRoutes(
         body.permissions = body.permissions.filter((p) => ALL_PERMISSION_KEYS.includes(p));
       }
 
-      if (isPayrollSurface(req)) {
-        const [existing] = await db.select().from(companyRoles).where(and(eq(companyRoles.id, roleId), eq(companyRoles.companyId, companyId))).limit(1);
-        const permissions = await storage.getRolePermissions(roleId);
-        if (!existing || !isHrRole({ ...existing, permissions }) || body.permissions?.some(p => !isHrPermission(p))) {
-          return res.status(403).json({ message: "Only HR roles can be edited from Payroll" });
-        }
-      }
       const updated = await storage.updateCompanyRole(roleId, companyId, body);
       res.json(updated);
     } catch (err: any) {
@@ -7564,14 +7486,10 @@ export async function registerRoutes(
       const companyId = Number(req.params.companyId);
       const roleId = Number(req.params.roleId);
       const currentRole = await storage.getCompanyUserRole((req as any).user.id, companyId);
-      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin" && !(await userHasPermission((req as any).user.id, companyId, "roles.manage", false))) {
+      if (!(req as any).user?.isSuperAdmin && currentRole !== "owner" && currentRole !== "admin") {
         return res.status(403).json({ message: "Insufficient permissions" });
       }
 
-      if (isPayrollSurface(req)) {
-        const role = await storage.getCompanyRole(roleId, companyId);
-        if (!role || !isHrRole(role)) return res.status(403).json({ message: "Only HR roles can be deleted from Payroll" });
-      }
       await storage.deleteCompanyRole(roleId, companyId);
       res.sendStatus(204);
     } catch (err: any) {
@@ -8067,7 +7985,7 @@ export async function registerRoutes(
       const supplier = await storage.createSupplier({
         ...input,
         companyId
-      });
+      },(req.user as any).id);
       res.status(201).json(supplier);
     } catch (err: any) {
       console.error("Create Supplier Error:", err);
@@ -8083,8 +8001,9 @@ export async function registerRoutes(
       if (!existing) return res.status(404).json({ message: "Supplier not found" });
       const hasAccess = await checkCompanyAccess(storage, req.user, existing.companyId);
       if (!hasAccess) return res.status(403).json({ message: "Forbidden" });
+      if(!(await requireAccountingPermission(req,res,existing.companyId,"purchasing.supplier.create"))) return;
       const data = insertSupplierSchema.omit({ companyId: true }).partial().parse(req.body);
-      const updated = await storage.updateSupplier(id, data);
+      const updated = await storage.updateSupplier(id, data,(req.user as any).id);
       res.json(updated);
     } catch (err: any) {
       console.error("Update Supplier Error:", err);
@@ -8438,45 +8357,49 @@ export async function registerRoutes(
       if (order.status === "CANCELLED") {
         return res.status(409).json({ message: "Cancelled purchase orders cannot be received." });
       }
-      await assertPurchaseOrderAvailable(db, order.companyId, id);
+      const result = await db.transaction(async tx => {
+        // Serialize competing conversions before reading open drafts and remaining quantities.
+        const [locked] = await tx.select().from(purchaseOrders)
+          .where(and(eq(purchaseOrders.id,id),eq(purchaseOrders.companyId,order.companyId))).for("update");
+        if (!locked) throw new Error("Purchase order no longer available");
+        await assertPurchaseOrderAvailable(tx, order.companyId, id);
 
-      const [existing] = await db
-        .select()
-        .from(goodsDeliveryNotes)
-        .where(and(
-          eq(goodsDeliveryNotes.purchaseOrderId, id),
-          ne(goodsDeliveryNotes.status, "CANCELLED"),
-        ))
-        .orderBy(desc(goodsDeliveryNotes.createdAt))
-        .limit(1);
+        const [existing] = await tx
+          .select()
+          .from(goodsDeliveryNotes)
+          .where(and(
+            eq(goodsDeliveryNotes.purchaseOrderId, id),
+            eq(goodsDeliveryNotes.companyId,order.companyId),
+          ))
+          .orderBy(desc(goodsDeliveryNotes.id))
+          .limit(1);
 
-      if (existing) {
-        return res.status(200).json({
-          message: "A receiving document already exists for this purchase order.",
-          gdn: existing,
-        });
-      }
+        if (existing?.status === "DRAFT") {
+          return {created:false,gdn:existing};
+        }
 
-      const orderItems = await db
-        .select()
-        .from(purchaseOrderItems)
-        .where(eq(purchaseOrderItems.purchaseOrderId, id))
-        .orderBy(asc(purchaseOrderItems.id));
+        const allOrderItems = await tx
+          .select()
+          .from(purchaseOrderItems)
+          .where(eq(purchaseOrderItems.purchaseOrderId, id))
+          .orderBy(asc(purchaseOrderItems.id));
 
-      if (!orderItems.length) {
-        return res.status(400).json({ message: "Purchase order has no items to receive." });
-      }
-      await assertReceiptWithinPurchaseOrder(db, order.companyId, id, orderItems);
+        const orderItems = allOrderItems.map(line=>({...line,
+          quantity:(Number(line.quantity)-Number(line.quantityReceived || 0)).toFixed(4)
+        })).filter(line=>Number(line.quantity)>0);
+        if (!orderItems.length) {
+          throw new Error("Purchase order has no items to receive.");
+        }
+        await assertReceiptWithinPurchaseOrder(tx, order.companyId, id, orderItems);
 
-      const result = await db.transaction(async (tx) => {
         const [gdn] = await tx.insert(goodsDeliveryNotes).values({
-          companyId: order.companyId,
-          supplierId: order.supplierId,
-          purchaseOrderId: order.id,
-          gdnNumber: `GRV-DRAFT-${order.poNumber}`,
+          companyId: locked.companyId,
+          supplierId: locked.supplierId,
+          purchaseOrderId: locked.id,
+          gdnNumber: `GRV-DRAFT-${locked.poNumber}${existing ? '-' + existing.id : ''}`,
           status: "DRAFT",
-          notes: `Created from PO ${order.poNumber}`,
-          currency: order.currency || "USD",
+          notes: `Created from PO ${locked.poNumber}`,
+          currency: locked.currency || "USD",
           createdBy: (req.user as any)?.id || null,
         }).returning();
 
@@ -8490,15 +8413,12 @@ export async function registerRoutes(
           notes: item.notes || null,
         })));
 
-        await tx
-          .update(purchaseOrders)
-          .set({ status: "SENT", updatedAt: new Date() })
-          .where(and(eq(purchaseOrders.id, order.id), eq(purchaseOrders.status, "DRAFT")));
-
-        return gdn;
+        return {created:true,gdn};
       });
-
-      res.status(201).json({ message: "Draft GRV created from purchase order.", gdn: result });
+      res.status(result.created ? 201 : 200).json({
+        message: result.created ? "Draft GRV created from purchase order." : "A receiving document already exists for this purchase order.",
+        gdn:result.gdn,
+      });
     } catch (err: any) {
       const duplicate = String(err?.message || "").includes("goods_delivery_notes_company_gdn_number_idx");
       res.status(duplicate ? 409 : 400).json({
@@ -8681,6 +8601,7 @@ export async function registerRoutes(
   app.get("/api/companies/:companyId/purchase-returns", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
+      if (!(await assertRowCompanyAccess(req,res,companyId))) return;
       const rows = await db
         .select({
           id: purchaseReturns.id,
@@ -8693,6 +8614,7 @@ export async function registerRoutes(
           goodsDeliveryNoteId: purchaseReturns.goodsDeliveryNoteId,
           gdnNumber: goodsDeliveryNotes.gdnNumber,
           returnNumber: purchaseReturns.returnNumber,
+          createdBy: purchaseReturns.createdBy,
           status: purchaseReturns.status,
           reason: purchaseReturns.reason,
           notes: purchaseReturns.notes,
@@ -8736,6 +8658,7 @@ export async function registerRoutes(
             goodsDeliveryNoteId: row.goodsDeliveryNoteId,
             gdnNumber: row.gdnNumber,
             returnNumber: row.returnNumber,
+            createdBy: row.createdBy,
             status: row.status,
             reason: row.reason,
             notes: row.notes,
@@ -8777,6 +8700,7 @@ export async function registerRoutes(
   app.post("/api/companies/:companyId/purchase-returns", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
+      if (!(await requireAccountingPermission(req,res,companyId,"purchasing.po.request"))) return;
       const payload = z.object({
         supplierId: z.coerce.number().int().positive(),
         branchId: z.coerce.number().int().positive().optional().nullable(),
@@ -8795,11 +8719,20 @@ export async function registerRoutes(
         })).min(1),
       }).parse(req.body);
 
+      if (!(await assertRowCompanyAccess(req,res,companyId))) return;
+      if (!payload.goodsDeliveryNoteId || payload.items.some(i=>!i.productId)) {
+        return res.status(400).json({message:"Select a confirmed receipt and its stock items"});
+      }
       const returnNumber = payload.returnNumber?.trim() || `PR-${format(new Date(), "yyyyMMdd-HHmmss")}`;
       const returnDoc = await db.transaction(async (tx) => {
         // Validate against original GRV if provided
         if (payload.goodsDeliveryNoteId) {
-          const grvItems = await tx.select().from(goodsDeliveryNoteItems).where(eq(goodsDeliveryNoteItems.gdnId, payload.goodsDeliveryNoteId));
+          const [receipt] = await tx.select().from(goodsDeliveryNotes).where(and(
+            eq(goodsDeliveryNotes.id, payload.goodsDeliveryNoteId), eq(goodsDeliveryNotes.companyId, companyId),
+            eq(goodsDeliveryNotes.supplierId, payload.supplierId)
+          )).for("update");
+          if (!receipt || receipt.status !== "CONFIRMED") throw new Error("Select a confirmed receipt for this supplier");
+          const grvItems = await tx.select().from(goodsDeliveryNoteItems).where(eq(goodsDeliveryNoteItems.gdnId, payload.goodsDeliveryNoteId)).for("update");
           
           // Get other returns for the same GRV
           const otherReturns = await tx.select({
@@ -8826,9 +8759,14 @@ export async function registerRoutes(
             if (!grvItem) {
               throw new Error(`Product is not part of the selected GRV.`);
             }
-            const grvReceivedQty = Number(grvItem.quantityReceived || 0);
+            if (grvItem.unitCost == null || Number(grvItem.unitCost) !== Number(item.unitCost)) {
+              throw new Error("Return cost must match the original receipt");
+            }
+            const grvReceivedQty = grvItems.filter(g=>g.productId===item.productId && Number(g.unitCost)===Number(item.unitCost))
+              .reduce((sum,g)=>sum+Number(g.quantityAccepted ?? g.quantityReceived ?? 0),0);
             const alreadyReturned = returnedMap[item.productId] || 0;
             const currentReturnQty = Number(item.quantity);
+            returnedMap[item.productId] = alreadyReturned + currentReturnQty;
 
             if (currentReturnQty + alreadyReturned > grvReceivedQty) {
               throw new Error(`Cannot return ${currentReturnQty} units. Already returned: ${alreadyReturned}. Received: ${grvReceivedQty}.`);
@@ -8843,7 +8781,7 @@ export async function registerRoutes(
           purchaseOrderId: payload.purchaseOrderId || null,
           goodsDeliveryNoteId: payload.goodsDeliveryNoteId || null,
           returnNumber,
-          status: payload.status || "DRAFT",
+          status: "DRAFT",
           reason: payload.reason || null,
           notes: payload.notes || null,
           createdBy: (req.user as any)?.id,
@@ -8871,6 +8809,22 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/purchase-returns/:id/reverse", requireAuth, async (req,res) => {
+    try {
+      const id=z.coerce.number().int().positive().parse(req.params.id);
+      const {reason}=z.object({reason:z.string().trim().min(5).max(300),stockReceived:z.literal(true)}).parse(req.body);
+      const [doc]=await db.select().from(purchaseReturns).where(eq(purchaseReturns.id,id));
+      if(!doc) return res.status(404).json({message:"Purchase return not found"});
+      if(!(await assertRowCompanyAccess(req,res,doc.companyId))) return;
+      if(!(await requireAccountingPermission(req,res,doc.companyId,"accounting.journal.reverse"))) return;
+      if(!(await requireAccountingPermission(req,res,doc.companyId,"purchasing.po.approve"))) return;
+      const {reverseReturn}=await import("./lib/return-reversal.js");
+      res.json(await reverseReturn(doc.companyId,id,(req.user as any).id,reason));
+    } catch(error:any) {
+      res.status(error instanceof z.ZodError?400:409).json({message:error.message});
+    }
+  });
+
   app.patch("/api/purchase-returns/:id/status", requireAuth, async (req, res) => {
     try {
       const id = Number(req.params.id);
@@ -8884,6 +8838,15 @@ export async function registerRoutes(
 
       // Enforce status transition stages: DRAFT -> APPROVED -> SHIPPED -> COMPLETED
       const currentStatus = existing.status;
+      const action = status==="SHIPPED" ? "stock.transfer" : status==="COMPLETED" ? "accounting.bills.post"
+        : status==="APPROVED" || currentStatus==="APPROVED" ? "purchasing.po.approve" : "purchasing.po.request";
+      if (!(await requireAccountingPermission(req,res,existing.companyId,action))) return;
+      if (status === "APPROVED") {
+        if (existing.createdBy === (req.user as any).id) return res.status(403).json({message:"A different user must approve this return"});
+      }
+      if (status === "CANCELLED" && !["DRAFT","APPROVED"].includes(currentStatus)) {
+        return res.status(409).json({message:"Shipped or completed returns require a linked reversal"});
+      }
       if (status !== "CANCELLED") {
         if (currentStatus === "DRAFT" && status !== "APPROVED") {
           return res.status(400).json({ message: "A draft purchase return must first be Approved." });
@@ -8900,6 +8863,8 @@ export async function registerRoutes(
       }
 
       const updated = await db.transaction(async (tx) => {
+        const [locked] = await tx.select().from(purchaseReturns).where(eq(purchaseReturns.id,id)).for("update");
+        if (!locked || locked.status !== currentStatus || locked.updatedAt?.getTime()!==existing.updatedAt?.getTime()) throw new Error("Return status changed. Refresh and try again.");
         const [ret] = await tx.update(purchaseReturns)
           .set({ status, updatedAt: new Date() })
           .where(eq(purchaseReturns.id, id))
@@ -8922,6 +8887,8 @@ export async function registerRoutes(
             subtotalAmount += qty * price;
           }
 
+          if (!items.length || items.some(i=>!i.productId || Number(i.unitCost)<=0 || Number(i.quantity)<=0 ||
+            !productsInfo.some(p=>p.companyId===existing.companyId && p.id===i.productId))) throw new Error("Return requires priced stock belonging to this company");
           // Decrement physical stock on SHIPPED
           const { recordAdjustment } = await import("./lib/inventory.js");
           for (const item of items) {
@@ -8931,6 +8898,7 @@ export async function registerRoutes(
                 quantity: -Number(item.quantity),
                 type: "ADJUSTMENT",
                 notes: `Purchase Return ${existing.returnNumber} shipping`,
+                purchaseReturnId:id,returnCost:Number(item.unitCost),branchId:existing.branchId ?? undefined,
                 userId: (req.user as any)?.id,
               }, tx);
             }
@@ -8969,17 +8937,39 @@ export async function registerRoutes(
             : [];
 
           let matchedInvoice = null;
-          if (existing.purchaseOrderId) {
-            const [invoice] = await tx.select()
+          if (existing.goodsDeliveryNoteId || existing.purchaseOrderId) {
+            const matches = await tx.select()
               .from(supplierInvoices)
               .where(and(
-                eq(supplierInvoices.purchaseOrderId, existing.purchaseOrderId),
-                eq(supplierInvoices.companyId, existing.companyId)
-              ))
-              .limit(1);
-            matchedInvoice = invoice;
+                existing.goodsDeliveryNoteId ? eq(supplierInvoices.referenceGdnId, existing.goodsDeliveryNoteId)
+                  : eq(supplierInvoices.purchaseOrderId, existing.purchaseOrderId!),
+                eq(supplierInvoices.supplierId,existing.supplierId),
+                eq(supplierInvoices.transactionType,"Invoice"),
+                eq(supplierInvoices.companyId, existing.companyId),
+                sql`lower(${supplierInvoices.status}) not in ('draft','cancelled','void','rejected','pending_approval')`
+              )).for("update");
+            if(matches.length>1) throw new Error("Multiple bills match this receipt. Reconcile the split before generating a credit.");
+            matchedInvoice = matches[0];
+          }
+          if(!matchedInvoice) throw new Error("Match the receipt to a posted supplier bill before generating a credit");
+          if(Number(matchedInvoice.exchangeRate ?? 1)!==1 || matchedInvoice.currency!==baseCurrencyOf(await storage.getCompany(existing.companyId))) {
+            throw new Error("Foreign currency return requires exchange rate reconciliation before credit");
+          }
+          const credited=await tx.select({line:supplierInvoiceItems}).from(supplierInvoiceItems)
+            .innerJoin(supplierInvoices,eq(supplierInvoiceItems.supplierInvoiceId,supplierInvoices.id))
+            .where(and(eq(supplierInvoices.companyId,existing.companyId),eq(supplierInvoices.referenceInvoiceId,matchedInvoice.id),
+              eq(supplierInvoices.transactionType,"CreditNote"),ne(supplierInvoices.status,"cancelled")));
+          const applied=new Map<number,{qty:number,tax:number}>();
+          for(const {line} of credited) {
+            if(!line.productId) continue;
+            const used=applied.get(line.productId)??{qty:0,tax:0};
+            applied.set(line.productId,{qty:used.qty+Number(line.quantity),tax:used.tax+Math.round(Number(line.taxAmount)*100)});
           }
 
+          const originalLines = matchedInvoice ? await tx.select().from(supplierInvoiceItems)
+            .where(eq(supplierInvoiceItems.supplierInvoiceId,matchedInvoice.id)) : [];
+          const acceptedLines = existing.goodsDeliveryNoteId ? await tx.select().from(goodsDeliveryNoteItems)
+            .where(eq(goodsDeliveryNoteItems.gdnId,existing.goodsDeliveryNoteId)) : [];
           let subtotalAmount = 0;
           let taxAmount = 0;
           const lineItems = items.map((item) => {
@@ -8988,8 +8978,22 @@ export async function registerRoutes(
             const price = Number(item.unitCost);
             const lineSubtotal = qty * price;
             
-            const taxRate = Number(product?.taxRate || 0);
-            const lineTax = lineSubtotal * (taxRate / 100);
+            const sources=originalLines.filter(line=>line.productId===item.productId);
+            const source=sources[0];
+            const accepted = acceptedLines.find(line=>line.productId===item.productId);
+            if(!source || !item.productId || sources.some(l=>Number(l.unitPrice)!==price ||
+              l.taxTypeId!==source.taxTypeId || Number(l.taxRate)!==Number(source.taxRate) || l.isRecoverable!==source.isRecoverable))
+              throw new Error("Reconcile the item price and tax treatment against the source bill");
+            const billed=sources.reduce((n,l)=>n+Number(l.quantity),0);
+            const taxCents=sources.reduce((n,l)=>n+Math.round(Number(l.taxAmount)*100),0);
+            const used=applied.get(item.productId)??{qty:0,tax:0};
+            const cumulative=used.qty+qty;
+            if(billed<=0 || cumulative>billed+1e-8) throw new Error("Return exceeds remaining billed quantity");
+            const cumulativeTax=Math.round(taxCents*cumulative/billed);
+            const lineTax=(cumulativeTax-used.tax)/100;
+            if(lineTax<0 || (lineTax && source.isRecoverable===false)) throw new Error("Review the supplier credit tax treatment before completion");
+            applied.set(item.productId,{qty:cumulative,tax:cumulativeTax});
+            const taxRate=Number(source.taxRate||0);
             
             subtotalAmount += lineSubtotal;
             taxAmount += lineTax;
@@ -9000,10 +9004,10 @@ export async function registerRoutes(
               quantity: qty.toFixed(4),
               unitPrice: price.toFixed(2),
               totalPrice: lineSubtotal.toFixed(2),
-              taxTypeId: product?.taxTypeId || null,
+              taxTypeId: source?.taxTypeId ?? accepted?.taxTypeId ?? null,
               taxRate: taxRate.toFixed(2),
               taxAmount: lineTax.toFixed(2),
-              isRecoverable: true,
+              isRecoverable: source?.isRecoverable ?? accepted?.isRecoverable ?? true,
             };
           });
           const totalAmount = subtotalAmount + taxAmount;
@@ -9044,7 +9048,6 @@ export async function registerRoutes(
           }
 
           // Post Ledger Entries for the Credit Note
-          const { storage } = await import("./storage.js");
           const grniAccountCode = await storage.getSystemAccountCode(existing.companyId, "grniAccountCode", tx);
           const apAccountCode = await storage.getSystemAccountCode(existing.companyId, "accountsPayableCode", tx);
           const vatInputAccountCode = await storage.getSystemAccountCode(existing.companyId, "vatInputAccountCode", tx);
@@ -9103,15 +9106,24 @@ export async function registerRoutes(
       const [existing] = await db.select().from(purchaseReturns).where(eq(purchaseReturns.id, id)).limit(1);
       if (!existing) return res.status(404).json({ message: "Purchase return not found" });
       if (!(await assertRowCompanyAccess(req, res, existing.companyId))) return;
-      if (!["DRAFT", "APPROVED"].includes(existing.status)) {
+      if (!(await requireAccountingPermission(req,res,existing.companyId,"purchasing.po.request"))) return;
+      if (existing.status !== "DRAFT") {
         return res.status(409).json({ message: `Cannot edit a ${existing.status} purchase return.` });
       }
 
       const updated = await db.transaction(async (tx) => {
-        // Validate against original GRV if provided / existing
+        const [current] = await tx.select().from(purchaseReturns).where(eq(purchaseReturns.id,id)).for("update");
+        if (current?.status !== "DRAFT" || current.updatedAt?.getTime() !== existing.updatedAt?.getTime()) throw new Error("Refresh the return before editing");
+        if (existing.createdBy !== (req.user as any).id) throw new Error("Only the preparer can amend the return");
         const gdId = payload.goodsDeliveryNoteId !== undefined ? payload.goodsDeliveryNoteId : existing.goodsDeliveryNoteId;
+        if (!gdId || payload.items?.some(i=>!i.productId)) throw new Error("Select a confirmed receipt and its stock items");
         if (gdId) {
-          const grvItems = await tx.select().from(goodsDeliveryNoteItems).where(eq(goodsDeliveryNoteItems.gdnId, gdId));
+          const [receipt] = await tx.select().from(goodsDeliveryNotes).where(and(
+            eq(goodsDeliveryNotes.id, gdId), eq(goodsDeliveryNotes.companyId, existing.companyId),
+            eq(goodsDeliveryNotes.supplierId, payload.supplierId ?? existing.supplierId)
+          )).for("update");
+          if (!receipt || receipt.status !== "CONFIRMED") throw new Error("Select a confirmed receipt for this supplier");
+          const grvItems = await tx.select().from(goodsDeliveryNoteItems).where(eq(goodsDeliveryNoteItems.gdnId, gdId)).for("update");
           
           // Get other returns for the same GRV, excluding this return
           const otherReturns = await tx.select({
@@ -9133,16 +9145,21 @@ export async function registerRoutes(
             }
           }
 
-          const itemsToValidate = payload.items || [];
+          const itemsToValidate = payload.items?.length ? payload.items : await tx.select().from(purchaseReturnItems).where(eq(purchaseReturnItems.purchaseReturnId,id));
           for (const item of itemsToValidate) {
             if (!item.productId) continue;
             const grvItem = grvItems.find((gi) => gi.productId === item.productId);
             if (!grvItem) {
               throw new Error(`Product is not part of the selected GRV.`);
             }
-            const grvReceivedQty = Number(grvItem.quantityReceived || 0);
+            if (grvItem.unitCost == null || Number(grvItem.unitCost) !== Number(item.unitCost)) {
+              throw new Error("Return cost must match the original receipt");
+            }
+            const grvReceivedQty = grvItems.filter(g=>g.productId===item.productId && Number(g.unitCost)===Number(item.unitCost))
+              .reduce((sum,g)=>sum+Number(g.quantityAccepted ?? g.quantityReceived ?? 0),0);
             const alreadyReturned = returnedMap[item.productId] || 0;
             const currentReturnQty = Number(item.quantity);
+            returnedMap[item.productId] = alreadyReturned + currentReturnQty;
 
             if (currentReturnQty + alreadyReturned > grvReceivedQty) {
               throw new Error(`Cannot return ${currentReturnQty} units. Already returned: ${alreadyReturned}. Received: ${grvReceivedQty}.`);
@@ -9402,7 +9419,7 @@ export async function registerRoutes(
     try {
       const companyId = Number(req.params.companyId);
       if (!(await assertAccountingAccess(req, res, companyId, "accounting.payments"))) return;
-      const input = insertSupplierPaymentSchema.parse(req.body);
+      const input = insertSupplierPaymentSchema.parse({...req.body,companyId});
       const paymentAmount = Number(input.amount);
       if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
         return res.status(400).json({ message: "Supplier payment amount must be a positive finite number." });
@@ -9545,33 +9562,19 @@ export async function registerRoutes(
   app.get("/api/companies/:companyId/inventory/stock-overview", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
-
-      const stockSubquery = db.select({
-        productId: inventoryTransactions.productId,
-        globalStock: sql<string>`COALESCE(SUM(CASE WHEN ${inventoryTransactions.type} IN ('STOCK_OUT', 'ISSUE') THEN -ABS(CAST(${inventoryTransactions.quantity} AS numeric)) WHEN ${inventoryTransactions.type} = 'STOCK_IN' THEN ABS(CAST(${inventoryTransactions.quantity} AS numeric)) ELSE CAST(${inventoryTransactions.quantity} AS numeric) END), '0')`.as("global_stock")
-      })
-      .from(inventoryTransactions)
-      .where(eq(inventoryTransactions.companyId, companyId))
-      .groupBy(inventoryTransactions.productId)
-      .as("stock_sub");
-
-      const rows = await db.select({
-        productId: products.id,
-        name: products.name,
-        sku: products.sku,
-        costPrice: products.costPrice,
-        globalStock: sql<string>`CASE WHEN ${products.isTracked} = true THEN COALESCE(${stockSubquery.globalStock}, '0') ELSE ${products.stockLevel} END`.as('globalStock'),
-        locationId: inventoryLocations.id,
-        locationName: inventoryLocations.name,
-        locationStock: inventoryLocationStocks.stockLevel,
-        reservedStock: inventoryLocationStocks.reservedQuantity,
-      })
-      .from(products)
-      .leftJoin(stockSubquery, eq(products.id, stockSubquery.productId))
-      .leftJoin(inventoryLocationStocks, eq(products.id, inventoryLocationStocks.productId))
-      .leftJoin(inventoryLocations, eq(inventoryLocationStocks.locationId, inventoryLocations.id))
-      .where(eq(products.companyId, companyId))
-      .orderBy(products.name);
+      const valuation = await storage.getStockValuationReport(companyId);
+      const rows = valuation.map(item => ({
+        productId: item.productId,
+        name: item.name,
+        sku: item.sku,
+        costPrice: item.unitCost,
+        totalValuation: item.totalValuation,
+        globalStock: item.stockLevel,
+        locationId: null,
+        locationName: null,
+        locationStock: null,
+        reservedStock: null,
+      }));
       
       res.json(rows);
     } catch (err: any) {
@@ -9739,7 +9742,7 @@ export async function registerRoutes(
     } catch (err: any) {
       console.error("Batch Stock In Error:", err);
       if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", details: err.errors.map(e => `${e.path.join('.')}: ${e.message}`) });
-      res.status(500).json({ message: err.message || "Failed to record batch stock in" });
+      res.status(/Receipt requires|Receipt reference/.test(err.message) ? 400 : 500).json({ message: err.message || "Failed to record batch stock in" });
     }
   });
 
@@ -9748,11 +9751,11 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.receipts"))) return;
-      const { customerId, amount, currency = "USD", exchangeRate = 1, paymentDate, paymentMethod = "Bank", reference, notes, allocations = [] } = req.body;
+      const { customerId, amount, currency = "USD", exchangeRate, paymentDate, paymentMethod = "Bank", reference, notes, allocations = [] } = req.body;
       const receiptAmount = Number(amount);
       const parsedCustomerId = Number(customerId);
-      const parsedRate = Number(exchangeRate ?? 1);
-      if (!Number.isInteger(parsedCustomerId) || parsedCustomerId <= 0 || !Number.isFinite(receiptAmount) || receiptAmount <= 0) {
+      const parsedRate = await documentRate(db, companyId, String(currency), exchangeRate);
+      if (!Number.isInteger(parsedCustomerId) || parsedCustomerId <= 0 || !isMoney(amount) || receiptAmount <= 0) {
         return res.status(400).json({ message: "Customer and finite positive receipt amount are required" });
       }
       if (!Number.isFinite(parsedRate) || parsedRate <= 0) {
@@ -9776,8 +9779,8 @@ export async function registerRoutes(
       for (const row of allocations) {
         const invId = Number(row?.invoiceId);
         const allocAmt = Number(row?.amount);
-        if (!Number.isFinite(allocAmt) || allocAmt < 0) {
-          return res.status(400).json({ message: "Allocation amounts must be non-negative finite numbers" });
+        if (!isMoney(row?.amount) || allocAmt < 0) {
+          return res.status(400).json({ message: "Use non-negative allocation amounts with up to two decimal places" });
         }
         if (allocAmt === 0) continue;
         if (!Number.isInteger(invId) || invId <= 0) {
@@ -9785,10 +9788,23 @@ export async function registerRoutes(
         }
         normalizedAllocations.push({ invoiceId: invId, amount: allocAmt });
       }
-      const allocatedTotal = normalizedAllocations.reduce((sum, row) => sum + row.amount, 0);
+      const allocatedTotal = normalizedAllocations.reduce((sum, row) => sum + Math.round(row.amount * 100), 0) / 100;
       if (allocatedTotal - receiptAmount > 0.005) return res.status(400).json({ message: "Allocated amount cannot exceed receipt amount" });
 
       const result = await db.transaction(async (tx) => {
+        const token = req.get("Idempotency-Key")?.trim() || req.get("X-Idempotency-Key")?.trim() || z.string().uuid().optional().parse(req.body.requestId);
+        const key = token && `customer-receipt:${companyId}:${token}`;
+        const fingerprint = JSON.stringify([parsedCustomerId,receiptAmount,currency,exchangeRate,paymentDate,paymentMethod,reference,notes,normalizedAllocations]);
+        if (key) {
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+          const [saved] = await tx.select().from(idempotencyKeys).where(eq(idempotencyKeys.key,key));
+          if (saved) {
+            const cached = saved.responseBody as any;
+            if (cached.fingerprint !== fingerprint) throw new Error("Receipt key already used for different details");
+            return cached.result;
+          }
+        }
+        const applications = [];
         const primaryInvoiceId = normalizedAllocations[0]?.invoiceId ?? null;
         const [receipt] = await tx.insert(payments).values({
           companyId,
@@ -9810,17 +9826,10 @@ export async function registerRoutes(
           const allocAmount = allocation.amount;
           const [invoice] = await tx.select().from(invoices)
             .where(and(eq(invoices.id, invoiceId), eq(invoices.companyId, companyId), eq(invoices.customerId, parsedCustomerId)))
-            .for("update");
+            .for("no key update");
           if (!invoice) throw new Error(`Invoice ${invoiceId} was not found for this customer`);
-          const invStatus = String(invoice.status || "").toLowerCase();
-          if (["cancelled", "void", "draft", "quote"].includes(invStatus)) {
-            throw new Error(`Invoice ${invoice.invoiceNumber} cannot receive allocations in status '${invoice.status}'`);
-          }
-          const remaining = Math.max(0, Number(invoice.total || 0) - Number(invoice.paidAmount || 0));
-          if (allocAmount - remaining > 0.005) {
-            throw new Error(`Allocation (${allocAmount.toFixed(2)}) exceeds remaining balance (${remaining.toFixed(2)}) on invoice ${invoice.invoiceNumber}`);
-          }
-
+          assertAllocation(invoice, allocAmount, currency);
+          applications.push({ amount: allocAmount, rate: invoice.exchangeRate, previouslyPaid: Number(invoice.paidAmount) });
           await tx.insert(paymentAllocations).values({
             companyId,
             paymentId: receipt.id,
@@ -9853,17 +9862,22 @@ export async function registerRoutes(
           currency: receiptCurr,
           exchangeRate: parsedRate,
           createdBy: req.user?.id,
-          lines: [
-            { accountCode: cashAccountCode, type: "DEBIT", amount: receiptAmount, currency: receiptCurr, exchangeRate: parsedRate },
-            { accountCode: arAccountCode, type: "CREDIT", amount: receiptAmount, currency: receiptCurr, exchangeRate: parsedRate },
-          ],
+          lines: await storage.buildSettlement(companyId, tx, {
+            kind: "receipt", currency: receiptCurr, amount: receiptAmount, rate: parsedRate,
+            cash: cashAccountCode, control: arAccountCode, applications,
+          }),
         }, tx);
 
         await tx.update(payments)
           .set({ journalEntryId: je.id })
           .where(and(eq(payments.id, receipt.id), eq(payments.companyId, companyId)));
 
-        return { receipt: { ...receipt, journalEntryId: je.id }, receiptAllocations, allocatedTotal, unallocatedAmount: receiptAmount - allocatedTotal };
+        const savedResult = { receipt: { ...receipt, journalEntryId: je.id }, receiptAllocations, allocatedTotal, unallocatedAmount: Number((receiptAmount - allocatedTotal).toFixed(2)) };
+        if (key) await tx.insert(idempotencyKeys).values({
+          key, method: "POST", path: req.path, userId: req.user?.id, statusCode: 201,
+          responseBody: { fingerprint, result: savedResult }, expiresAt: new Date("9999-12-31"),
+        });
+        return savedResult;
       });
 
       res.status(201).json(result);
@@ -9877,11 +9891,11 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.payments"))) return;
-      const { supplierId, amount, currency = "USD", exchangeRate = 1, paymentDate, method = "Bank", reference, notes, allocations = [] } = req.body;
+      const { supplierId, amount, currency = "USD", exchangeRate, paymentDate, method = "Bank", reference, notes, allocations = [] } = req.body;
       const parsedSupplierId = Number(supplierId);
       const paymentAmount = Number(amount);
-      const parsedRate = Number(exchangeRate ?? 1);
-      if (!Number.isInteger(parsedSupplierId) || parsedSupplierId <= 0 || !Number.isFinite(paymentAmount) || paymentAmount <= 0) {
+      const parsedRate = await documentRate(db, companyId, String(currency), exchangeRate);
+      if (!Number.isInteger(parsedSupplierId) || parsedSupplierId <= 0 || !isMoney(amount) || paymentAmount <= 0) {
         return res.status(400).json({ message: "Supplier and finite positive payment amount are required" });
       }
       if (!Number.isFinite(parsedRate) || parsedRate <= 0) {
@@ -9910,8 +9924,8 @@ export async function registerRoutes(
       for (const row of allocations) {
         const billId = Number(row?.supplierInvoiceId);
         const allocAmt = Number(row?.amount);
-        if (!Number.isFinite(allocAmt) || allocAmt < 0) {
-          return res.status(400).json({ message: "Allocation amounts must be non-negative finite numbers" });
+        if (!isMoney(row?.amount) || allocAmt < 0) {
+          return res.status(400).json({ message: "Use non-negative allocation amounts with up to two decimal places" });
         }
         if (allocAmt === 0) continue;
         if (!Number.isInteger(billId) || billId <= 0) {
@@ -9919,7 +9933,7 @@ export async function registerRoutes(
         }
         normalizedAllocations.push({ supplierInvoiceId: billId, amount: allocAmt });
       }
-      const allocatedTotal = normalizedAllocations.reduce((sum, row) => sum + row.amount, 0);
+      const allocatedTotal = normalizedAllocations.reduce((sum, row) => sum + Math.round(row.amount * 100), 0) / 100;
       if (allocatedTotal - paymentAmount > 0.005) return res.status(400).json({ message: "Allocated amount cannot exceed payment amount" });
 
       // Re-prove each bill is live, approved and still has an unpaid balance.
@@ -9927,6 +9941,7 @@ export async function registerRoutes(
         await assertSupplierBillPayable(companyId, allocation.supplierInvoiceId);
       }
 
+      normalizedAllocations.sort((a, b) => a.supplierInvoiceId - b.supplierInvoiceId);
       const primaryInvoiceId = normalizedAllocations[0]?.supplierInvoiceId ?? null;
       const payCurrency = String(currency || "USD").trim().toUpperCase();
       const supplierPaymentData = {
@@ -9963,12 +9978,16 @@ export async function registerRoutes(
       }
 
       const result = await db.transaction(async (tx) => {
+        const applications = [];
+        const {assertSupplierRelease}=await import("./lib/supplier-release.js");
+        await assertSupplierRelease(tx,companyId,parsedSupplierId,req.user.id);
         const [payment] = await tx.insert(supplierPayments).values({
           companyId,
           supplierId: parsedSupplierId,
           supplierInvoiceId: primaryInvoiceId,
           amount: paymentAmount.toFixed(2),
           currency: payCurrency,
+          exchangeRate: parsedRate.toFixed(6),
           paymentDate: parsedDate,
           method,
           reference,
@@ -9981,9 +10000,11 @@ export async function registerRoutes(
         for (const allocation of normalizedAllocations) {
           const supplierInvoiceId = allocation.supplierInvoiceId;
           const allocAmount = allocation.amount;
-          const [bill] = await tx.select().from(supplierInvoices).where(and(eq(supplierInvoices.id, supplierInvoiceId), eq(supplierInvoices.companyId, companyId), eq(supplierInvoices.supplierId, parsedSupplierId)));
+          const [bill] = await tx.select().from(supplierInvoices).where(and(eq(supplierInvoices.id, supplierInvoiceId), eq(supplierInvoices.companyId, companyId), eq(supplierInvoices.supplierId, parsedSupplierId))).for("no key update");
           if (!bill) throw new Error(`Supplier bill ${supplierInvoiceId} was not found for this supplier`);
 
+          assertAllocation(bill, allocAmount, payCurrency);
+          applications.push({ amount: allocAmount, rate: bill.exchangeRate, previouslyPaid: Number(bill.paidAmount) });
           await tx.insert(supplierPaymentAllocations).values({
             companyId,
             supplierPaymentId: payment.id,
@@ -10009,13 +10030,14 @@ export async function registerRoutes(
           currency: payCurrency,
           exchangeRate: parsedRate,
           createdBy: req.user?.id,
-          lines: [
-            { accountCode: apAccountCode, type: "DEBIT", amount: paymentAmount, currency: payCurrency, exchangeRate: parsedRate, departmentId: supplierPaymentData.departmentId, costCenterId: supplierPaymentData.costCenterId },
-            { accountCode: cashAccountCode, type: "CREDIT", amount: paymentAmount, currency: payCurrency, exchangeRate: parsedRate, departmentId: supplierPaymentData.departmentId, costCenterId: supplierPaymentData.costCenterId },
-          ],
+          lines: await storage.buildSettlement(companyId, tx, {
+            kind: "payment", currency: payCurrency, amount: paymentAmount, rate: parsedRate,
+            cash: cashAccountCode, control: apAccountCode, applications,
+            departmentId: supplierPaymentData.departmentId, costCenterId: supplierPaymentData.costCenterId,
+          }),
         }, tx);
 
-        return { payment, allocatedTotal, unallocatedAmount: paymentAmount - allocatedTotal };
+        return { payment, allocatedTotal, unallocatedAmount: Number((paymentAmount - allocatedTotal).toFixed(2)) };
       });
 
       res.status(201).json(result);
@@ -10052,6 +10074,7 @@ export async function registerRoutes(
           productSku: products.sku,
           productCostPrice: products.costPrice,
           quantityReceived: goodsDeliveryNoteItems.quantityReceived,
+          originalUnitCost: goodsDeliveryNoteItems.unitCost,
           quantityAccepted: goodsDeliveryNoteItems.quantityAccepted,
           quantityRejected: goodsDeliveryNoteItems.quantityRejected,
         })
@@ -10097,6 +10120,7 @@ export async function registerRoutes(
             productName: row.productName || `Product ${row.productId}`,
             sku: row.productSku || "",
             costPrice: Number(row.productCostPrice || 0),
+            unitCost: row.originalUnitCost,
             quantityReceived: qty,
             quantityAccepted: row.quantityAccepted === null ? null : Number(row.quantityAccepted || 0),
             quantityRejected: row.quantityRejected === null ? null : Number(row.quantityRejected || 0),
@@ -10601,7 +10625,7 @@ export async function registerRoutes(
           .select()
           .from(stockTransfers)
           .where(and(eq(stockTransfers.id, transferId), eq(stockTransfers.companyId, companyId)))
-          .limit(1);
+          .limit(1).for("update");
 
         if (!transfer) throw new Error("Transfer not found.");
         if (transfer.status !== "APPROVED") {
@@ -10637,8 +10661,10 @@ export async function registerRoutes(
             throw new Error(`Insufficient stock at ${locationDisplayName(fromLocation)} for "${prod?.name || `Product ${item.productId}`}". Available: ${available}, Dispatched: ${quantity}.`);
           }
 
-          const unitCost = Number(item.unitCost || 0);
-          const lineCost = quantity * unitCost;
+          const {calculateCOGS}=await import("./lib/inventory.js");
+          const lineCost=await calculateCOGS(item.productId,quantity,companyId,fromLocation.branchId,tx);
+          const unitCost=lineCost/quantity;
+          await tx.update(stockTransferItems).set({unitCost:String(unitCost)}).where(eq(stockTransferItems.id,item.id));
           totalTransferCost += lineCost;
           const baseNotes = `${transfer.notes || "Stock transfer"}; ${locationDisplayName(fromLocation)} to ${locationDisplayName(toLocation)}`;
 
@@ -10681,7 +10707,7 @@ export async function registerRoutes(
             referenceId: transfer.transferNumber,
             notes: `In-Transit - ${baseNotes}`,
             createdBy: (req.user as any)?.id,
-            remainingQuantity: quantity.toString(),
+            remainingQuantity: "0",
             batchNumber: item.batchNumber,
             expiryDate: item.expiryDate,
           });
@@ -10741,7 +10767,7 @@ export async function registerRoutes(
           .select()
           .from(stockTransfers)
           .where(and(eq(stockTransfers.id, transferId), eq(stockTransfers.companyId, companyId)))
-          .limit(1);
+          .limit(1).for("update");
         if (!transfer) throw new Error("Transfer not found.");
         if (transfer.status !== "IN_TRANSIT") throw new Error("Only in-transit transfers can be received.");
         const receiverId = String(req.user?.id || "");
@@ -10793,14 +10819,14 @@ export async function registerRoutes(
           const batchNumber = inputItem.batchNumber || item.batchNumber || null;
           const expiryDate = inputItem.expiryDate ? new Date(inputItem.expiryDate) : (item.expiryDate ? new Date(item.expiryDate) : null);
 
-          if (!Number.isFinite(received) || received < 0) {
+          if ([received,damaged,lost].some(q=>!Number.isFinite(q) || q<0 || Math.abs(q*100-Math.round(q*100))>1e-7)) {
             throw new Error(`Invalid received quantity for product ${item.productId}.`);
           }
 
           let finalLost = lost;
           let finalDamaged = damaged;
           
-          if (received + damaged + lost !== expected) {
+          if (Math.round((received + damaged + lost)*100) !== Math.round(expected*100)) {
             const diff = expected - received;
             if (diff > 0 && damaged + lost === 0) {
               finalLost = diff;
@@ -10984,7 +11010,7 @@ export async function registerRoutes(
           .select()
           .from(stockTransfers)
           .where(and(eq(stockTransfers.id, transferId), eq(stockTransfers.companyId, companyId)))
-          .limit(1);
+          .limit(1).for("update");
         if (!transfer) throw new Error("Transfer not found.");
         
         if (transfer.status === "CANCELLED" || transfer.status === "RECEIVED") {
@@ -11008,7 +11034,19 @@ export async function registerRoutes(
           for (const item of items) {
             const quantity = Number(item.quantity || 0);
             await adjustStockAtInventoryLocation(tx, item.productId, quantity, fromLocation);
-            totalReversalCost += quantity * Number(item.unitCost || 0);
+            const transit=await ensureTransitLocation(tx,companyId);
+            await adjustStockAtInventoryLocation(tx,item.productId,-quantity,transit);
+            const cost=quantity*Number(item.unitCost || 0);
+            for(const restore of [false,true]) {
+              await tx.insert(inventoryTransactions).values({
+                companyId,branchId:restore?fromLocation.branchId:null,locationId:restore?fromLocation.id:transit.id,
+                productId:item.productId,type:restore?"TRANSFER_IN":"TRANSFER_OUT",
+                quantity:String(restore?quantity:-quantity),remainingQuantity:restore?String(quantity):"0",
+                unitCost:String(item.unitCost),totalCost:String(cost),referenceType:"TRANSFER_REVERSAL",
+                referenceId:transfer.transferNumber,createdBy:cancellerId,notes:"Cancelled transfer "+transfer.transferNumber
+              });
+            }
+            totalReversalCost += cost;
           }
 
           // Reverse Ledger if was dispatched
@@ -11809,7 +11847,7 @@ export async function registerRoutes(
       const expense = await storage.createExpense({
         ...input,
         companyId
-      });
+      }, (req as any).user?.id);
       res.status(201).json(expense);
     } catch (err: any) {
       console.error("Create Expense Error:", err);
@@ -11843,6 +11881,7 @@ export async function registerRoutes(
       await assertOpenAccountingPeriod(existing.companyId, newDate, "Expense modification (new period)");
 
       const financialChanged =
+        parsed.paymentMethod !== undefined || parsed.status !== undefined ||
         parsed.amount !== undefined ||
         parsed.debitAccountId !== undefined ||
         parsed.creditAccountId !== undefined ||
@@ -11928,37 +11967,7 @@ export async function registerRoutes(
             }
           }
 
-          let debitAccountCode = await storage.getSystemAccountCode(existing.companyId, "generalExpenseAccountCode", tx);
-          if (saved.debitAccountId) {
-            const [acc] = await tx.select().from(accounts)
-              .where(and(eq(accounts.id, saved.debitAccountId), eq(accounts.companyId, existing.companyId)));
-            if (!acc) throw new Error("Debit account not found for this company");
-            debitAccountCode = acc.code;
-          }
-          let creditAccountCode = await storage.getSystemAccountCode(existing.companyId, "cashAccountCode", tx);
-          if (saved.creditAccountId) {
-            const [acc] = await tx.select().from(accounts)
-              .where(and(eq(accounts.id, saved.creditAccountId), eq(accounts.companyId, existing.companyId)));
-            if (!acc) throw new Error("Credit account not found for this company");
-            creditAccountCode = acc.code;
-          }
-          const curr = String((saved as any).currency || "USD").trim().toUpperCase() || "USD";
-          const rateVal = Number((saved as any).exchangeRate || 1);
-          const validRate = Number.isFinite(rateVal) && rateVal > 0 ? rateVal : 1;
-          await storage.postToLedger(existing.companyId, {
-            entryDate: saved.expenseDate,
-            description: `Expense (amended): ${saved.category} - ${saved.description}`,
-            referenceType: "EXPENSE",
-            referenceId: String(saved.id),
-            branchId: saved.branchId ?? undefined,
-            currency: curr,
-            exchangeRate: validRate,
-            createdBy: (req as any).user?.id,
-            lines: [
-              { accountCode: debitAccountCode, type: "DEBIT", amount: Number(saved.amount), currency: curr, exchangeRate: validRate, branchId: saved.branchId ?? null, departmentId: saved.departmentId ?? null, costCenterId: saved.costCenterId ?? null },
-              { accountCode: creditAccountCode, type: "CREDIT", amount: Number(saved.amount), currency: curr, exchangeRate: validRate, branchId: saved.branchId ?? null, departmentId: saved.departmentId ?? null, costCenterId: saved.costCenterId ?? null },
-            ],
-          }, tx);
+          await storage.postPaidExpense(saved, tx, (req as any).user?.id);
         }
 
         return saved;
@@ -11973,22 +11982,20 @@ export async function registerRoutes(
     }
   });
 
-  // Report Routes
-  // Use the same company and owner scope for demand history and current stock.
-  app.get("/api/companies/:companyId/reports/inventory-projection-data", requireAuthOrApiKey, async (req, res) => {
-    try {
-      const companyId = Number(req.params.companyId);
-      const ownerGroupScope = await getUserOwnerGroupScope((req.user as any)?.id);
-      const [stock, movements] = await Promise.all([
-        storage.getStockValuationReport(companyId, ownerGroupScope),
-        storage.getInventoryTransactions(companyId, undefined, ownerGroupScope),
-      ]);
-      res.json({ stock, movements, records: [] });
-    } catch (err: any) {
-      res.status(500).json({ message: err.message });
-    }
+  app.get("/api/companies/:companyId/reports/inventory-projection-data", requireCompanyAuth, async (req,res) => {
+    const companyId = Number(req.params.companyId);
+    const scope = await getUserOwnerGroupScope((req.user as any)?.id);
+    const stock = await storage.getStockValuationReport(companyId,scope);
+    const ids = stock.map(row=>row.productId);
+    const m = inventoryTransactions;
+    const movements = ids.length ? await db.select({
+      productId:m.productId, type:m.type, referenceType:m.referenceType, quantity:m.quantity, createdAt:m.createdAt
+    }).from(m).where(and(eq(m.companyId,companyId),inArray(m.productId,ids),eq(m.type,"STOCK_OUT"),
+      inArray(m.referenceType,["INVOICE","SALES_PICK_LIST"]))) : [];
+    res.json({stock,movements});
   });
 
+  // Report Routes
   app.get("/api/companies/:companyId/reports/stock-valuation", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = parseInt(req.params.companyId);
@@ -12164,7 +12171,7 @@ export async function registerRoutes(
         }
       }
       const ownerGroupScope = await getUserOwnerGroupScope((req.user as any)?.id);
-      const products = await storage.getProducts(companyId, branchId, ownerGroupScope);
+      const products = await storage.getProducts(companyId, branchId, ownerGroupScope, req.query.includeInactive === 'true');
       res.json(products);
     } catch (err: any) {
       console.error("List Products Error:", err);
@@ -12931,6 +12938,8 @@ export async function registerRoutes(
       const { receipt, previousReceiptHash } = req.body || {};
       if (!receipt) return res.status(400).json({ message: "receipt is required" });
       if (!receipt.receiptType) return res.status(400).json({ message: "receipt.receiptType is required (FiscalInvoice, CreditNote, DebitNote)" });
+      const reasonError = getAdjustmentNoteReasonError(receipt.receiptType, receipt.receiptNotes);
+      if (reasonError) return res.status(422).json({ message: reasonError });
       if (!receipt.invoiceNo) return res.status(400).json({ message: "receipt.invoiceNo is required" });
       if (!receipt.receiptDate) return res.status(400).json({ message: "receipt.receiptDate is required" });
       if (!Array.isArray(receipt.receiptLines) || receipt.receiptLines.length === 0) {
@@ -13162,24 +13171,10 @@ export async function registerRoutes(
       const input = api.invoices.create.input.parse(body);
       markPerf("input_validated");
 
-      if (input.transactionType === "ProformaInvoice") {
-        if (input.status && !["draft", "quote"].includes(input.status)) {
-          return res.status(400).json({ message: "Pro forma invoices are non-tax documents and cannot be issued as fiscal invoices." });
-        }
-        input.status = "quote";
-        input.taxInclusive = false;
-        input.isFiscalized = false;
-        input.isPos = false;
-        input.items = input.items.map((item: any) => ({ ...item, taxRate: "0", taxTypeId: null }));
-      }
-
       const companyId = Number(req.params.companyId);
       const userId = (req.user as any)?.id;
       const isSuperAdmin = !!(req.user as any)?.isSuperAdmin;
-      // Mobile POS sends the selected branch in the validated invoice body.
-      // Prefer the authenticated branch context, but retain that explicit
-      // branch when the session does not carry a branch header.
-      const requestBranchId = getBranchId(req) ?? (input.branchId != null ? Number(input.branchId) : undefined);
+      const requestBranchId = getBranchId(req);
       const company = await storage.getCompany(companyId);
 
       // Use invoice, product, or dispatch warehouse dimensions when available.
@@ -13296,20 +13291,19 @@ export async function registerRoutes(
         }
       }
       markPerf("prefetch_done");
-      if (input.isPos && input.paymentMethod === "CREDIT" && (
-        !customer || customer.companyId !== companyId || /walk[- ]?in|guest/i.test(customer.name) ||
-        String(customer.id) === String((company?.posSettings as any)?.defaultCustomerId)
-      )) return res.status(400).json({ message: "Credit sales require a named customer belonging to this company." });
-
 
       // Money is recomputed after department/customer context is final: line
       // prices come from company price lists, and client totals are only
       // compared. Approval thresholds use the pre-discount gross total.
-      // Invoice forms submit document-currency prices. POS submits catalogue
-      // amounts and handles tender conversion separately.
-      const priceExchangeRate = effectiveIsPos
-        ? undefined
-        : await getInvoicePriceExchangeRate(companyId, input.currency || "USD");
+      // Keep the checkout rate for POS receipts that may have been signed offline.
+      const posAmountsInInvoiceCurrency: boolean = effectiveIsPos && req.body.posAmountsInInvoiceCurrency === true;
+      const capturedRate = Number(input.exchangeRate);
+      if (posAmountsInInvoiceCurrency && (!Number.isFinite(capturedRate) || capturedRate <= 0)) {
+        throw validationFailure("POS sales require a valid exchange rate");
+      }
+      const priceExchangeRate = posAmountsInInvoiceCurrency
+        ? capturedRate
+        : effectiveIsPos ? undefined : await getInvoicePriceExchangeRate(companyId, input.currency || "USD");
       const computed = await computeInvoiceAmountsServer(companyId, input.items, {
         taxInclusive: input.taxInclusive ?? (company as any)?.taxInclusive ?? false,
         vatRegistered: Boolean((company as any)?.vatRegistered),
@@ -13318,14 +13312,9 @@ export async function registerRoutes(
         customerId: input.customerId,
         asOf: input.issueDate instanceof Date ? input.issueDate : new Date(),
         priceExchangeRate,
+        preserveSubmittedUnitPrice: posAmountsInInvoiceCurrency,
         declared: { discountAmount: input.discountAmount },
       });
-      if (input.transactionType === "ProformaInvoice") {
-        computed.items = computed.items.map((item: any) => ({ ...item, taxRate: "0.00", taxTypeId: null }));
-        computed.taxAmount = 0;
-        computed.grossTotal = computed.subtotal;
-        computed.total = roundMoney(computed.subtotal - computed.headerDiscountAmount);
-      }
       if (priceExchangeRate !== undefined) input.exchangeRate = priceExchangeRate.toFixed(6);
       (input as any).items = computed.items;
       (input as any).subtotal = computed.subtotal.toFixed(2);
@@ -13356,12 +13345,16 @@ export async function registerRoutes(
       // orders. A verified POS cash sale is paid immediately and is the only
       // case we skip: a client-supplied isPos alone must not bypass this.
       const immediatePosCashSale = effectiveIsPos && !isCreditSale;
+      if (!DRAFT_INVOICE_STATUSES.has(initialStatus)) {
+        const reasonError = getAdjustmentNoteReasonError(input.transactionType, input.notes);
+        if (reasonError) return res.status(422).json({ message: reasonError });
+      }
       const createsCustomerExposure = initialStatus !== "draft" &&
         initialStatus !== "quote" &&
         !immediatePosCashSale;
       if (createsCustomerExposure) {
         try {
-          await storage.assertCustomerCreditWithinLimit(companyId, Number(input.customerId), computed.total);
+          await storage.assertCustomerCreditWithinLimit(companyId, Number(input.customerId), computed.total, input.currency || "USD", input.exchangeRate);
           markPerf("credit_limit_checked");
         } catch (creditError) {
           const message = creditError instanceof Error ? creditError.message : "Customer credit limit exceeded";
@@ -13905,6 +13898,13 @@ export async function registerRoutes(
       const requestedStatus = input.status ? String(input.status).toLowerCase() : currentStatus;
       const isIssueTransition = requestedStatus === "issued" &&
         DRAFT_INVOICE_STATUSES.has(currentStatus);
+      if (!DRAFT_INVOICE_STATUSES.has(requestedStatus)) {
+        const reasonError = getAdjustmentNoteReasonError(
+          input.transactionType ?? existingInvoice.transactionType,
+          input.notes === undefined ? existingInvoice.notes : input.notes,
+        );
+        if (reasonError) return res.status(422).json({ message: reasonError });
+      }
       const deliveryInvoice = Boolean(existingInvoice.sourcePickListId);
       if (deliveryInvoice && Object.keys(req.body).some(key => !["status", "invoiceNumber"].includes(key))) {
         return res.status(409).json({ message: "This invoice uses the customer and quantities from its delivery." });
@@ -13927,13 +13927,6 @@ export async function registerRoutes(
       }
 
       const lineSource = input.items || existingInvoice.items || [];
-      const proformaUpdate = (input.transactionType ?? existingInvoice.transactionType) === "ProformaInvoice";
-      if (proformaUpdate && requestedStatus !== "draft" && requestedStatus !== "quote") {
-        return res.status(400).json({ message: "Pro forma invoices remain non-tax documents and cannot be issued as fiscal invoices." });
-      }
-      const normalizedLineSource = proformaUpdate
-        ? lineSource.map((item: any) => ({ ...item, taxRate: "0", taxTypeId: null }))
-        : lineSource;
       const invoiceCompany = await storage.getCompany(existingInvoice.companyId);
       // The stored discount includes line discounts that were already deducted
       // from the subtotal and tax. Only carry forward the payable reduction.
@@ -13947,8 +13940,8 @@ export async function registerRoutes(
         : invoiceCurrency === existingInvoice.currency && Number.isFinite(savedRate) && savedRate > 0
           ? savedRate
           : await getInvoicePriceExchangeRate(existingInvoice.companyId, invoiceCurrency);
-      const computed = await computeInvoiceAmountsServer(existingInvoice.companyId, normalizedLineSource, {
-        taxInclusive: proformaUpdate ? false : input.taxInclusive ?? existingInvoice.taxInclusive ?? false,
+      const computed = await computeInvoiceAmountsServer(existingInvoice.companyId, lineSource, {
+        taxInclusive: input.taxInclusive ?? existingInvoice.taxInclusive ?? false,
         vatRegistered: Boolean(invoiceCompany?.vatRegistered),
         allowManualPriceOverride: true,
         departmentId: input.departmentId ?? existingInvoice.departmentId,
@@ -13959,16 +13952,10 @@ export async function registerRoutes(
           discountAmount: input.discountAmount ?? savedHeaderDiscount,
         },
       });
-      if (proformaUpdate) {
-        computed.items = computed.items.map((item: any) => ({ ...item, taxRate: "0.00", taxTypeId: null }));
-        computed.taxAmount = 0;
-        computed.grossTotal = computed.subtotal;
-        computed.total = roundMoney(computed.subtotal - computed.headerDiscountAmount);
-      }
 
       const editableFields = [
         "invoiceNumber", "issueDate", "dueDate", "customerId", "notes", "currency",
-        "paymentMethod", "splitPayments", "exchangeRate", "taxInclusive", "poNumber",
+        "paymentMethod", "splitPayments", "exchangeRate", "taxInclusive", "poNumber", "customFields",
         "invoiceTemplate", "transactionType", "relatedInvoiceId", "buyerVat", "buyerTin",
         "customerName", "customerPhone", "deliveryAddress", "deliveryNotes", "diningOption",
         "covers", "departmentId", "costCenterId", "locationId", "status",
@@ -13996,12 +13983,7 @@ export async function registerRoutes(
       updateData.total = computed.total.toFixed(2);
       if (priceExchangeRate !== undefined) updateData.exchangeRate = priceExchangeRate.toFixed(6);
       updateData.discountAmount = computed.discountAmount.toFixed(2);
-      if (input.items || proformaUpdate) updateData.items = computed.items;
-      if (proformaUpdate) {
-        updateData.transactionType = "ProformaInvoice";
-        updateData.status = requestedStatus;
-        updateData.taxInclusive = false;
-      }
+      if (input.items) updateData.items = computed.items;
 
       if (isIssueTransition && existingInvoice.invoiceNumber?.startsWith("DRAFT")) {
         updateData.invoiceNumber = await storage.getNextInvoiceNumber(existingInvoice.companyId);
@@ -14028,7 +14010,7 @@ export async function registerRoutes(
           await storage.assertCustomerCreditWithinLimit(
             existingInvoice.companyId,
             Number(approvalInvoiceData.customerId),
-            computed.total,
+            computed.total, invoiceCurrency, priceExchangeRate ?? existingInvoice.exchangeRate,
           );
         } catch (creditError) {
           const message = creditError instanceof Error ? creditError.message : "Customer credit limit exceeded";
@@ -14204,7 +14186,7 @@ export async function registerRoutes(
       // exists here, so the generic ordering customer must pass the same limit
       // check as every other issued sales document.
       try {
-        await storage.assertCustomerCreditWithinLimit(company.id, Number(genericCustomerId), computed.total);
+        await storage.assertCustomerCreditWithinLimit(company.id, Number(genericCustomerId), computed.total, baseCurrencyOf(company), 1);
       } catch (creditError) {
         const message = creditError instanceof Error ? creditError.message : "Customer credit limit exceeded";
         await logAction(company.id, "system", "ONLINE_ORDER_CREDIT_LIMIT_BLOCKED", "invoice", undefined, {
@@ -14335,9 +14317,6 @@ export async function registerRoutes(
       if (!invoice) {
         return res.status(404).json({ message: "Invoice not found" });
       }
-      if (invoice.transactionType === "ProformaInvoice") {
-        return res.status(400).json({ message: "Pro forma invoices are non-tax documents and cannot be fiscalized." });
-      }
 
       // Check permissions: User must belong to the company AND hold invoices.fiscalize
       const isSuperAdmin = (req.user as any)?.isSuperAdmin;
@@ -14389,6 +14368,8 @@ export async function registerRoutes(
           details: err.details
         });
       }
+
+      if (err.code === "RCPT034") return res.status(422).json({ code: err.code, message });
 
       // Check for specific known errors or return 500
       if (message.includes("Company has not registered")) {
@@ -14445,11 +14426,7 @@ export async function registerRoutes(
       const [existing] = await db.select({ companyId: currencies.companyId }).from(currencies).where(eq(currencies.id, id)).limit(1);
       if (!existing) return res.status(404).json({ message: "Currency not found" });
       if (!(await checkCompanyAccess(storage, req.user, existing.companyId))) return res.status(403).json({ message: "Forbidden" });
-      try {
-        await storage.deleteCurrency(id);
-      } catch (err: any) {
-        return res.status(409).json({ message: err?.message || "Currency cannot be deleted" });
-      }
+      await storage.deleteCurrency(id);
       res.status(204).end();
     } catch (err) {
       console.error(err);
@@ -14621,7 +14598,9 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Credit notes can only be created for issued invoices." });
       }
 
-      const { items: bodyItems, reason, cashierName, isPos } = req.body || {};
+      const { items: bodyItems, reason, isPos } = req.body || {};
+      const reasonError = getAdjustmentNoteReasonError("CreditNote", reason);
+      if (reasonError) return res.status(422).json({ message: reasonError });
       const { noteItems, totals } = buildAdjustmentNote(originalInvoice, bodyItems);
 
       const gate = await requireApprovalOrContinue({
@@ -14715,15 +14694,18 @@ export async function registerRoutes(
         }
       }
 
-      const reason = req.body?.reason || "Void transaction";
+      const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
       if (originalInvoice.status === "draft" || originalInvoice.status === "quote") {
-        const cancelled = await storage.updateInvoice(id, { status: "cancelled", notes: reason } as any);
+        const cancelled = await storage.updateInvoice(id, { status: "cancelled", notes: reason || "Void transaction" } as any);
         return sendIdempotent(req, res, idempotencyKey, 200, { invoice: cancelled, action: "cancelled" });
       }
 
       if (originalInvoice.status !== "issued" && originalInvoice.status !== "paid") {
         return res.status(400).json({ message: "Only draft, issued, or paid transactions can be voided." });
       }
+
+      const reasonError = getAdjustmentNoteReasonError("CreditNote", reason);
+      if (reasonError) return res.status(422).json({ message: reasonError });
 
       const activeShift = originalInvoice.isPos
         ? await storage.getActivePosShift(originalInvoice.companyId, (req.user as any)?.id, getBranchId(req))
@@ -14762,7 +14744,7 @@ export async function registerRoutes(
       sendIdempotent(req, res, idempotencyKey, 201, { creditNote, action: "credit_note_required" });
     } catch (err: any) {
       console.error("Void Transaction Error:", err);
-      res.status(500).json({ message: "Failed to void transaction" });
+      res.status(err.statusCode || 500).json({ message: err.statusCode ? err.message : "Failed to void transaction" });
     }
   });
 
@@ -14777,7 +14759,9 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Debit notes can only be created for issued invoices." });
       }
 
-      const { items: bodyItems, reason, cashierName, isPos } = req.body || {};
+      const { items: bodyItems, reason, isPos } = req.body || {};
+      const reasonError = getAdjustmentNoteReasonError("DebitNote", reason);
+      if (reasonError) return res.status(422).json({ message: reasonError });
       const { noteItems, totals } = buildAdjustmentNote(originalInvoice, bodyItems);
 
       const dn = await storage.createInvoice({
@@ -14979,77 +14963,12 @@ export async function registerRoutes(
     return (await assertRowCompanyAccess(req, res, (invoice as any).companyId)) ? invoice : null;
   };
 
-  app.get("/api/companies/:companyId/pos/credit-sales", requireAuth, async (req, res) => {
-    try {
-      const companyId = Number(req.params.companyId);
-      if (!(await assertRowCompanyAccess(req, res, companyId))) return;
-      const branchId = getBranchId(req);
-      const search = String(req.query.search || "").trim().slice(0, 100);
-      const rows = await db.select({
-        id: invoices.id, invoiceNumber: invoices.invoiceNumber, customerName: customers.name,
-        currency: invoices.currency, total: invoices.total, paidAmount: invoices.paidAmount,
-        balance: sql<string>`${invoices.total} - coalesce(${invoices.paidAmount}, 0)`,
-      }).from(invoices).leftJoin(customers, eq(customers.id, invoices.customerId)).where(and(
-        eq(invoices.companyId, companyId), eq(invoices.isPos, true), eq(invoices.paymentMethod, "CREDIT"),
-        inArray(invoices.status, ["issued", "partial"]),
-        sql`${invoices.total} > coalesce(${invoices.paidAmount}, 0)`,
-        ...(branchId ? [eq(invoices.branchId, branchId)] : []),
-        ...(search ? [or(ilike(invoices.invoiceNumber, `%${search}%`), ilike(customers.name, `%${search}%`))] : []),
-      )).orderBy(desc(invoices.issueDate)).limit(100);
-      res.json(rows);
-    } catch (err) {
-      console.error("POS credit sales lookup failed", err);
-      res.status(500).json({ message: "Unable to load credit sales" });
-    }
-  });
-
-  app.post("/api/invoices/:invoiceId/pos-collection", requireAuth, async (req, res) => {
+  app.get("/api/invoices/:invoiceId/payments", requireAuth, async (req, res) => {
     try {
       const invoiceId = Number(req.params.invoiceId);
       const invoice = await invoiceForRequester(req, res, invoiceId);
       if (!invoice) return;
-      const branchId = getBranchId(req);
-      if (branchId && invoice.branchId !== branchId) return res.status(403).json({ message: "Invoice belongs to another branch" });
-      const input = creditCollectionInput.parse(req.body);
-      const reference = `POS-COLLECTION-${input.requestId}`;
-      const result = await db.transaction(async (tx) => {
-        const [locked] = await tx.select().from(invoices).where(eq(invoices.id, invoiceId)).for("update");
-        const [existing] = await tx.select().from(payments).where(and(eq(payments.invoiceId, invoiceId), eq(payments.reference, reference)));
-        if (existing) {
-          if (Number(existing.amount) !== Number(input.amount) || existing.paymentMethod !== input.paymentMethod) throw new Error("This payment reference was already used for a different payment.");
-          return { payment: existing, balance: (Number(locked.total) - Number(locked.paidAmount || 0)).toFixed(2) };
-        }
-        const balance = validateCreditCollection(locked, input.amount);
-        const collectionBranchId = branchId || invoice.branchId;
-        const [shift] = await tx.select().from(posShifts).where(and(
-          eq(posShifts.companyId, invoice.companyId), eq(posShifts.userId, req.user!.id), eq(posShifts.status, "open"),
-          collectionBranchId ? eq(posShifts.branchId, collectionBranchId) : isNull(posShifts.branchId)
-        )).limit(1).for("update");
-        if (!shift) throw new Error("Open a POS shift before collecting payment.");
-        const payment = await storage.createPayment({
-          companyId: invoice.companyId, branchId: shift.branchId, invoiceId,
-          customerId: invoice.customerId, amount: Number(input.amount).toFixed(2),
-          currency: invoice.currency || "USD", exchangeRate: invoice.exchangeRate || "1",
-          paymentMethod: input.paymentMethod, paymentDate: new Date(),
-          reference, notes: creditCollectionShiftNote(shift.id),
-        }, tx);
-        return { payment, balance };
-      });
-      res.status(201).json(result);
-    } catch (err: any) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
-      console.error("POS collection failed", err);
-      const validationMessages = ["This invoice is not an outstanding POS credit sale.", "Payment must be positive and cannot exceed the outstanding balance.", "Open a POS shift before collecting payment.", "This payment reference was already used for a different payment."];
-      const invalid = validationMessages.includes(err.message);
-      res.status(invalid ? 400 : 500).json({ message: invalid ? err.message : "Unable to confirm payment. Retry with the same payment reference." });
-    }
-  });
-
-  app.get("/api/invoices/:invoiceId/payments", requireAuth, async (req, res) => {
-    try {
-      const invoiceId = Number(req.params.invoiceId);
-      if (!(await invoiceForRequester(req, res, invoiceId))) return;
-      const payments = await storage.getPayments(invoiceId);
+      const payments = await storage.getPayments(invoiceId, invoice.companyId);
       res.json(payments);
     } catch (err: any) {
       console.error(err);
@@ -15077,7 +14996,7 @@ export async function registerRoutes(
       })
         .from(paymentAllocations)
         .innerJoin(payments, eq(paymentAllocations.paymentId, payments.id))
-        .where(and(eq(paymentAllocations.invoiceId, invoiceId), isNull(paymentAllocations.reversedAt)))
+        .where(and(eq(paymentAllocations.invoiceId, invoiceId), eq(paymentAllocations.companyId, invoice.companyId), eq(payments.companyId, invoice.companyId), isNull(paymentAllocations.reversedAt)))
         .orderBy(desc(payments.paymentDate));
 
       const paymentIds = Array.from(new Set(allocations.map((row: any) => Number(row.paymentId))));
@@ -15086,12 +15005,12 @@ export async function registerRoutes(
         allocated: sql<number>`coalesce(sum(${paymentAllocations.amount}), 0)`,
       })
         .from(paymentAllocations)
-        .where(and(inArray(paymentAllocations.paymentId, paymentIds), isNull(paymentAllocations.reversedAt)))
+        .where(and(inArray(paymentAllocations.paymentId, paymentIds), eq(paymentAllocations.companyId, invoice.companyId), isNull(paymentAllocations.reversedAt)))
         .groupBy(paymentAllocations.paymentId) : [];
       const allocatedByPayment = new Map(paymentTotals.map((row: any) => [Number(row.paymentId), Number(row.allocated || 0)]));
 
       const allocatedPaymentIds = new Set(allocations.map((row: any) => Number(row.paymentId)));
-      const directPayments = await storage.getPayments(invoiceId);
+      const directPayments = await storage.getPayments(invoiceId, invoice.companyId);
       const legacyPayments = directPayments
         .filter((payment: any) => !allocatedPaymentIds.has(Number(payment.id)))
         .map((payment: any) => ({
@@ -15119,7 +15038,7 @@ export async function registerRoutes(
           : Math.max(0, Number(row.paymentAmount || 0) - Number(allocatedByPayment.get(Number(row.paymentId)) || 0)),
       }));
 
-      const allocatedTotal = receiptRows.reduce((sum: number, row: any) => sum + Number(row.amount || 0), 0);
+      const allocatedTotal = receiptRows.reduce((sum: number, row: any) => sum + Math.round(Number(row.amount || 0) * 100), 0) / 100;
       const invoiceTotal = Number(invoice.total || 0);
       res.json({
         invoiceId,
@@ -15177,6 +15096,15 @@ export async function registerRoutes(
 
       // Validate input
       const input = api.payments.create.input.parse(req.body);
+      assertAllocation(invoice, input.amount, input.currency ?? invoice.currency);
+      input.currency = invoice.currency || "USD";
+      input.exchangeRate = (await documentRate(db, invoice.companyId, input.currency, input.exchangeRate)).toFixed(6);
+      input.customerId = invoice.customerId;
+      input.journalEntryId = null;
+      input.salesOrderId = null;
+      input.isDeposit = false;
+      input.clearingJournalEntryId = null;
+      input.clearedAt = null;
 
       const gate = await requireApprovalOrContinue({
         userId: (req as any).user.id,
@@ -15219,24 +15147,13 @@ export async function registerRoutes(
 
       const payment = await storage.createPayment(paymentData as any);
 
-      // Check if invoice is fully paid
-      const allPayments = await storage.getPayments(invoiceId);
-      const totalPaid = allPayments.reduce((sum, p) => sum + Number(p.amount), 0);
-
-      // If fully paid, update status
-      // We only update if it's currently 'issued' or 'partially_paid' (if exists)
-      // Note: We don't revert 'paid' status here if overpaid, but we definitely set it if reached.
-      if (totalPaid >= Number(invoice.total) && invoice.status !== 'paid') {
-        await storage.updateInvoice(invoiceId, { status: "paid" });
-      }
-
       res.status(201).json(payment);
     } catch (err: any) {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.errors[0].message });
       }
       console.error("Create Payment Error:", err);
-      res.status(err.statusCode || 500).json({ message: err.message || "Failed to create payment" });
+      res.status(err.statusCode || err.status || 500).json({ message: err.message || "Failed to create payment" });
     }
   });
 
@@ -15379,6 +15296,7 @@ export async function registerRoutes(
       const range = parseReportRange(req.query, { default: "required" });
       if (!range.ok) return res.status(400).json({ message: range.message });
 
+      if ((req as any).apiKeyCompanyId ? Number((req as any).apiKeyCompanyId) !== companyId : !(await checkCompanyAccess(storage, req.user, companyId))) return res.status(403).json({ message: "Forbidden" });
       const data = await storage.getSalesReport(companyId, range.start, range.end);
       res.json(data);
     } catch (err: any) {
@@ -15396,6 +15314,9 @@ export async function registerRoutes(
 
       console.log(`[/reports/payments] companyId=${companyId} start=${start.toISOString()} end=${end.toISOString()}`);
 
+      if ((req as any).apiKeyCompanyId ? Number((req as any).apiKeyCompanyId) !== companyId : !(await checkCompanyAccess(storage, req.user, companyId))) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
       const data = await storage.getPaymentsReport(companyId, start, end);
       console.log(`[/reports/payments] returning ${data.length} records`);
       res.json(data);
@@ -15424,6 +15345,8 @@ export async function registerRoutes(
         phone: companies.phone, email: companies.email, tin: companies.tin, vatNumber: companies.vatNumber,
       }).from(companies).where(eq(companies.id, companyId));
 
+      const currency = String(req.query.currency || baseCurrencyOf(await storage.getCompany(companyId))).trim().toUpperCase();
+      if (!/^[A-Z]{3,5}$/.test(currency)) return res.status(400).json({ message: "Select a currency" });
       const bills = await db.select().from(supplierInvoices).where(and(eq(supplierInvoices.companyId, companyId), eq(supplierInvoices.supplierId, supplierId), lte(supplierInvoices.date, end), ne(supplierInvoices.status, "cancelled"), ne(supplierInvoices.status, "void")));
       const payRows = await db.select().from(supplierPayments).where(and(eq(supplierPayments.companyId, companyId), eq(supplierPayments.supplierId, supplierId), lte(supplierPayments.paymentDate, end)));
 
@@ -15435,19 +15358,19 @@ export async function registerRoutes(
         : bill.transactionType === "DebitNote" ? "Debit Note"
         : "Supplier Bill";
       const allTransactions = [
-        ...bills.map((bill: any) => {
+        ...bills.filter(bill => (bill.currency || "USD").toUpperCase() === currency && !["draft","voided","rejected","pending_approval","cancelled","void"].includes(bill.status.toLowerCase())).map((bill: any) => {
           const isCredit = bill.transactionType === "CreditNote";
           return {
             date: bill.date,
             type: billLabel(bill),
             reference: bill.invoiceNumber,
             description: bill.notes || billLabel(bill),
-            debit: isCredit ? Number(bill.totalAmount || 0) : 0,
+            debit: isCredit ? Math.abs(Number(bill.totalAmount || 0)) : 0,
             credit: isCredit ? 0 : Number(bill.totalAmount || 0),
             entry_type: isCredit ? "credit-note" : bill.transactionType === "DebitNote" ? "debit-note" : "bill",
           };
         }),
-        ...payRows.map((payment: any) => ({
+        ...payRows.filter(payment => (payment.currency || "USD").toUpperCase() === currency).map((payment: any) => ({
           date: payment.paymentDate,
           type: "Payment",
           reference: payment.reference || `PAY-${payment.id}`,
@@ -15481,7 +15404,7 @@ export async function registerRoutes(
         .reduce((sum, tx) => sum + Number(tx.debit || 0), 0);
 
       res.json({
-        supplier, company: company || null,
+        supplier, currency, company: company || null,
         startDate: start, endDate: end,
         date_from: start, date_to: end,
         openingBalance, closingBalance: runningBalance, balance_due: runningBalance,
@@ -15680,20 +15603,9 @@ export async function registerRoutes(
         }
       }
 
-      const creditCashRows = await db.select({ userId: payments.createdBy, cashierName: users.name, amount: payments.amount, paymentDate: payments.paymentDate })
-        .from(payments).leftJoin(users, eq(payments.createdBy, users.id)).where(and(
-          eq(payments.companyId, companyId), eq(payments.paymentMethod, "CASH"), like(payments.notes, "POS credit collection; shift=%")
-        ));
-      for (const payment of creditCashRows) {
-        if (!isOwner && payment.userId !== currentUserId) continue;
-        const row = ensure(payment.userId, payment.cashierName);
-        row.creditCollections = (row.creditCollections || 0) + Number(payment.amount);
-        if (!row.lastCollectionAt || new Date(payment.paymentDate) > row.lastCollectionAt) row.cashSinceLastCollection += Number(payment.amount);
-      }
-
       const result = Array.from(balances.values())
         .map((row) => {
-          const outstandingCash = row.cashSales + (row.creditCollections || 0) - row.collections;
+          const outstandingCash = row.cashSales - row.collections;
           const expectedCash = useSinceLastCollection ? row.cashSinceLastCollection : outstandingCash;
           return {
             ...row,
@@ -16132,8 +16044,10 @@ export async function registerRoutes(
         "Cashier": inv.cashierName,
         "Method": inv.paymentMethod,
         "Currency": inv.currency,
-        "Discount": inv.discountAmount,
-        "Total": inv.total,
+        "Document Type": inv.transactionType,
+        "Exchange Rate": Number(inv.exchangeRate),
+        "Discount": Number(inv.discountAmount),
+        "Total": Number(inv.total),
         "Status": inv.status
       })));
       
@@ -16762,11 +16676,7 @@ export async function registerRoutes(
           .filter(t => t.type === 'PAYOUT' && new Date(t.createdAt!) >= sinceDate)
           .reduce((sum, t) => sum + Number(t.amount), 0);
 
-        const creditCashRows = await db.select().from(payments).where(and(
-          eq(payments.companyId, companyId), eq(payments.notes, creditCollectionShiftNote(shift.id)),
-          eq(payments.paymentMethod, "CASH"), gte(payments.paymentDate, sinceDate)
-        ));
-        const availableCash = cashSales + creditCashRows.reduce((sum, p) => sum + Number(p.amount), 0) - payoutsSinceLastDrop;
+        const availableCash = cashSales - payoutsSinceLastDrop;
 
         return {
           ...shift,
@@ -16862,11 +16772,7 @@ export async function registerRoutes(
           .reduce((sum, t) => sum + Number(t.amount), 0);
 
         // Expected cash in drawer
-        const creditCashRows = await db.select().from(payments).where(and(
-          eq(payments.companyId, companyId), eq(payments.notes, creditCollectionShiftNote(shift.id)), eq(payments.paymentMethod, "CASH")
-        ));
-        const creditCashReceived = creditCashRows.reduce((sum, p) => sum + Number(p.amount), 0);
-        const expectedCash = Number(shift.openingBalance) + cashSales + creditCashReceived - cashDrops - cashPayouts;
+        const expectedCash = Number(shift.openingBalance) + cashSales - cashDrops - cashPayouts;
 
         // Calculate variance if shift is closed and has actual cash
         const actualCash = shift.actualCash ? Number(shift.actualCash) : null;
@@ -16966,11 +16872,7 @@ export async function registerRoutes(
         .filter(t => t.type === 'PAYOUT')
         .reduce((sum, t) => sum + Number(t.amount), 0);
 
-      const creditCashRows = await db.select().from(payments).where(and(
-        eq(payments.companyId, companyId), eq(payments.notes, creditCollectionShiftNote(shift.id)), eq(payments.paymentMethod, "CASH")
-      ));
-      const creditCashReceived = creditCashRows.reduce((sum, p) => sum + Number(p.amount), 0);
-      const expectedCash = Number(shift.openingBalance) + cashSales + creditCashReceived - cashDrops - cashPayouts;
+      const expectedCash = Number(shift.openingBalance) + cashSales - cashDrops - cashPayouts;
       const variance = Number(effectiveActualCash) - expectedCash;
       const variancePercentage = expectedCash > 0 ? (Math.abs(variance) / expectedCash) * 100 : 0;
 
@@ -17427,7 +17329,7 @@ export async function registerRoutes(
 
   // Inventory analytics reports
   app.get("/api/companies/:companyId/reports/profit-margins", requireAuthOrApiKey,
-    reportRouteHandler((id, s, e) => storage.getReportProfitMargins(id, s, e)));
+    reportRouteHandler((id, s, e, branch) => storage.getReportProfitMargins(id, s, e, branch)));
   app.get("/api/companies/:companyId/reports/purchase-report", requireAuthOrApiKey,
     reportRouteHandler((id, s, e) => storage.getReportPurchaseHistory(id, s, e)));
   app.get("/api/companies/:companyId/reports/dead-stock", requireAuthOrApiKey,
@@ -17438,8 +17340,9 @@ export async function registerRoutes(
     try {
       const companyId = parseInt(req.params.companyId);
       if (isNaN(companyId)) return res.status(400).json({ message: "Invalid companyId" });
-      const currency = req.query.currency as string | undefined;
-      const data = await storage.getFiscalYearStats(companyId, currency);
+      if (!(await resolveAccountingCompanyId(req))) return res.status(403).json({ message: "Forbidden" });
+      const currency = typeof req.query.currency === "string" ? req.query.currency.trim().toUpperCase() : undefined;
+      const data = await storage.getFiscalYearStats(companyId, currency || undefined);
       res.json(data);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -17520,12 +17423,6 @@ export async function registerRoutes(
 
   // Several accounting screens are wired to endpoints whose posting logic was never
   // written. Report that instead of a success the ledger cannot back up.
-  const notImplemented = (res: any, feature: string) =>
-    res.status(501).json({
-      error: "NOT_IMPLEMENTED",
-      message: `${feature} is not implemented. Nothing was saved or posted.`,
-    });
-
   const accountingSettingsOf = (company: any) =>
     company?.accountingSettings && typeof company.accountingSettings === "object" ? company.accountingSettings : {};
 
@@ -17629,9 +17526,9 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.view"))) return;
-      notImplemented(res, "Cost allocation rules");
+      res.json(await accountingOps.listRules(companyId));
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
 
@@ -17640,9 +17537,9 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.budgets"))) return;
-      notImplemented(res, "Cost allocation rules");
+      res.status(201).json(await accountingOps.addRule(companyId, req.user.id, req.body));
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
 
@@ -17651,9 +17548,10 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.budgets"))) return;
-      notImplemented(res, "Cost allocation runs");
+      if (!(await requireAccountingPermission(req,res,companyId,"accounting.journal.post.direct"))) return;
+      res.json(await accountingOps.allocate(companyId, req.user.id, req.body));
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
   app.get("/api/accounting/cost-centers", requireAuth, async (req: any, res: any) => {
@@ -17875,6 +17773,10 @@ export async function registerRoutes(
       const journalAmount = Math.max(totalDebitBase, totalCreditBase);
       const description = String(rawPayload.description || "Manual entry");
       const manualEntry = sanitizeManualJournalPayload(rawPayload);
+      if (manualEntry.entryDate) {
+        manualEntry.entryDate = new Date(manualEntry.entryDate);
+        if (isNaN(manualEntry.entryDate.getTime())) throw new Error("Invalid posting date");
+      }
       // Belt-and-braces: these fields are never client-owned on a manual journal.
       delete manualEntry.reference;
       delete manualEntry.referenceId;
@@ -17961,9 +17863,14 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.view"))) return;
-      notImplemented(res, "Consolidated group trial balance");
+      const ids = accountingOps.groupIds(companyId, req.query.companyIds);
+      for (const member of ids) {
+        if (!(await checkCompanyAccess(storage,req.user,member))) return res.status(403).json({message:"Group access denied"});
+        if (!(await requireAccountingPermission(req,res,member,"accounting.view"))) return;
+      }
+      res.json(await accountingOps.groupTrial(ids, req.query.asOfDate));
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
 
@@ -17972,9 +17879,14 @@ export async function registerRoutes(
       const companyId = await resolveAccountingCompanyId(req);
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.budgets"))) return;
-      notImplemented(res, "Consolidation eliminations");
+      const ids = accountingOps.groupIds(companyId, req.body.companyIds);
+      for (const member of ids) {
+        if (!(await checkCompanyAccess(storage,req.user,member))) return res.status(403).json({message:"Group access denied"});
+        if (!(await requireAccountingPermission(req,res,member,"accounting.view"))) return;
+      }
+      res.json(await accountingOps.groupTrial(ids, req.body.asOfDate, req.body.adjustments ?? []));
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
 
@@ -17984,7 +17896,10 @@ export async function registerRoutes(
       if (!companyId) return res.status(401).json({ message: "No company profile selected" });
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.view"))) return;
       
-      const { accountId, from, to } = req.query;
+      const { accountId, from, to, scope } = req.query;
+      if (scope !== undefined && scope !== "cashbook" && scope !== "credit-sales") {
+        return res.status(400).json({ message: "Invalid ledger scope" });
+      }
       const accId = accountId && accountId !== 'all' ? Number(accountId) : undefined;
       if (accId !== undefined && (!Number.isInteger(accId) || accId <= 0)) {
         return res.status(400).json({ message: "Invalid accountId" });
@@ -17997,7 +17912,7 @@ export async function registerRoutes(
       
       const branchId = getBranchId(req);
       const costCenterId = await getCostCenterId(req, companyId);
-      const entries = await storage.getLedgerEntries(companyId, accId, dateFrom, dateTo, branchId, costCenterId);
+      const entries = await storage.getLedgerEntries(companyId, accId, dateFrom, dateTo, branchId, costCenterId, scope);
       res.json(entries);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -18014,7 +17929,7 @@ export async function registerRoutes(
       const parsedFromId = Number(fromAccountId);
       const parsedToId = Number(toAccountId);
       const parsedAmount = Number(amount);
-      const parsedRate = Number(exchangeRate ?? 1);
+      const parsedRate = await documentRate(db, companyId, String(currency), exchangeRate);
       if (!Number.isInteger(parsedFromId) || parsedFromId <= 0 || !Number.isInteger(parsedToId) || parsedToId <= 0) {
         return res.status(400).json({ message: "Valid source and destination account IDs are required" });
       }
@@ -18042,6 +17957,7 @@ export async function registerRoutes(
         referenceType: "TRANSFER",
         referenceId: reference || `TRF-${Date.now()}`,
         entryDate,
+        branchId: getBranchId(req),
         description: notes || "Funds Transfer",
         currency: curr,
         exchangeRate: parsedRate,
@@ -18139,7 +18055,7 @@ export async function registerRoutes(
       const asOf = parseAsOfDate(req.query);
       if (!asOf.ok) return res.status(400).json({ message: asOf.message });
       const asOfDate = asOf.date;
-      const report = await storage.getARAgingReport(companyId, asOfDate);
+      const report = await storage.getARAgingReport(companyId, asOfDate, String(req.query.currency || "").trim().toUpperCase());
       res.json(report);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -18154,7 +18070,7 @@ export async function registerRoutes(
       const asOf = parseAsOfDate(req.query);
       if (!asOf.ok) return res.status(400).json({ message: asOf.message });
       const asOfDate = asOf.date;
-      const report = await storage.getAPAgingReport(companyId, asOfDate);
+      const report = await storage.getAPAgingReport(companyId, asOfDate, String(req.query.currency || "").trim().toUpperCase());
       res.json(report);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
@@ -18716,6 +18632,8 @@ export async function registerRoutes(
 
       const [original] = await db.select().from(journalEntries).where(and(eq(journalEntries.id, originalId), eq(journalEntries.companyId, companyId)));
       if (!original) return res.status(404).json({ message: "Journal entry not found" });
+      if (["PURCHASE_RETURN_REVERSAL","PurchaseReturn","SupplierInvoice"].includes(original.referenceType||""))
+        return res.status(409).json({message:"Reverse through the source document so payables and stock remain synchronized"});
       if (original.referenceType === "REVERSAL") return res.status(400).json({ message: "Reversal journals cannot be reversed again." });
       if (original.status !== "POSTED") {
         return res.status(400).json({ message: `Only POSTED journal entries can be reversed (current status: ${original.status}).` });
@@ -18847,7 +18765,8 @@ export async function registerRoutes(
       const range = parseOptionalRange(req.query, { startKey: "from", endKey: "to" });
       if (!range.ok) return res.status(400).json({ message: range.message });
       const { start: startDate, end: endDate } = range;
-      const branchId = getBranchId(req);
+      const branchId = getBranchId(req) ?? (req.query.branchId ? Number(req.query.branchId) : undefined);
+      if (branchId !== undefined && (!Number.isInteger(branchId) || branchId <= 0)) return res.status(400).json({ message: "Invalid branch" });
       const costCenterId = await getCostCenterId(req, companyId);
 
       const filters: any[] = [
@@ -18912,6 +18831,25 @@ export async function registerRoutes(
       const grossProfit = totalRevenue - totalCostOfSales;
       const netProfit = grossProfit + totalOtherIncome - totalOperatingExpenses - totalFinanceCosts - totalOtherExpenses;
 
+      if (req.query.export === "xlsx") {
+        const base = baseCurrencyOf(await storage.getCompany(companyId));
+        const currency = String(req.query.currency || base).trim().toUpperCase();
+        const rate = await documentRate(db, companyId, currency);
+        const money = (amount: number) => Number((amount * rate).toFixed(2));
+        const book = XLSX.utils.book_new();
+        const summary = [
+          ["Revenue", totalRevenue], ["Cost of sales", totalCostOfSales], ["Gross profit", grossProfit],
+          ["Other income", totalOtherIncome], ["Operating expenses", totalOperatingExpenses],
+          ["Finance costs", totalFinanceCosts], ["Other expenses", totalOtherExpenses], ["Net profit", netProfit],
+        ].map(([label, value]) => ({ Category: label, Amount: money(Number(value)), Currency: currency, Base: base, Rate: rate }));
+        XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(summary), "Profit and Loss");
+        XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(lines.map(line => ({
+          Code: line.code, Account: line.name, Category: line.category, Amount: money(line.amount), Currency: currency
+        }))), "Accounts");
+        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        res.setHeader("Content-Disposition", "attachment; filename=profit-and-loss.xlsx");
+        return res.send(XLSX.write(book, { type: "buffer", bookType: "xlsx" }));
+      }
       res.json({
         startDate,
         endDate,
@@ -19282,12 +19220,14 @@ export async function registerRoutes(
         ? String(body.depreciationMethod).toUpperCase()
         : "STRAIGHT_LINE";
 
+      const requestId = z.string().uuid().parse(body.requestId);
+      const fundingId = Number(body.fundingId);
+      if (!Number.isSafeInteger(fundingId) || fundingId <= 0) throw new Error("Funding account required");
       const asset = await storage.createFixedAsset({
         companyId,
         branchId,
         name,
-        code: body.code ? String(body.code).trim() : null,
-        category: body.category ? String(body.category).trim() : null,
+        serialNumber: body.serialNumber ? String(body.serialNumber).trim() : null,
         description: body.description ? String(body.description).trim() : null,
         purchaseDate,
         purchasePrice: purchasePrice.toFixed(2),
@@ -19297,10 +19237,7 @@ export async function registerRoutes(
         assetAccountId,
         depreciationExpenseAccountId,
         accumulatedDepreciationAccountId,
-        accumulatedDepreciation: "0.00",
-        netBookValue: purchasePrice.toFixed(2),
-        status: "ACTIVE",
-      } as any);
+      }, fundingId, req.user.id, requestId);
       res.status(201).json(asset);
     } catch (err: any) {
       res.status(err?.statusCode || 400).json({ message: err.message });
@@ -19319,6 +19256,7 @@ export async function registerRoutes(
       }
       const userId = req.user?.id || 'system';
       
+      if (asOfDate > throughEndOfDay(new Date())) return res.status(400).json({message:"Choose today or an earlier depreciation date"});
       const result = await storage.runDepreciation(companyId, asOfDate, userId);
       res.json(result);
     } catch (err: any) {
@@ -19334,9 +19272,10 @@ export async function registerRoutes(
       
       const assetId = parseInt(req.params.id);
       if (isNaN(assetId)) return res.status(400).json({ message: "Invalid asset ID" });
-      notImplemented(res, "Fixed asset disposal");
+      if (!(await requireAccountingPermission(req,res,companyId,"accounting.journal.post.direct"))) return;
+      res.json(await accountingOps.dispose(companyId,req.user.id,assetId,req.body));
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
 
@@ -19519,9 +19458,10 @@ export async function registerRoutes(
       const { cutOffDate } = req.body;
       if (!cutOffDate) return res.status(400).json({ message: "cutOffDate is required" });
 
-      notImplemented(res, "FX revaluation");
+      if (!(await requireAccountingPermission(req,res,companyId,"accounting.journal.post.direct"))) return;
+      res.json(await accountingOps.revalue(companyId,req.user.id,req.body));
     } catch (err: any) {
-      res.status(500).json({ message: err.message });
+      res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
 
@@ -20013,7 +19953,7 @@ export async function registerRoutes(
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.view"))) return;
       const customerId = Number(req.params.id);
       if (!Number.isInteger(customerId) || customerId <= 0) return res.status(400).json({ message: "Invalid customer ID" });
-      const analysis = await storage.getDebtorAnalysis(companyId, customerId);
+      const analysis = await storage.getDebtorAnalysis(companyId, customerId, req.query.currency);
       res.json(analysis);
     } catch (err: any) {
       const status = /not found/i.test(String(err?.message)) ? 404 : (err?.statusCode || 500);
@@ -20028,7 +19968,7 @@ export async function registerRoutes(
       if (!(await requireAccountingPermission(req, res, companyId, "accounting.view"))) return;
       const supplierId = Number(req.params.id);
       if (!Number.isInteger(supplierId) || supplierId <= 0) return res.status(400).json({ message: "Invalid supplier ID" });
-      const analysis = await storage.getCreditorAnalysis(companyId, supplierId);
+      const analysis = await storage.getCreditorAnalysis(companyId, supplierId, req.query.currency);
       res.json(analysis);
     } catch (err: any) {
       const status = /not found/i.test(String(err?.message)) ? 404 : (err?.statusCode || 500);
@@ -20084,7 +20024,10 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Bank statement validation failed", details: lineErrors });
       }
 
+      const currency = String(req.body.currency || "").trim().toUpperCase();
+      if (!/^[A-Z]{3,5}$/.test(currency)) return res.status(400).json({ message: "Select the bank statement currency" });
       const stmt = await storage.uploadBankStatement({
+        currency,
         companyId,
         accountId: Number(accountId),
         statementDate: parsedStatementDate,
@@ -20193,11 +20136,29 @@ export async function registerRoutes(
       const line = await bankStatementLineOf(companyId, Number(statementLineId));
       if (!line) return res.status(404).json({ message: "Bank statement line not found for this company" });
       await assertOpenAccountingPeriod(companyId, line.date || new Date(), "Bank reconciliation entry");
-      notImplemented(res, "Manual bank reconciliation match");
+      if (!(await requireAccountingPermission(req,res,companyId,"accounting.journal.post.direct"))) return;
+      res.json(await accountingOps.matchBank(companyId,req.user.id,req.body));
     } catch (err: any) {
       res.status(err?.statusCode || 400).json({ message: err.message });
     }
   });
+  app.post("/api/accounting/reconciliation/statements/:id/currency", requireAuth, async (req: any, res: any) => {
+    try {
+      const companyId = await resolveAccountingCompanyId(req);
+      if (!companyId) return res.status(403).json({ message: "Company access required" });
+      if (!(await requireAccountingPermission(req, res, companyId, "accounting.cashbook"))) return;
+      const currency = String(req.body.currency || "").trim().toUpperCase();
+      if (!/^[A-Z]{3,5}$/.test(currency)) return res.status(400).json({ message: "Select a currency" });
+      const [updated] = await db.update(bankStatements).set({ currency }).where(and(
+        eq(bankStatements.companyId, companyId), eq(bankStatements.id, Number(req.params.id)), isNull(bankStatements.currency)
+      )).returning();
+      if (!updated) return res.status(409).json({ message: "Statement unavailable or currency already assigned" });
+      res.json(updated);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+
   app.post("/api/accounting/reconciliation/statements/:id/auto-match", requireAuth, async (req: any, res: any) => {
     try {
       const companyId = await resolveAccountingCompanyId(req);

@@ -1,3 +1,4 @@
+import { customFieldValuesSchema } from "../../../shared/invoice-custom-fields";
 import { Router } from "express";
 import { z } from "zod";
 import { storage } from "../../storage.js";
@@ -7,6 +8,7 @@ const router = Router();
 // --- Zod Schema ---
 // Require name; optional email, phone, address, vatNumber, tin (Req 5.2, 10.1)
 export const customerSchema = z.object({
+  customFields: customFieldValuesSchema.optional(),
   name: z.string().min(1, "Name is required"),
   email: z.string().email().optional().or(z.literal("")),
   phone: z.string().optional().or(z.literal("")),

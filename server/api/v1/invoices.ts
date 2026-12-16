@@ -1,8 +1,10 @@
+import { customFieldValuesSchema } from "../../../shared/invoice-custom-fields";
+import { getAdjustmentNoteReasonError } from "../../../shared/adjustment-note.js";
 import { Router } from "express";
 import { z } from "zod";
 import { storage } from "../../storage.js";
 import { db } from "../../db.js";
-import { products, customers } from "../../../shared/schema.js";
+import { products, customers, invoices } from "../../../shared/schema.js";
 import { baseCurrencyOf } from "../../../shared/currency.js";
 import { eq, and, ne, isNotNull } from "drizzle-orm";
 import { logAction } from "../../audit.js";
@@ -41,6 +43,7 @@ export const createInvoiceSchema = z.object({
   paymentMethod: z.enum(["CASH", "CARD", "MOBILE", "TRANSFER"]).optional(),
   splitPayments: z.array(z.object({ method: z.string(), amount: z.number() })).optional(),
   notes: z.string().optional(),
+  customFields: customFieldValuesSchema.optional(),
   relatedInvoiceId: z.number().int().positive().optional(),
   transactionType: z.enum(["FiscalInvoice", "CreditNote", "DebitNote"]).optional(),
   ...declaredAmounts,
@@ -57,6 +60,7 @@ export const updateInvoiceSchema = z.object({
   paymentMethod: z.enum(["CASH", "CARD", "MOBILE", "TRANSFER"]).optional(),
   splitPayments: z.array(z.object({ method: z.string(), amount: z.number() })).optional(),
   notes: z.string().optional(),
+  customFields: customFieldValuesSchema.optional(),
   relatedInvoiceId: z.number().int().positive().optional(),
   transactionType: z.enum(["FiscalInvoice", "CreditNote", "DebitNote"]).optional(),
   ...declaredAmounts,
@@ -88,6 +92,8 @@ router.post("/", async (req, res) => {
     }
 
     const body = parsed.data;
+    const reasonError = getAdjustmentNoteReasonError(body.transactionType, body.notes);
+    if (reasonError) return res.status(422).json({ error: "VALIDATION_ERROR", message: reasonError, statusCode: 422 });
     // Company comes from the authenticated API key (or verified user membership),
     // never from the body. Any `companyId` in the body is deliberately ignored.
     const context = resolveInvoiceContext(req, (req.body as any)?.companyId);
@@ -252,6 +258,7 @@ router.post("/", async (req, res) => {
         transactionType: body.transactionType ?? "FiscalInvoice",
         relatedInvoiceId: body.relatedInvoiceId ?? null,
         notes: body.notes ?? null,
+        extra: { customFields: body.customFields },
         subtotal,
         taxAmount,
         total,
@@ -308,6 +315,7 @@ router.post("/", async (req, res) => {
       companyId: invoice.companyId,
       customerId: invoice.customerId ?? null,
       notes: invoice.notes ?? null,
+      customFields: invoice.customFields || [],
       fiscalizationStatus: fiscalization.status,
       ...(fiscalization.status === "retry_pending"
         ? { fiscalizationError: fiscalization.error, retryable: true }
@@ -352,6 +360,7 @@ router.get("/", async (req, res) => {
         relatedInvoiceNumber: inv.relatedInvoiceNumber ?? null,
         linkedDocuments: inv.linkedDocuments ?? [],
         notes: inv.notes ?? null,
+      customFields: inv.customFields || [],
       })),
       total: result.total,
       pages: result.pages,
@@ -364,6 +373,36 @@ router.get("/", async (req, res) => {
       message: "Failed to list invoices: " + err.message,
       statusCode: 500,
     });
+  }
+});
+
+// Exact company-scoped lookup for integrations. A paginated scan can miss an
+// older fiscal receipt and incorrectly offer a second submission.
+router.get("/by-number/:number", async (req, res) => {
+  try {
+    const companyId = Number((req as any).company?.id);
+    const number = String(req.params.number || "").trim();
+    if (!number || number.length > 255) return res.status(400).json({ error: "INVALID_INVOICE_NUMBER" });
+    const matches = await db.select().from(invoices)
+      .where(and(eq(invoices.companyId, companyId), eq(invoices.invoiceNumber, number)))
+      .limit(2);
+    if (matches.length > 1) {
+      return res.status(409).json({
+        error: "AMBIGUOUS_INVOICE_NUMBER",
+        message: "Multiple historical invoices share this number. Reconcile their fiscal receipts before continuing.",
+      });
+    }
+    const invoice = matches[0];
+    if (!invoice) return res.status(404).json({ error: "NOT_FOUND" });
+    return res.json({
+      id: invoice.id, invoiceNumber: invoice.invoiceNumber, status: invoice.status,
+      currency: invoice.currency, total: invoice.total,
+      fiscalCode: invoice.fiscalCode ?? null, qrCodeData: invoice.qrCodeData ?? null,
+      receiptGlobalNo: invoice.receiptGlobalNo ?? null,
+      receiptCounter: invoice.receiptCounter ?? null, fiscalDayNo: invoice.fiscalDayNo ?? null,
+    });
+  } catch {
+    return res.status(500).json({ error: "LOOKUP_FAILED", message: "Could not verify invoice status" });
   }
 });
 
@@ -409,6 +448,7 @@ router.get("/:id", async (req, res) => {
     companyId: invoice.companyId,
     customerId: invoice.customerId ?? null,
     notes: invoice.notes ?? null,
+      customFields: invoice.customFields || [],
     items: invoice.items.map((item) => ({
       id: item.id,
       description: item.description,
@@ -470,6 +510,13 @@ router.put("/:id", async (req, res) => {
     }
 
     const body = parsed.data;
+    const reasonError = getAdjustmentNoteReasonError(
+      body.transactionType ?? invoice.transactionType,
+      body.notes ?? invoice.notes,
+    );
+    if (reasonError && (body.notes !== undefined || body.transactionType !== undefined)) {
+      return res.status(422).json({ error: "VALIDATION_ERROR", message: reasonError, statusCode: 422 });
+    }
 
     let parsedIssueDate: Date | undefined;
     if (body.issueDate) {
@@ -516,6 +563,7 @@ router.put("/:id", async (req, res) => {
       transactionType: body.transactionType,
       relatedInvoiceId: body.relatedInvoiceId,
       notes: body.notes,
+      customFields: body.customFields,
     } as any);
 
     await logAction(
@@ -547,6 +595,7 @@ router.put("/:id", async (req, res) => {
       companyId: updated.companyId,
       customerId: updated.customerId ?? null,
       notes: updated.notes ?? null,
+      customFields: updated.customFields || [],
     });
   } catch (err: any) {
     const body = toErrorBody(err);
@@ -633,6 +682,9 @@ router.post("/:id/fiscalize", async (req, res) => {
     }
 
     // Fiscalization is an issuance action: the central gate must allow it first.
+    const reasonError = getAdjustmentNoteReasonError(invoice.transactionType, invoice.notes);
+    if (reasonError) return res.status(422).json({ error: "VALIDATION_ERROR", message: reasonError, statusCode: 422 });
+
     // A 202 submission means nothing was fiscalized and no job was enqueued.
     const gate = await enforceIssueApproval(context, {
       amount: Number(invoice.total || 0),

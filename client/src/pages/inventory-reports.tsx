@@ -37,6 +37,7 @@ import {
   BarChart3,
   History,
   User,
+  CheckCircle2,
 } from "lucide-react";
 import {
   PieChart,
@@ -72,11 +73,29 @@ export default function InventoryReportsPage() {
       adjustmentEndDate,
     );
 
-  // Calculations
-  const lowStockItems =
-    products?.filter((p: any) => Number(p.stockLevel) <= 5) || [];
-  const outOfStockItems =
-    products?.filter((p: any) => Number(p.stockLevel) <= 0) || [];
+  // Keep status buckets exclusive so Healthy + Low Stock + Out of Stock
+  // always reconciles to the tracked item count. Negative stock is grouped
+  // with out-of-stock items and remains visible in the replenishment table.
+  const getStockStatus = (
+    product: any,
+  ): "healthy" | "lowStock" | "outOfStock" => {
+    const stockLevel = Number(product.stockLevel);
+    const configuredThreshold = Number(product.lowStockThreshold ?? 10);
+    const threshold = Number.isFinite(configuredThreshold)
+      ? Math.max(0, configuredThreshold)
+      : 10;
+    if (!Number.isFinite(stockLevel) || stockLevel <= 0) return "outOfStock";
+    return stockLevel <= threshold ? "lowStock" : "healthy";
+  };
+  const stockStatusCounts = (products || []).reduce(
+    (counts: { healthy: number; lowStock: number; outOfStock: number }, p: any) => {
+      counts[getStockStatus(p)] += 1;
+      return counts;
+    },
+    { healthy: 0, lowStock: 0, outOfStock: 0 },
+  );
+  const stockWarningItems =
+    products?.filter((p: any) => getStockStatus(p) !== "healthy") || [];
 
   const totalCostValue =
     products?.reduce((acc: number, p: any) => acc + p.totalValuation, 0) || 0;
@@ -247,7 +266,7 @@ export default function InventoryReportsPage() {
         </div>
 
         {/* Stats Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-6">
           <SummaryStatCard
             label={`Total Value (${valuationMethod})`}
             value={`$${totalCostValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}`}
@@ -261,20 +280,31 @@ export default function InventoryReportsPage() {
             tone="violet"
           />
           <SummaryStatCard
+            label="Healthy Stock"
+            value={stockStatusCounts.healthy}
+            icon={CheckCircle2}
+            tone="emerald"
+          />
+          <SummaryStatCard
             label="Low Stock"
-            value={lowStockItems.length}
+            value={stockStatusCounts.lowStock}
             icon={AlertTriangle}
             tone="amber"
             valueClassName="text-2xl font-black text-amber-600"
           />
           <SummaryStatCard
             label="Out of Stock"
-            value={outOfStockItems.length}
+            value={stockStatusCounts.outOfStock}
             icon={AlertTriangle}
             tone="rose"
             valueClassName="text-2xl font-black text-rose-600"
           />
         </div>
+        <p className="-mt-4 text-xs text-slate-500">
+          Stock status uses each item’s reorder threshold. Out of stock includes
+          zero and negative balances; the three groups are exclusive and add up
+          to Tracked Items.
+        </p>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Valuation by Category Chart */}
@@ -357,7 +387,7 @@ export default function InventoryReportsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {lowStockItems.slice(0, 5).map((p: any) => (
+                  {stockWarningItems.slice(0, 5).map((p: any) => (
                     <TableRow
                       key={p.productId}
                       className="hover:bg-slate-50/80 border-b border-slate-50 transition-colors duration-200"
@@ -379,7 +409,7 @@ export default function InventoryReportsPage() {
                       </TableCell>
                     </TableRow>
                   ))}
-                  {lowStockItems.length === 0 && (
+                  {stockWarningItems.length === 0 && (
                     <TableRow>
                       <TableCell
                         colSpan={4}
@@ -482,11 +512,11 @@ export default function InventoryReportsPage() {
                         })}
                       </TableCell>
                       <TableCell className="p-6">
-                        {Number(p.stockLevel) <= 0 ? (
+                        {getStockStatus(p) === "outOfStock" ? (
                           <span className="px-3 py-1 bg-red-50 text-red-600 text-[10px] font-black uppercase rounded-full tracking-tighter border border-red-100">
                             Out of Stock
                           </span>
-                        ) : Number(p.stockLevel) <= 5 ? (
+                        ) : getStockStatus(p) === "lowStock" ? (
                           <span className="px-3 py-1 bg-amber-50 text-amber-600 text-[10px] font-black uppercase rounded-full tracking-tighter border border-amber-100">
                             Low Stock
                           </span>

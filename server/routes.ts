@@ -2384,8 +2384,12 @@ export async function registerRoutes(
               updateData.taxRate = existing.taxRate;
             }
             if (!categoryHeader) updateData.category = existing.category;
+            if (!costHeader) updateData.costPrice = existing.costPrice;
+            if (!stockHeader) updateData.stockLevel = existing.stockLevel;
 
-            product = await storage.updateProduct(existing.id, updateData);
+            product = costHeader
+              ? await storage.updateProductCostWithLedger(existing.id, updateData, (req.user as any)?.id)
+              : await storage.updateProduct(existing.id, updateData);
           } else {
             product = await storage.createProduct({
               ...validated,
@@ -2396,16 +2400,12 @@ export async function registerRoutes(
           // If stock is provided and product is tracked, create initial inventory transaction (NEW PRODUCTS ONLY)
           const initialStock = cleanNum(productData.stockLevel);
           if (isNew && initialStock > 0 && product.isTracked) {
-            await storage.createInventoryTransaction({
-              companyId: targetCompanyId,
-              productId: product.id,
-              type: "STOCK_IN",
-              quantity: initialStock.toString(),
-              unitCost: productData.costPrice,
-              totalCost: (initialStock * cleanNum(productData.costPrice)).toString(),
-              referenceType: "MANUAL",
-              notes: "Initial stock from import"
-            });
+            await storage.recordInitialProductStock(
+              product,
+              initialStock,
+              cleanNum(productData.costPrice),
+              (req.user as any)?.id,
+            );
           }
           results.success++;
         } catch (err: any) {
@@ -9562,7 +9562,8 @@ export async function registerRoutes(
   app.get("/api/companies/:companyId/inventory/stock-overview", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
-      const valuation = await storage.getStockValuationReport(companyId);
+      const ownerGroupScope = await getUserOwnerGroupScope((req.user as any)?.id);
+      const valuation = await storage.getStockValuationReport(companyId, ownerGroupScope);
       const rows = valuation.map(item => ({
         productId: item.productId,
         name: item.name,
@@ -9669,7 +9670,9 @@ export async function registerRoutes(
         null,
         supplierId ? Number(supplierId) : undefined,
         notes,
-        landedCost ? Number(landedCost) : 0
+        landedCost ? Number(landedCost) : 0,
+        undefined,
+        (req.user as any)?.id,
       );
 
       res.status(201).json({ message: "Stock recorded successfully" });
@@ -12187,6 +12190,10 @@ export async function registerRoutes(
         ...input,
         companyId: Number(req.params.companyId)
       });
+      const initialStock = Number(product.stockLevel || 0);
+      if (initialStock > 0 && product.isTracked) {
+        await storage.recordInitialProductStock(product, initialStock, Number(product.costPrice || 0), (req.user as any)?.id);
+      }
       res.status(201).json(product);
     } catch (err: any) {
       console.error("Product create error:", err);
@@ -12203,11 +12210,16 @@ export async function registerRoutes(
       if (!(await requireProductAccess(req, res, id))) return;
       const input = api.products.update.input.parse(req.body);
       const { companyId: _ignoreCompanyId, ...safeInput } = input as any;
-      const updated = await storage.updateProduct(id, safeInput);
+      const updated = safeInput.costPrice !== undefined
+        ? await storage.updateProductCostWithLedger(id, safeInput, (req.user as any)?.id)
+        : await storage.updateProduct(id, safeInput);
       if (!updated) return res.status(404).json({ message: "Product not found" });
       res.json(updated);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      if (err?.message?.startsWith("Direct cost edits are blocked")) {
+        return res.status(400).json({ message: err.message });
+      }
       res.status(500).json({ message: "Failed to update product" });
     }
   });

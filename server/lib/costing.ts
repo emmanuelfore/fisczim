@@ -17,13 +17,18 @@ export type ConsumedLayer = {
     totalCost: number;
 };
 
+/** Weighted average unit cost for the remaining positive inventory layers. */
+export function averageUnitCost(totalQuantity: number, totalCost: number): number {
+    return totalQuantity > 0 ? totalCost / totalQuantity : 0;
+}
+
 /**
  * Recalculates the Weighted Average Cost (AVCO) for a product in a specific branch.
  * Independent valuation per warehouse as per spec 4.1.
  */
 export async function recalculateBranchAVCO(
     productId: number, 
-    branchId: number | null, 
+    branchId: number | null | undefined, 
     companyId: number,
     tx?: any
 ) {
@@ -40,20 +45,29 @@ export async function recalculateBranchAVCO(
             and(
                 eq(inventoryTransactions.productId, productId),
                 eq(inventoryTransactions.companyId, companyId),
-                branchId ? eq(inventoryTransactions.branchId, branchId) : sql`branch_id IS NULL`,
+                branchId === undefined
+                    ? sql`TRUE`
+                    : branchId === null
+                        ? sql`branch_id IS NULL`
+                        : eq(inventoryTransactions.branchId, branchId),
                 sql`remaining_quantity > 0`,
                 sql`type IN ('STOCK_IN', 'ADJUSTMENT')`
             )
         );
 
     const { totalQuantity, totalCost } = result[0];
-    const avgCost = totalQuantity > 0 ? totalCost / totalQuantity : 0;
+    const avgCost = averageUnitCost(Number(totalQuantity || 0), Number(totalCost || 0));
 
     // We might want to store this somewhere, or just return it.
     // The spec says costPrice on product is updated.
     // If we have independent valuation per branch, we might need branch_stocks.cost_price.
     
     return { avgCost, totalQuantity, totalCost };
+}
+
+/** Company-wide product cost used by the product master and total stock reports. */
+export function recalculateCompanyAVCO(productId: number, companyId: number, tx?: any) {
+    return recalculateBranchAVCO(productId, undefined, companyId, tx);
 }
 
 /**

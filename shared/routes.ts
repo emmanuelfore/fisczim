@@ -621,6 +621,7 @@ export const api = {
           sku: z.string().nullable(),
           category: z.string().nullable().optional(),
           stockLevel: z.string(),
+          lowStockThreshold: z.number(),
           unitCost: z.string(),
           valuationMethod: z.enum(["WAC", "FIFO", "LIFO"]).optional(),
           totalValue: z.string().optional(),

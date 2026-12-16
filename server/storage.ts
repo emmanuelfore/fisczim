@@ -1,6 +1,5 @@
 import { normalizeCustomFields } from "../shared/invoice-custom-fields";
 import { paidAtCutoff } from "./lib/settlement-cutoff.js";
-import { movingAverage } from "./lib/average-cost.js";
 import { documentRate } from "./lib/document-rate.js";
 import { documentLines, settlementLines, type AppliedAmount, type Settlement } from "./lib/settlement-fx.js";
 import { assertAllocation, isMoney } from "../shared/settlement.js";
@@ -105,6 +104,8 @@ const DELETABLE_INVOICE_STATUSES = DRAFT_INVOICE_STATUSES;
 // Codes the postings above resolve to that many live charts were seeded without.
 // Created on first use so a missing default cannot abort a posting.
 const SUPPLEMENTAL_SYSTEM_ACCOUNTS = [
+  { code: "3105", name: "Opening Balance Equity", type: "EQUITY", subType: "Operating", normalBalance: "CREDIT", ifrsMappingTag: "IAS-1", category: "Equity", isControlAccount: false, isSystem: true },
+  { code: "5001", name: "Inventory Adjustments", type: "EXPENSE", subType: "Operating", normalBalance: "DEBIT", ifrsMappingTag: "IAS-2", category: "Operating Expenses", isControlAccount: false, isSystem: true },
   { code: DEFAULT_ACCOUNTING_SYSTEM_ACCOUNTS.posBankAccountCode, name: "POS Bank Transfer Clearing", type: "ASSET", subType: "Current", normalBalance: "DEBIT", ifrsMappingTag: "IAS-7", category: "Current Assets", cashFlowCategory: "Operating", isControlAccount: false, isSystem: true },
   { code: "1310", name: "Inventory In-Transit", type: "ASSET", subType: "Current", normalBalance: "DEBIT", ifrsMappingTag: "IAS-2", category: "Current Assets", cashFlowCategory: "Operating", isControlAccount: true, isSystem: true },
   { code: "2010", name: "Customer Deposits", type: "LIABILITY", subType: "Current", normalBalance: "CREDIT", ifrsMappingTag: "IAS-1", category: "Current Liabilities", isControlAccount: false, isSystem: true },
@@ -249,6 +250,8 @@ export interface IStorage {
   createProduct(product: InsertProduct): Promise<Product>;
   createProducts(productsData: InsertProduct[]): Promise<Product[]>;
   updateProduct(id: number, product: Partial<InsertProduct>): Promise<Product>;
+  updateProductCostWithLedger(id: number, product: Partial<InsertProduct>, actor?: string): Promise<Product>;
+  recordInitialProductStock(product: Product, quantity: number, unitCost: number, actor?: string): Promise<void>;
   getProductBySku(companyId: number, sku: string): Promise<Product | undefined>;
   deleteCompanyProducts(companyId: number): Promise<void>;
   getProductsForExport(companyId: number): Promise<any[]>;
@@ -1338,6 +1341,132 @@ export class DatabaseStorage implements IStorage {
     }
     const [updated] = await db.update(products).set(data as any).where(eq(products.id, id)).returning();
     return updated;
+  }
+
+  /** Update a product's unit cost and revalue the stock currently on hand.
+   * The stock audit row, product update, and balanced GL journal commit together.
+   */
+  async updateProductCostWithLedger(id: number, product: Partial<InsertProduct>, actor?: string): Promise<Product> {
+    if (product.costPrice === undefined) return this.updateProduct(id, product);
+
+    return db.transaction(async (tx) => {
+      const [current] = await tx.select().from(products).where(eq(products.id, id)).for("update");
+      if (!current) throw new Error("Product not found");
+
+      const previousCost = Number(current.costPrice || 0);
+      const nextCost = Number(product.costPrice);
+      if (!Number.isFinite(nextCost) || nextCost < 0) throw new Error("Cost price must be a non-negative number");
+      const oldQty = Number(current.stockLevel || 0);
+      if (oldQty > 0 && previousCost > 0 && nextCost !== previousCost) {
+        throw new Error("Direct cost edits are blocked for stocked items that already have a cost. Record a priced inventory transaction instead.");
+      }
+
+      const nextQty = product.stockLevel === undefined ? oldQty : Number(product.stockLevel);
+      if (!Number.isFinite(nextQty)) throw new Error("Stock quantity must be a finite number");
+      const quantityDelta = nextQty - oldQty;
+      const stockMovementValue = quantityDelta * (quantityDelta >= 0 ? nextCost : previousCost);
+      const oldCarryingValue = Math.max(0, oldQty) * previousCost;
+      const newCarryingValue = Math.max(0, nextQty) * nextCost;
+      const revaluation = Math.round((newCarryingValue - oldCarryingValue - stockMovementValue) * 100) / 100;
+      const inventoryValueDelta = Math.round((newCarryingValue - oldCarryingValue) * 100) / 100;
+      const data = { ...product };
+      if (data.isTracked === false) data.productType = "service";
+      const [updated] = await tx.update(products).set(data as any).where(eq(products.id, id)).returning();
+
+      // Record every explicit cost edit in the stock ledger, including edits
+      // made while the product has no positive stock.
+      if (current.isTracked) {
+        if (quantityDelta !== 0) {
+          const movementCost = quantityDelta >= 0 ? nextCost : previousCost;
+          await tx.insert(inventoryTransactions).values({
+            companyId: current.companyId,
+            productId: current.id,
+            type: "ADJUSTMENT",
+            quantity: quantityDelta.toFixed(2),
+            unitCost: movementCost.toFixed(6),
+            totalCost: stockMovementValue.toFixed(2),
+            referenceType: "PRODUCT_EDIT",
+            referenceId: `PRODUCT-${current.id}-${Date.now()}`,
+            notes: `Stock quantity changed from ${oldQty} to ${nextQty}`,
+            createdBy: actor || null,
+          });
+        }
+        await tx.insert(inventoryTransactions).values({
+          companyId: current.companyId,
+          productId: current.id,
+          type: "COST_ADJUSTMENT",
+          quantity: "0",
+          unitCost: nextCost.toFixed(6),
+          totalCost: revaluation.toFixed(2),
+          referenceType: "COST_EDIT",
+          referenceId: `PRODUCT-${current.id}-${Date.now()}`,
+          notes: `Cost price changed from ${previousCost.toFixed(4)} to ${nextCost.toFixed(4)}`,
+          createdBy: actor || null,
+        });
+      }
+
+      if (current.isTracked && inventoryValueDelta !== 0) {
+        const inventoryCode = await this.getSystemAccountCode(current.companyId, "inventoryAccountCode", tx);
+        await this.ensureSystemAccountCode(current.companyId, "5001", tx);
+        await this.ensureSystemAccountCode(current.companyId, "3105", tx);
+        const offsetCode = oldQty > 0 && previousCost === 0 && nextCost > 0 ? "3105" : "5001";
+        await this.postToLedger(current.companyId, {
+          entryDate: new Date(),
+          description: `Inventory cost revaluation: ${current.name}`,
+          referenceType: "INVENTORY",
+          referenceId: `PRODUCT-COST-${current.id}-${Date.now()}`,
+          postingKey: `product-cost-revaluation:${current.id}:${Date.now()}`,
+          createdBy: actor,
+          lines: [
+            { accountCode: inventoryCode, type: inventoryValueDelta > 0 ? "DEBIT" : "CREDIT", amount: Math.abs(inventoryValueDelta), memo: current.name },
+            { accountCode: offsetCode, type: inventoryValueDelta > 0 ? "CREDIT" : "DEBIT", amount: Math.abs(inventoryValueDelta), memo: current.name },
+          ],
+        }, tx);
+      }
+
+      return updated;
+    });
+  }
+
+  /** Record the initial quantity and its opening inventory value with a GL journal. */
+  async recordInitialProductStock(product: Product, quantity: number, unitCost: number, actor?: string): Promise<void> {
+    if (!product.isTracked || quantity <= 0) return;
+    if (!Number.isFinite(quantity) || !Number.isFinite(unitCost) || unitCost < 0) {
+      throw new Error("Initial stock quantity and cost must be valid non-negative numbers");
+    }
+    const amount = Math.round(quantity * unitCost * 100) / 100;
+    await db.transaction(async (tx) => {
+      const referenceId = `INITIAL-STOCK-${product.id}-${Date.now()}`;
+      await tx.insert(inventoryTransactions).values({
+        companyId: product.companyId,
+        productId: product.id,
+        type: "STOCK_IN",
+        quantity: quantity.toFixed(2),
+        unitCost: unitCost.toFixed(6),
+        totalCost: amount.toFixed(2),
+        referenceType: "INITIAL_STOCK",
+        referenceId,
+        remainingQuantity: quantity.toFixed(2),
+        notes: "Initial stock and cost valuation",
+        createdBy: actor || null,
+      });
+      if (amount === 0) return;
+
+      const inventoryCode = await this.getSystemAccountCode(product.companyId, "inventoryAccountCode", tx);
+      await this.ensureSystemAccountCode(product.companyId, "3105", tx);
+      await this.postToLedger(product.companyId, {
+        entryDate: new Date(),
+        description: `Initial inventory valuation: ${product.name}`,
+        referenceType: "INVENTORY",
+        referenceId,
+        postingKey: `initial-stock:${product.id}:${referenceId}`,
+        createdBy: actor,
+        lines: [
+          { accountCode: inventoryCode, type: "DEBIT", amount, memo: product.name },
+          { accountCode: "3105", type: "CREDIT", amount, memo: product.name },
+        ],
+      }, tx);
+    });
   }
 
   async getProductSerialNumbers(companyId: number, productId?: number, status?: string): Promise<any[]> {
@@ -7556,6 +7685,7 @@ export class DatabaseStorage implements IStorage {
     const ledgerRows = await db
       .select({
         productId: inventoryTransactions.productId,
+        type: inventoryTransactions.type,
         quantity: inventoryTransactions.quantity,
         unitCost: inventoryTransactions.unitCost,
         totalCost: inventoryTransactions.totalCost,
@@ -7593,14 +7723,19 @@ export class DatabaseStorage implements IStorage {
     };
 
     return trackedProducts.map((product) => {
-      const currentStock = Number(product.stockLevel || 0);
       const fallbackUnitCost = Number(product.costPrice || 0);
       const rows = ledgerByProduct.get(product.id) || [];
+      // Match the quantity source used by the Products inventory list for
+      // tracked items (sum of stock ledger movements).
+      const currentStock = rows.reduce((sum, row) => sum + Number(row.quantity || 0), 0);
       let totalValuation = 0;
 
       if (valuationMethod === "WAC") {
-        const {avgCost:averageCost}=movingAverage(rows,fallbackUnitCost);
-        totalValuation = Math.max(0, currentStock) * averageCost;
+        // products.costPrice is the canonical current WAC. Receipts and
+        // approved cost initializations update it; use the same value surfaced
+        // by the product list instead of independently averaging legacy rows
+        // that may have missing or stale costs.
+        totalValuation = currentStock * fallbackUnitCost;
       } else {
         const layers: Array<{ quantity: number; unitCost: number }> = [];
 
@@ -7626,14 +7761,26 @@ export class DatabaseStorage implements IStorage {
         totalValuation = layers.reduce((sum, layer) => sum + (layer.quantity * layer.unitCost), 0);
       }
 
-      const unitCost = currentStock > 0 ? totalValuation / currentStock : fallbackUnitCost;
+      // FIFO/LIFO layers need explicit value-only cost adjustment rows. WAC
+      // already uses the canonical current product cost above.
+      if (valuationMethod !== "WAC") {
+        const costRevaluations = rows
+          .filter((row) => row.type === "COST_ADJUSTMENT")
+          .reduce((sum, row) => sum + Number(row.totalCost || 0), 0);
+        totalValuation += costRevaluations;
+      }
+
+      const unitCost = valuationMethod === "WAC"
+        ? fallbackUnitCost
+        : currentStock !== 0 ? totalValuation / currentStock : fallbackUnitCost;
 
       return {
         productId: product.id,
         name: product.name,
         sku: product.sku,
         category: product.category,
-        stockLevel: product.stockLevel || "0",
+        stockLevel: currentStock.toString(),
+        lowStockThreshold: Number(product.lowStockThreshold ?? 10),
         currency: baseCurrencyOf(company),
         unitCost: unitCost.toFixed(4),
         valuationMethod,

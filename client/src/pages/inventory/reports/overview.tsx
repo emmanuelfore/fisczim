@@ -38,10 +38,17 @@ export default function StockOverview() {
   }, [stock, search, locationFilter]);
 
   const totalValue = filtered.reduce((acc: number, row: any) => {
-    return acc + (Number(row.globalStock || 0) * Number(row.costPrice || 0));
+    const stockValue = Number(
+      row.totalValuation ??
+        Math.max(0, Number(row.globalStock || 0)) * Number(row.costPrice || 0),
+    );
+    return acc + stockValue;
   }, 0);
 
-  const totalItems = filtered.reduce((acc: number, row: any) => acc + Number(row.globalStock || 0), 0);
+  const totalItems = filtered.reduce(
+    (acc: number, row: any) => acc + Math.max(0, Number(row.globalStock || 0)),
+    0,
+  );
 
   return (
     <Layout>
@@ -107,7 +114,9 @@ export default function StockOverview() {
               {filtered.map((row: any, i: number) => {
                 const qty = Number(row.globalStock || 0);
                 const cost = Number(row.costPrice || 0);
-                const val = qty * cost;
+                const val = Number(
+                  row.totalValuation ?? Math.max(0, qty) * cost,
+                );
                 // Group by product if there are multiple locations, but since we simplified the query to just show product lines for now
                 // we'll render each row.
                 return (

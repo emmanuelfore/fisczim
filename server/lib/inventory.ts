@@ -1,7 +1,7 @@
 import { db } from "../db";
 import { inventoryTransactions, products, companies, stockTakes, stockTakeItems, branchStocks, inventoryCostComponents, purchaseOrderItems, purchaseOrders, goodsDeliveryNotes, accounts, productSerialNumbers, productVariations, productBatches } from "@shared/schema";
 import { eq, and, asc, desc, sql } from "drizzle-orm";
-import { createCostLayer, consumeInventory, recalculateBranchAVCO, type CostComponentType } from "./costing";
+import { createCostLayer, consumeInventory, recalculateBranchAVCO, recalculateCompanyAVCO, type CostComponentType } from "./costing";
 import { adjustLocationStock, resolveReceivingLocation } from "./location-stock";
 
 export function generateGrvReference() {
@@ -147,12 +147,20 @@ export async function recordStockIn(
     supplierId?: number,
     notes?: string,
     landedCost: number = 0,
-    grvNumber?: string
+    grvNumber?: string,
+    createdBy?: string,
+    externalTx?: any
 ) {
+    if (!Number.isFinite(quantity) || quantity <= 0) throw new Error("Stock receipt quantity must be greater than zero");
+    if (!Number.isFinite(unitCost) || unitCost < 0 || !Number.isFinite(landedCost) || landedCost < 0) {
+        throw new Error("Stock receipt costs must be valid non-negative numbers");
+    }
     const grvReference = grvNumber?.trim() || generateGrvReference();
 
-    return await db.transaction(async (tx) => {
+    const executeInTx = async (tx: any) => {
         const receivingLocation = await resolveReceivingLocation(tx, companyId, branchId);
+        const effectiveUnitCost = quantity !== 0 ? unitCost + landedCost / quantity : unitCost;
+        const totalCost = quantity * unitCost + landedCost;
 
         const [transaction] = await tx.insert(inventoryTransactions).values({
             companyId,
@@ -162,12 +170,13 @@ export async function recordStockIn(
             supplierId: supplierId || null,
             type: "STOCK_IN",
             quantity: quantity.toString(),
-            unitCost: unitCost.toString(),
-            totalCost: (quantity * unitCost).toString(),
+            unitCost: effectiveUnitCost.toString(),
+            totalCost: totalCost.toString(),
             referenceType: "GRN",
             referenceId: grvReference,
             remainingQuantity: quantity.toString(),
             notes: notes,
+            createdBy: createdBy || null,
         }).returning();
 
         const components: Array<{ type: CostComponentType; unitCost: number; totalCost: number }> = [
@@ -184,15 +193,35 @@ export async function recordStockIn(
 
         await createCostLayer(transaction.id, components, tx);
 
-        const { avgCost } = await recalculateBranchAVCO(productId, branchId, companyId, tx);
+        const { avgCost } = await recalculateCompanyAVCO(productId, companyId, tx);
         await adjustLocationStock(tx, productId, quantity, receivingLocation);
         await tx
             .update(products)
-            .set({ costPrice: avgCost.toFixed(2) })
+            .set({ costPrice: avgCost.toFixed(6) })
             .where(eq(products.id, productId));
 
+        if (totalCost !== 0) {
+            const { storage } = await import("../storage.js");
+            const inventoryAccountCode = await storage.getSystemAccountCode(companyId, "inventoryAccountCode", tx);
+            const grniAccountCode = await storage.getSystemAccountCode(companyId, "grniAccountCode", tx);
+            await storage.postToLedger(companyId, {
+                entryDate: new Date(),
+                description: `GRV ${grvReference}`,
+                referenceType: "GRV",
+                referenceId: grvReference,
+                postingKey: `grv:${grvReference}:inventory`,
+                createdBy,
+                lines: [
+                    { accountCode: inventoryAccountCode, type: totalCost > 0 ? "DEBIT" : "CREDIT", amount: Math.abs(totalCost) },
+                    { accountCode: grniAccountCode, type: totalCost > 0 ? "CREDIT" : "DEBIT", amount: Math.abs(totalCost) },
+                ],
+            }, tx);
+        }
+
         return { grvNumber: grvReference, transactionId: transaction.id };
-    });
+    };
+
+    return externalTx ? executeInTx(externalTx) : db.transaction(executeInTx);
 }
 
 export async function recordBatchStockIn(
@@ -371,8 +400,8 @@ export async function recordBatchStockIn(
                 supplierId: supplierId || null,
                                 type: "STOCK_IN",
                 quantity: quantity.toString(),
-                unitCost: baseUnitCost.toString(),
-                totalCost: (quantity * baseUnitCost).toString(),
+                unitCost: effectiveUnitCost.toString(),
+                totalCost: (quantity * effectiveUnitCost).toString(),
                 referenceType: "GRN",
                 referenceId: grvReference,
                 remainingQuantity: quantity.toString(),
@@ -442,11 +471,11 @@ export async function recordBatchStockIn(
                     await tx.execute(sql`INSERT INTO customer_stock (company_id, location_id, product_id, customer_id, quantity) VALUES (${companyId}, ${receivingLocation.id}, ${item.productId}, ${customerId}, ${quantity})`);
                 }
             } else {
-                const { avgCost } = await recalculateBranchAVCO(item.productId, null, companyId, tx);
+                const { avgCost } = await recalculateCompanyAVCO(item.productId, companyId, tx);
                 await adjustLocationStock(tx, item.productId, quantity, receivingLocation);
                 await tx
                     .update(products)
-                    .set({ costPrice: avgCost.toFixed(2) })
+                    .set({ costPrice: avgCost.toFixed(6) })
                     .where(eq(products.id, item.productId));
             }
 

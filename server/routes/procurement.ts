@@ -21,7 +21,7 @@ import {
 } from "../../shared/schema.js";
 import { APPROVAL_TYPES } from "../../shared/permissions.js";
 import { userHasPermission } from "../lib/permissions.js";
-import { requireDepartmentalDimensions } from "../lib/departmental.js";
+import { resolveDepartmentalDimensions } from "../lib/departmental.js";
 import { requireApprovalOrContinue } from "../lib/approval-gate.js";
 import { logAction } from "../audit.js";
 
@@ -460,7 +460,7 @@ export function createProcurementRouter(requireAuth: any, requireCompanyAccess: 
         taxInclusive: false,
         notes: `Requisition ${requisition.requisitionNumber}; quote ${quote.quoteNumber}`,
       };
-      await requireDepartmentalDimensions(companyId, purchaseOrderData);
+      await resolveDepartmentalDimensions(companyId, purchaseOrderData, { optional: true });
       const items = quote.items.map((item) => ({
         productId: item.productId,
         description: item.description,

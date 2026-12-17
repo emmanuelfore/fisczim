@@ -92,6 +92,7 @@ vi.mock("../storage.js", () => ({
 
 vi.mock("../lib/departmental.js", () => ({
   requireDepartmentalDimensions: vi.fn(async () => null),
+  resolveDepartmentalDimensions: vi.fn(async () => null),
   resolveInvoiceAnalytics: vi.fn(async () => null),
 }));
 
@@ -164,7 +165,7 @@ describe("deferred supplier payments allocate bills exactly once", () => {
       await options.onAfterInsert({
         select: () => ({
           from: () => ({
-            where: () => ({ limit: async () => [{ ...bill, totalAmount: "60.00" }] }),
+            where: () => ({ limit: () => ({for: async () => [{ ...bill, currency: "USD", totalAmount: "60.00" }]}) }),
           }),
         }),
         insert: () => ({

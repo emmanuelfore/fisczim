@@ -1,6 +1,9 @@
 import { aggregateMaterialDemand } from "../../../shared/manufacturing-planning.js";
 import { bomSchema } from "../../../shared/manufacturing.js";
 import { alias } from "drizzle-orm/pg-core";
+import { asc } from "drizzle-orm";
+import { stockAccounts } from "../../lib/stock-accounts.js";
+import { calculateCOGS } from "../../lib/inventory.js";
 import { postManufacturingStock } from "../../lib/manufacturingStock.js";
 import { Router } from "express";
 import { z } from "zod";
@@ -146,7 +149,7 @@ const completeRunSchema = z.object({
 const goodsMovementSchema = z.object({
   productId: z.coerce.number().int().positive(),
   locationId: z.coerce.number().int().positive().nullable().optional(),
-  quantity: z.coerce.number().positive(),
+  quantity: z.coerce.number().finite().positive().multipleOf(0.01),
   unitCost: z.coerce.number().min(0).optional(),
   notes: z.string().nullable().optional(),
 });
@@ -547,107 +550,76 @@ router.post("/production-runs/:id/settle", requireRunWrite, async (req, res) => 
 
 // --- Goods Issues ---
 
-router.post("/production-runs/:id/goods-issues", requireRunWrite, async (req, res) => {
-  try {
-    const productionRunId = Number(req.params.id);
-    const companyId = await getCompanyId(req);
-    const createdBy = (req.user as any)?.id || null;
-
-    const parsed = validate(goodsMovementSchema, req.body); if (!parsed.ok) return res.status(400).json({ message: parsed.error }); const body = parsed.data;
-
-    const issue = await db.transaction(async tx => {
-      const [run] = await tx.select().from(productionRuns)
-        .where(and(eq(productionRuns.id, productionRunId), eq(productionRuns.companyId, companyId))).for("update");
-      if (!run) throw new Error("Production run not found");
-      if (!["RELEASED", "IN_PROGRESS"].includes(run.status)) {
-        throw new Error(`Cannot issue materials in status: ${run.status}`);
-      }
-
-      const qty = body.quantity;
-      const [material] = await tx.select().from(products).where(and(eq(products.id, body.productId), eq(products.companyId, companyId)));
-      if (!material) throw new Error("Product does not belong to this company");
-      const unitCost = body.unitCost ?? Number(material.costPrice || 0);
-      const totalCost = qty * unitCost;
-
-      // Insert goods issue record
-      const [issue] = await tx.insert(goodsIssues).values({
-        productionRunId,
-        productId: body.productId,
-        locationId: body.locationId ?? null,
-        quantity: qty.toString(),
-        unitCost: unitCost.toString(),
-        totalCost: totalCost.toString(),
-        type: "ISSUE",
-        createdBy,
-        notes: body.notes ?? null,
-      }).returning();
-
-      await postManufacturingStock(tx, { companyId, productionRunId, productId: body.productId,
-        quantity: -qty, locationId: body.locationId, userId: createdBy, unitCost });
-      const [cost] = await tx.select({ total: sql<string>`coalesce(sum(case when ${goodsIssues.type} = 'RETURN' then -${goodsIssues.totalCost} else ${goodsIssues.totalCost} end), 0)` })
-        .from(goodsIssues).where(eq(goodsIssues.productionRunId, productionRunId));
-      await tx.update(productionRuns).set({ actualMaterialCost: String(cost?.total || 0) }).where(eq(productionRuns.id, productionRunId));
-      return issue;
-    });
-
-
-    res.status(201).json(issue);
-  } catch (err: any) {
-    res.status(400).json({ message: err.message });
-  }
-});
-
-router.post("/production-runs/:id/goods-returns", requireRunWrite, async (req, res) => {
-  try {
-    const productionRunId = Number(req.params.id);
-    const companyId = await getCompanyId(req);
-    const createdBy = (req.user as any)?.id || null;
-
-    const parsed = validate(goodsMovementSchema, req.body); if (!parsed.ok) return res.status(400).json({ message: parsed.error }); const body = parsed.data;
-
-    const issue = await db.transaction(async tx => {
-      const [run] = await tx.select().from(productionRuns)
-        .where(and(eq(productionRuns.id, productionRunId), eq(productionRuns.companyId, companyId))).for("update");
-      if (!run) throw new Error("Production run not found");
-      if (!["RELEASED", "IN_PROGRESS"].includes(run.status)) {
-        throw new Error(`Cannot return materials in status: ${run.status}`);
-      }
-
-      const [net] = await tx.select({ quantity: sql<string>`coalesce(sum(case when ${goodsIssues.type} = 'RETURN' then -${goodsIssues.quantity} else ${goodsIssues.quantity} end), 0)` })
-        .from(goodsIssues).where(and(eq(goodsIssues.productionRunId, productionRunId), eq(goodsIssues.productId, body.productId)));
-      if (body.quantity > Number(net?.quantity || 0)) throw new Error("Cannot return more material than has been issued");
-
-      const qty = body.quantity;
-      const [material] = await tx.select().from(products).where(and(eq(products.id, body.productId), eq(products.companyId, companyId)));
-      if (!material) throw new Error("Product does not belong to this company");
-      const unitCost = body.unitCost ?? Number(material.costPrice || 0);
-      const totalCost = qty * unitCost;
-
-      const [issue] = await tx.insert(goodsIssues).values({
-        productionRunId,
-        productId: body.productId,
-        locationId: body.locationId ?? null,
-        quantity: qty.toString(),
-        unitCost: unitCost.toString(),
-        totalCost: totalCost.toString(),
-        type: "RETURN",
-        createdBy,
-        notes: body.notes ?? null,
-      }).returning();
-
-      await postManufacturingStock(tx, { companyId, productionRunId, productId: body.productId,
-        quantity: qty, locationId: body.locationId, userId: createdBy, unitCost });
-      const [cost] = await tx.select({ total: sql<string>`coalesce(sum(case when ${goodsIssues.type} = 'RETURN' then -${goodsIssues.totalCost} else ${goodsIssues.totalCost} end), 0)` })
-        .from(goodsIssues).where(eq(goodsIssues.productionRunId, productionRunId));
-      await tx.update(productionRuns).set({ actualMaterialCost: String(cost?.total || 0) }).where(eq(productionRuns.id, productionRunId));
-      return issue;
-    });
-
-    res.status(201).json(issue);
-  } catch (err: any) {
-    res.status(400).json({ message: err.message });
-  }
-});
+for (const kind of ["ISSUE", "RETURN"] as const) {
+  const returning = kind === "RETURN";
+  router.post("/production-runs/:id/" + (returning ? "goods-returns" : "goods-issues"), requireRunWrite, async (req, res) => {
+    try {
+      const productionRunId = Number(req.params.id);
+      const companyId = await getCompanyId(req);
+      const createdBy = (req.user as any)?.id;
+      const parsed = validate(goodsMovementSchema, req.body);
+      if (!parsed.ok) return res.status(400).json({ message: parsed.error });
+      const { quantity, productId, locationId, notes } = parsed.data;
+      const issue = await db.transaction(async tx => {
+        const [run] = await tx.select().from(productionRuns)
+          .where(and(eq(productionRuns.id, productionRunId), eq(productionRuns.companyId, companyId))).for("update");
+        if (!run || !["RELEASED", "IN_PROGRESS"].includes(run.status)) throw new Error("Select an open production run");
+        const [location] = await tx.select().from(inventoryLocations).where(and(
+          eq(inventoryLocations.companyId, companyId), eq(inventoryLocations.isActive, true),
+          sql`${inventoryLocations.code} IS DISTINCT FROM 'IN-TRANSIT'`,
+          locationId ? eq(inventoryLocations.id, locationId) : undefined
+        )).orderBy(desc(inventoryLocations.isDefaultReceiving), asc(inventoryLocations.id)).limit(1).for("share");
+        if (!location) throw new Error("Select an active production warehouse");
+        const [product] = await tx.select().from(products)
+          .where(and(eq(products.id, productId), eq(products.companyId, companyId))).for("update");
+        if (!product?.isTracked) throw new Error("Select a tracked material belonging to this company");
+        const mapping = await stockAccounts(tx, companyId, "production");
+        let value: number;
+        if (returning) {
+          // Return at the outstanding issue cost, including the last cent on a full return.
+          const [net] = await tx.select({
+            units: sql<string>`sum(case when ${goodsIssues.type}='RETURN' then -${goodsIssues.quantity} else ${goodsIssues.quantity} end)`,
+            amount: sql<string>`sum(case when ${goodsIssues.type}='RETURN' then -${goodsIssues.totalCost} else ${goodsIssues.totalCost} end)`,
+          }).from(goodsIssues).where(and(eq(goodsIssues.productionRunId, productionRunId), eq(goodsIssues.productId, productId)));
+          if (quantity > Number(net.units)) throw new Error("Cannot return more material than has been issued");
+          value = Number(net.amount) * quantity / Number(net.units);
+        } else {
+          const [stock] = await tx.select().from(inventoryLocationStocks).where(and(
+            eq(inventoryLocationStocks.locationId, location.id), eq(inventoryLocationStocks.productId, productId)
+          )).for("update");
+          if (!stock || Number(stock.stockLevel) - Number(stock.reservedQuantity) < quantity || Number(product.stockLevel) < quantity)
+            throw new Error("Insufficient available material in this warehouse");
+          value = await calculateCOGS(productId, quantity, companyId, location.branchId, tx);
+        }
+        const amount = Math.round(value * 100) / 100;
+        if (!Number.isFinite(amount) || amount <= 0) throw new Error("Material requires a positive posted cost");
+        const unitCost = amount / quantity;
+        const [movement] = await tx.insert(goodsIssues).values({
+          productionRunId, productId, locationId: location.id, quantity: String(quantity),
+          unitCost: String(unitCost), totalCost: String(amount), type: kind, createdBy, notes,
+        }).returning();
+        await postManufacturingStock(tx, { companyId, productionRunId, productId,
+          quantity: returning ? quantity : -quantity, locationId: location.id, userId: createdBy, unitCost });
+        await storage.postToLedger(companyId, {
+          entryDate: new Date(), description: "Material " + kind + " for WO #" + productionRunId,
+          referenceType: "MANUFACTURING", referenceId: "material-" + movement.id,
+          postingKey: "material-" + movement.id, createdBy,
+          lines: [
+            {accountCode: mapping.inventory, type: returning ? "DEBIT" : "CREDIT", amount},
+            {accountCode: mapping.wip, type: returning ? "CREDIT" : "DEBIT", amount},
+          ],
+        }, tx);
+        const [cost] = await tx.select({ total: sql<string>`sum(case when ${goodsIssues.type}='RETURN' then -${goodsIssues.totalCost} else ${goodsIssues.totalCost} end)` })
+          .from(goodsIssues).where(eq(goodsIssues.productionRunId, productionRunId));
+        await tx.update(productionRuns).set({ actualMaterialCost: cost.total }).where(eq(productionRuns.id, productionRunId));
+        return movement;
+      });
+      res.status(201).json(issue);
+    } catch (err: any) {
+      res.status(400).json({ message: err.message });
+    }
+  });
+}
 
 // --- Time Confirmations ---
 

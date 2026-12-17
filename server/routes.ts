@@ -9460,6 +9460,7 @@ export async function registerRoutes(
         title: `Approve supplier payment of ${input.amount}`,
         description: "Supplier payments require independent approval above the configured authority.",
         payload: {
+          supplierVersion: (await (await import("./lib/supplier-release.js")).lastSupplierChange(db,companyId,input.supplierId))?.id ?? 0,
           supplierPaymentData: {
             ...input,
             paymentDate: input.paymentDate ? new Date(input.paymentDate as any).toISOString() : new Date().toISOString(),
@@ -9657,48 +9658,33 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/companies/:companyId/inventory/stock-in", requireAuthOrApiKey, async (req, res) => {
-    try {
-      const { productId, quantity, unitCost, supplierId, notes, landedCost } = req.body;
-      const { recordStockIn } = await import("./lib/inventory.js");
-
-      await recordStockIn(
-        Number(productId),
-        parseFloat(quantity),
-        parseFloat(unitCost),
-        Number(req.params.companyId),
-        null,
-        supplierId ? Number(supplierId) : undefined,
-        notes,
-        landedCost ? Number(landedCost) : 0,
-        undefined,
-        (req.user as any)?.id,
-      );
-
-      res.status(201).json({ message: "Stock recorded successfully" });
-    } catch (err: any) {
-      console.error("Stock In Error:", err);
-      if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", details: err.errors.map(e => `${e.path.join('.')}: ${e.message}`) });
-      res.status(500).json({ message: err.message || "Failed to record stock in" });
-    }
-  });
-
-  app.post("/api/companies/:companyId/inventory/batch-stock-in", requireAuthOrApiKey, async (req, res) => {
+  app.post(["/api/companies/:companyId/inventory/stock-in", "/api/companies/:companyId/inventory/batch-stock-in"], requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const userId = (req.user as any)?.id;
       const isSuperAdmin = !!(req.user as any)?.isSuperAdmin;
-      const access = await resolveActionAccess(userId, companyId, APPROVAL_TYPES.GRN_CONFIRM, isSuperAdmin);
+      const single = /\/stock-in\/?$/i.test(req.path);
+      const body = req.body || {};
+      const { supplierId, notes, grvNumber } = body;
+      const allocationMethod = single ? "value" : body.allocationMethod;
+      const landedCosts = (single ? body.landedCost : body.landedCosts) ?? 0;
+      const items = single ? [{productId: Number(body.productId), quantity: body.quantity, unitCost: body.unitCost}] : body.items;
+      if (single && (!Number.isSafeInteger(items[0].productId) || items[0].productId <= 0))
+        return res.status(400).json({message: "Select a product"});
+      if ((!single && !supplierId) || (supplierId != null && (!Number.isSafeInteger(Number(supplierId)) || Number(supplierId) <= 0)))
+        return res.status(400).json({message: "Select a valid supplier"});
+      if (grvNumber != null && (typeof grvNumber !== "string" || !grvNumber.trim()))
+        return res.status(400).json({message: "Enter a valid receipt reference"});
+      const { validateReceipt, recordBatchStockIn } = await import("./lib/inventory.js");
+      validateReceipt(items, Number(landedCosts));
+      const amount = items.reduce((sum: number, item: any) =>
+        sum + Number(item.quantity) * Number(item.unitCost) + Number(item.taxAmount ?? 0), Number(landedCosts));
+      const access = await resolveActionAccess(userId, companyId, APPROVAL_TYPES.GRN_CONFIRM, isSuperAdmin, {amount});
       if (!access.allowed) {
         return res.status(403).json({ message: "You do not have permission for direct goods receipt. Use the GDN workflow instead." });
       }
       const idempotencyKey = await sendIdempotentHit(req, res);
       if (idempotencyKey === false) return;
-      const { items, supplierId, notes, landedCosts, allocationMethod, grvNumber } = req.body || {};
-
-      if (!supplierId) {
-        return res.status(400).json({ message: "Supplier is required." });
-      }
 
       if (access.requiresApproval) {
         const approval = await createApprovalRequest({
@@ -9728,8 +9714,6 @@ export async function registerRoutes(
 
 
 
-      const { recordBatchStockIn } = await import("./lib/inventory.js");
-
       const result = await recordBatchStockIn(
         Number(req.params.companyId),
         items,
@@ -9741,7 +9725,7 @@ export async function registerRoutes(
         (req.user as any)?.id
       );
 
-      sendIdempotent(req, res, idempotencyKey, 201, { message: "Batch stock recorded successfully", ...result });
+      sendIdempotent(req, res, idempotencyKey, 201, { message: single ? "Stock recorded successfully" : "Batch stock recorded successfully", ...result });
     } catch (err: any) {
       console.error("Batch Stock In Error:", err);
       if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", details: err.errors.map(e => `${e.path.join('.')}: ${e.message}`) });
@@ -9969,7 +9953,8 @@ export async function registerRoutes(
         amount: paymentAmount,
         title: `Supplier payment ${reference || ""}`.trim(),
         description: "Supplier payments must be authorised before cash is posted.",
-        payload: { supplierPaymentData, allocations: normalizedAllocations },
+        payload: { supplierPaymentData, allocations: normalizedAllocations,
+          supplierVersion: (await (await import("./lib/supplier-release.js")).lastSupplierChange(db,companyId,parsedSupplierId))?.id ?? 0 },
         referenceType: "supplier_payment",
       });
       if (gate.requiresApproval) {

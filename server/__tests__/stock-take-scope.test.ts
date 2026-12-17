@@ -33,6 +33,7 @@ function nextBatch(table: string): any[] {
 
 function thenableOf(rows: any[]) {
   return {
+    for: () => thenableOf(rows),
     then: (ok: any, err?: any) => Promise.resolve(rows).then(ok, err),
     catch: (err: any) => Promise.resolve(rows).catch(err),
   };

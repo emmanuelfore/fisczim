@@ -20,12 +20,20 @@ assert.equal((await pg.query("select count(*) from pg_tables where schemaname='p
 const sql=await generateMigration(generateDrizzleJson({}),generateDrizzleJson([...new Set(Object.values(schema))].filter(x=>typeof x==='object'||typeof x==='function').reduce((o,x,i)=>({...o,[i]:x}),{})))
 console.log('ddl',sql.length)
 for(const statement of sql) await pg.query(statement)
+if(process.argv.includes('--with-guards')){
+  for(const file of ['0103_accounting_integrity_hardening.sql','20261216_allocation_rules.sql','20261217_posted_journal_guards.sql']){
+    await pg.query(fs.readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'))
+  }
+}
 
 const {storage}=await import('../server/storage.ts')
 const {registerRoutes}=await import('../server/routes.ts')
 const {generateTokens}=await import('../server/lib/jwt.ts')
 const [u]=await db.insert(schema.users).values({name:'Test Owner',email:'audit@example.test',passwordChanged:true}).returning()
-const [c]=await db.insert(schema.companies).values({name:'Audit Traders',city:'Harare',address:'Test',email:u.email,phone:'000'}).returning()
+// Approvals are opt-in. This scenario requires two distinct owners.
+const [c]=await db.insert(schema.companies).values({name:'Audit Traders',city:'Harare',address:'Test',email:u.email,phone:'000',
+  approvalSettings:{requisition:{mode:'always',ownerBypass:false,allowSelfApproval:false}}
+}).returning()
 await db.insert(schema.companyUsers).values({userId:u.id,companyId:1,role:'owner'})
 await db.insert(schema.customers).values({companyId:1,name:'Test Buyer'})
 await db.insert(schema.suppliers).values({companyId:1,name:'Test Supplier'})
@@ -62,6 +70,14 @@ if(browserTest){
   await testFinanceScreens(base,{user:u,...generateTokens({userId:u.id,email:u.email})},pg,data)
 } else {
 const q=async sql=>(await pg.query(sql)).rows
+// Resolve the seeded chart by code. Sequence IDs change when accounts are added.
+const chart=new Map((await q('select code,id from accounts where company_id=1')).map(a=>[a.code,a.id]))
+const account=code=>{assert.ok(chart.has(code),'Missing account '+code);return chart.get(code)}
+for(const step of [33,36,41,44])data[step-1].body.accountId=account('1000')
+for(const step of [151,152])Object.assign(data[step-1].body,{
+  assetAccountId:account('1502'),depreciationExpenseAccountId:account('5019'),
+  accumulatedDepreciationAccountId:account('1506'),fundingId:account('1000')
+})
 async function run(i,patch={},expected){
 const {path,body,role,key,status}=typeof i==='string'?{path:i,role:'fixture'}:data[i-1]
 const token=tokens[patch.role||role]
@@ -92,20 +108,35 @@ let inv=await run("invoices/4",{method:'PUT',body:{status:'issued'}})
 console.log(await run(72))
 await seq(73,74,75,76,77,78,79,80)
 await gl()
+const receiptState=()=>q("select (select count(*) from inventory_transactions) movements,(select count(*) from journal_entries) journals,(select sum(stock_level) from products) stock")
+const beforeReceipts=await receiptState()
 for(let i of [81,83,84])await run(i,{},'reject')
+const singleReceipt="companies/1/inventory/stock-in"
+const retry={productId:2,supplierId:1,grvNumber:'TRACK',quantity:10,unitCost:10}
+await run(singleReceipt,{body:retry},400)
+await run(singleReceipt,{body:{...retry,grvNumber:'INVALID',quantity:'1x'}},400)
+assert.deepEqual(await receiptState(),beforeReceipts)
 const payload={...data[84].body,allocations:[{invoiceId:inv.id,amount:20}]}
 const responses=await Promise.all([85,86].map(i=>run(i,{body:payload})))
 assert.ok(responses[0].receipt.id)
 assert.equal(responses[0].receipt.id,responses[1].receipt.id)
 await run(85,{body:{...payload,amount:30}},'reject')
 await seq(89,90,91,92,93)
-assert.equal((await run(94)).status,'issued')
+const [converted, duplicateConversion]=await Promise.all([run(94),run(94)])
+assert.equal(converted.status,'issued')
+assert.equal(converted.id,duplicateConversion.id)
+assert.equal((await q("select id from journal_entries where reference_type='INVOICE' and reference_id='"+converted.id+"'")).length,2)
 await seq(98,99)
 await run(105,{},200)
 await q("insert into departments(company_id,name) values(1,'Test Buying')")
 await q("insert into cost_centers(company_id,code,name) values(1,'BUY','Buying')")
 await seq(111)
+await run(111,{body:{...data[110].body,costCenterId:999999}},'reject')
+const withoutCentre=await run(111,{body:{...data[110].body,costCenterId:null}},201)
+assert.equal(withoutCentre.costCenterId,null)
+assert.ok(withoutCentre.id>1)
 const approval=await run(112,{},202)
+assert.ok(approval.approval?.id,'Expected a pending independent requisition review')
 const approvePath='companies/1/approvals/'+approval.approval.id+'/approve'
 await run(approvePath,{body:{}},'reject')
 await run(approvePath,{body:{},role:'owner'})
@@ -135,17 +166,17 @@ await gl()
 await seq(41,42,43)
 await run(44,{},'reject')
 await run(41,{body:{...data[40].body,closingBalance:115,lines:[{amount:-5,date:'2026-12-15',description:'Bank fee'}]}})
-await run(47,{body:{statementLineId:4,targetAccountId:103}},200)
-await run(47,{body:{statementLineId:4,targetAccountId:103}},'reject')
+await run(47,{body:{statementLineId:4,targetAccountId:account('5504')}},200)
+await run(47,{body:{statementLineId:4,targetAccountId:account('5504')}},'reject')
 await seq(151,152)
 await run(153,{body:{date:'2099-12-31'}},'reject')
 await run(153,{body:{date:'2026-12-15'}},200)
-const sale={disposalDate:'2026-12-15',disposalType:'SALE',cashAccountId:22,resultAccountId:103,proceedsAmount:1100,notes:'test sale'}
+const sale={disposalDate:'2026-12-15',disposalType:'SALE',cashAccountId:account('1000'),resultAccountId:account('5019'),proceedsAmount:1100,notes:'test sale'}
 await run(60,{body:{...sale,expectedBookValue:1200}},'reject')
-await run(60,{body:{...sale,cashAccountId:42}},'reject')
+await run(60,{body:{...sale,cashAccountId:account('1502')}},'reject')
 assert.equal((await run(60,{body:{...sale,expectedBookValue:1190.80}},200)).gainLoss,-90.8)
 await run(60,{body:sale},'reject')
-const rule={name:'Reclass',sourceAccountId:103,targets:[{accountId:95,basisPoints:2500},{accountId:96,basisPoints:7500}]}
+const rule={name:'Reclass',sourceAccountId:account('5019'),targets:[{accountId:account('5005'),basisPoints:2500},{accountId:account('5006'),basisPoints:7500}]}
 await run('accounting/allocations',{body:rule},201)
 await run(61,{},200)
 const alloc={ruleId:1,amount:10.03,asOfDate:'2026-12-15'}
@@ -204,10 +235,11 @@ assert.equal((await q("select journal_entry_id from ledger_entries group by jour
 
 assert.equal(Number((await q("select sum(stock_level * cost_price) value from products where company_id=1"))[0].value),110)
 assert.equal(Number((await q("select sum(case when l.type='DEBIT' then l.base_amount else -l.base_amount end) value from ledger_entries l join accounts a on a.id=l.account_id where a.code='1300'"))[0].value),110)
-const voidResult = await run("invoices/5/void",{body:{reason:"Customer returned goods"}},201)
+const beforeVoid=(await q("select max(id) id from journal_entries"))[0].id
+const voidResult = await run("invoices/"+converted.id+"/void",{body:{reason:"Customer returned goods"}},201)
 assert.equal(voidResult.action,"credit_note_required")
 await run("invoices/"+voidResult.creditNote.id,{method:"PUT",body:{status:"issued"}},200)
-const reversed = await q("select sum(case when l.type='DEBIT' then l.base_amount else -l.base_amount end) net from ledger_entries l join journal_entries j on j.id=l.journal_entry_id where j.id>39 group by l.account_id order by net")
+const reversed = await q("select sum(case when l.type='DEBIT' then l.base_amount else -l.base_amount end) net from ledger_entries l join journal_entries j on j.id=l.journal_entry_id where j.id>"+beforeVoid+" group by l.account_id order by net")
 assert.deepEqual(reversed.map(r=>Number(r.net)),[-44,-20,4,20,40])
 const checkLayers=async()=>{
   assert.deepEqual(await q("select p.id from products p left join inventory_transactions t on t.product_id=p.id and t.company_id=p.company_id and t.remaining_quantity>0 where p.is_tracked group by p.id having p.stock_level<>coalesce(sum(t.remaining_quantity),0) or round(p.stock_level*p.cost_price,2)<>coalesce(round(sum(t.remaining_quantity*t.unit_cost),2),0)"),[])
@@ -242,6 +274,7 @@ await checkLayers()
 const changeSupplier=(role,phone,expected)=>run('suppliers/1',{role,body:{phone},method:'PATCH'},expected)
 await changeSupplier('cashier','000',403)
 await changeSupplier('fixture','001',200)
+await q(`update companies set approval_settings=approval_settings || '{"payment_execution":{"mode":"always","ownerBypass":false,"allowSelfApproval":false}}'::jsonb where id=1`)
 const vendorPay={supplierId:1,amount:'5.00',method:'Bank',currency:'USD',reference:'dual-review'}
 const payPath='companies/1/supplier-payments'
 const approvePay=(pending,role,expected)=>run('companies/1/approvals/'+pending.approval.id+'/approve',{role,body:{}},expected)
@@ -287,7 +320,8 @@ assert.deepEqual(taxResult.map(r=>Number(r.tax_amount)),[0.33,0.34,0.33])
 for(const url of taxedReturns.reverse())await run(url+'/reverse',undo)
 assert.equal(Number((await q("select sum(case when type='DEBIT' then base_amount else -base_amount end) net from ledger_entries where account_id=(select id from accounts where company_id=1 and code='1420')"))[0].net),0)
 await checkLayers()
-assert.deepEqual((await pg.query(fs.readFileSync(new URL('./erp-reconciliation.sql',import.meta.url),'utf8'),[1])).rows,[])
+for(const query of ['erp-reconciliation.sql','erp-posting-review.sql'])
+  assert.deepEqual((await pg.query(fs.readFileSync(new URL('./'+query,import.meta.url),'utf8'),[1])).rows,[])
 }
 } finally { server.close(); await pg.end() }
 console.log("Regression complete")

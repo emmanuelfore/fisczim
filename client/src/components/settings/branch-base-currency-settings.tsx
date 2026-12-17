@@ -44,7 +44,7 @@ export function BranchBaseCurrencySettings({ companyId }: BranchBaseCurrencySett
     <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
       <div>
         <h3 className="font-bold text-slate-900">Branch base currency</h3>
-        <p className="text-sm text-slate-500">Choose a branch first. Changes here apply only to that branch's reports.</p>
+        <p className="text-sm text-slate-500">Select a branch to see its single base currency. The currencies below are available options shared by the company.</p>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         <label className="space-y-1 text-sm font-medium" htmlFor="currency-settings-branch">

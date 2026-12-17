@@ -269,7 +269,7 @@ describe("vehicle imports and CRM handoff", () => {
     const reserved = { ...vehicle, status: "reserved", customerId: 3, salePrice: "5000.00" };
     script("vehicles", [reserved], [], [{ ...reserved, status: "sold", invoiceId: invoice.id }]);
     script("vehicle_sales_agreements", [{ id: 9, processingFeeAmount: "50.00" }]);
-    script("invoices", [], [invoice]);
+    script("invoices", [invoice], []);
     vi.mocked(storage.createInvoice).mockResolvedValueOnce(invoice as Awaited<ReturnType<typeof storage.createInvoice>>);
 
     const result = await request("POST", `${url}/invoice`, {});

@@ -1102,8 +1102,9 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
       .from(companies)
       .where(eq(companies.id, companyId));
 
+    if (!company) throw new Error("Company unavailable during fiscalization");
     const hasDevice = Boolean(
-      company?.fdmsDeviceId && company?.fdmsDeviceSerialNo && company?.zimraPrivateKey && company?.zimraCertificate,
+      company.fdmsDeviceId && company?.fdmsDeviceSerialNo && company?.zimraPrivateKey && company?.zimraCertificate,
     );
     if (hasDevice) {
       await processInvoiceFiscalization(invoiceId, companyId, userId, Boolean(isSuperAdmin));

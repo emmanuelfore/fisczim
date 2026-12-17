@@ -9,11 +9,11 @@ credits AS (
     ('draft','pending_approval','cancelled','void','voided','rejected')
   GROUP BY i.id HAVING sum(c.total)>i.total
 ), stock AS (
-  SELECT p.id,p.stock_level,sum(s.stock_level) warehouse
+  SELECT p.id,p.stock_level,coalesce(sum(s.stock_level),0) warehouse
   FROM products p JOIN scope USING(company_id)
-  JOIN inventory_location_stocks s ON s.product_id=p.id
-  JOIN inventory_locations w ON w.id=s.location_id AND w.company_id=p.company_id
-  WHERE w.code IS DISTINCT FROM 'IN-TRANSIT' AND p.is_tracked GROUP BY p.id HAVING p.stock_level<>sum(s.stock_level)
+  LEFT JOIN (inventory_location_stocks s JOIN inventory_locations w ON w.id=s.location_id)
+    ON s.product_id=p.id AND w.company_id=p.company_id AND w.code IS DISTINCT FROM 'IN-TRANSIT'
+  WHERE p.is_tracked GROUP BY p.id HAVING p.stock_level<>coalesce(sum(s.stock_level),0)
 ), layers AS (
   SELECT p.id,p.stock_level,coalesce(sum(t.remaining_quantity),0) remaining
   FROM products p JOIN scope USING(company_id)

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
@@ -75,7 +76,8 @@ function dateString(value: Date | string | null | undefined): string | null {
 }
 
 function nextNumber(prefix: string) {
-  return `${prefix}-${new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14)}`;
+  const timestamp = new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14);
+  return `${prefix}-${timestamp}-${randomBytes(6).toString("hex").toUpperCase()}`;
 }
 
 export function createProcurementRouter(requireAuth: any, requireCompanyAccess: any) {
@@ -217,7 +219,7 @@ export function createProcurementRouter(requireAuth: any, requireCompanyAccess: 
       const companyId = Number(req.params.companyId);
       const body = requisitionSchema.parse(req.body);
       await assertReferences(companyId, body);
-      await requireDepartmentalDimensions(companyId, body);
+      await resolveDepartmentalDimensions(companyId, body, { optional: true });
       const estimatedTotal = money(body.items.reduce((sum, item) => sum + item.quantity * item.unitCost, 0));
       const created = await db.transaction(async (tx) => {
         const [requisition] = await tx.insert(purchaseRequisitions).values({

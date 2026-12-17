@@ -1,7 +1,8 @@
 import { db } from "../db";
-import { inventoryTransactions, products, companies, stockTakes, stockTakeItems, branchStocks, inventoryCostComponents, purchaseOrderItems, purchaseOrders, goodsDeliveryNotes, accounts, productSerialNumbers, productVariations, productBatches } from "@shared/schema";
+import { journalEntries, suppliers, inventoryLocationStocks, financialPeriods, inventoryTransactions, products, companies, stockTakes, stockTakeItems, branchStocks, inventoryCostComponents, purchaseOrderItems, purchaseOrders, goodsDeliveryNotes, accounts, productSerialNumbers, productVariations, productBatches } from "@shared/schema";
 import { eq, and, asc, desc, sql } from "drizzle-orm";
 import { createCostLayer, consumeInventory, recalculateBranchAVCO, recalculateCompanyAVCO, type CostComponentType } from "./costing";
+import { stockAccounts } from "./stock-accounts.js";
 import { adjustLocationStock, resolveReceivingLocation } from "./location-stock";
 
 export function generateGrvReference() {
@@ -231,6 +232,17 @@ export async function recordStockIn(
     return externalTx ? executeInTx(externalTx) : db.transaction(executeInTx);
 }
 
+export function validateReceipt(items: StockInItemInput[], landedCosts: number) {
+    const valid = (v: unknown) => (typeof v === "number" || typeof v === "string")
+        && /^\d+(?:\.\d+)?$/.test(String(v).trim()) && Number.isFinite(Number(v));
+    if (!Array.isArray(items) || !items.length || items.some(i => !i ||
+        !valid(i.quantity) || Number(i.quantity) <= 0 || !valid(i.unitCost) ||
+        (i.taxAmount != null && !valid(i.taxAmount)) || (i.landedCost != null && !valid(i.landedCost)))) {
+        throw Object.assign(new Error("Receipt requires positive finite quantities and nonnegative finite costs and tax"),{statusCode:400});
+    }
+    if (!Number.isFinite(landedCosts) || landedCosts < 0) throw Object.assign(new Error("Receipt requires nonnegative landed costs"),{statusCode:400});
+}
+
 export async function recordBatchStockIn(
     companyId: number,
     items: StockInItemInput[],
@@ -248,6 +260,8 @@ export async function recordBatchStockIn(
     // When called from an approval's transaction, every read and write uses
     // that transaction. Never open a nested transaction or the GL journal
     // could commit while the caller rolls back.
+    validateReceipt(items, landedCosts);
+    items = items.map(i=>({...i}));
     const activeDb = externalTx || db;
     const grvReference = grvNumber?.trim() || generateGrvReference();
     
@@ -255,6 +269,8 @@ export async function recordBatchStockIn(
     for (const item of items) {
         if ((item as any).variationId) {
             const [variation] = await activeDb.select().from(productVariations).where(eq(productVariations.id, (item as any).variationId));
+            if (!variation || variation.productId !== item.productId || !Number.isFinite(Number(variation.baseUnitMultiplier)) || Number(variation.baseUnitMultiplier)<=0)
+                throw Object.assign(new Error("Receipt requires a valid product variation"),{statusCode:400});
             if (variation && variation.baseUnitMultiplier) {
                 const multiplier = parseFloat(variation.baseUnitMultiplier.toString());
                 const oldQty = typeof item.quantity === "string" ? parseFloat(item.quantity) : item.quantity;
@@ -357,6 +373,22 @@ export async function recordBatchStockIn(
     // Wrap in a transaction to ensure all or nothing, unless the caller is
     // already inside one (approvals roll the GRV back with their own changes).
     const executeInTx = async (tx: any) => {
+        // Serialize the business receipt, independently of HTTP retry keys.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'receipt:'+companyId+':'+grvReference}))`);
+        const [duplicate] = await tx.select({id:inventoryTransactions.id}).from(inventoryTransactions).where(and(
+            eq(inventoryTransactions.companyId,companyId),eq(inventoryTransactions.referenceType,"GRN"),eq(inventoryTransactions.referenceId,grvReference),
+        )).limit(1);
+        const [journalDuplicate] = await tx.select({id:journalEntries.id}).from(journalEntries).where(and(eq(journalEntries.companyId,companyId),eq(journalEntries.postingKey,glPostingKey))).limit(1);
+        if (journalDuplicate) throw Object.assign(new Error("Receipt reference already exists; use a linked correction"),{statusCode:400});
+        if (duplicate) throw Object.assign(new Error("Receipt reference already exists; use a linked correction"),{statusCode:400});
+        if (supplierId) {
+            const [supplier]=await tx.select({id:suppliers.id}).from(suppliers).where(and(eq(suppliers.id,supplierId),eq(suppliers.companyId,companyId))).for("share");
+            if(!supplier) throw Object.assign(new Error("Receipt requires a supplier belonging to this company"),{statusCode:400});
+        }
+        for (const item of stockItemsInput) {
+            const [owned]=await tx.select({id:products.id}).from(products).where(and(eq(products.id,item.productId!),eq(products.companyId,companyId))).for("share");
+            if(!owned) throw Object.assign(new Error("Receipt requires products belonging to this company"),{statusCode:400});
+        }
         const receivingLocation = await resolveReceivingLocation(tx, companyId, null);
         const [purchaseOrder] = purchaseOrderId
             ? await tx
@@ -586,7 +618,7 @@ export async function recordBatchStockIn(
 
 export async function recordAdjustment(
     companyId: number,
-    data: { productId: number, variationId?: number, branchId?: number, quantity: number, type: string, notes?: string, userId: string },
+    data: { productId: number, variationId?: number, branchId?: number, quantity: number, type: string, notes?: string, userId: string, purchaseReturnId?: number, returnCost?: number },
     tx?: any
 ) {
     const executeInTx = async (t: any) => {
@@ -613,8 +645,10 @@ export async function recordAdjustment(
             type: data.type,
             quantity: qty.toString(),
             notes: data.notes || `Stock ${data.type.toLowerCase()}`,
-            referenceType: "MANUAL",
-            referenceId: `ADJ-${Date.now()}`,
+            referenceType: data.purchaseReturnId ? "PURCHASE_RETURN" : "MANUAL",
+            referenceId: data.purchaseReturnId ? String(data.purchaseReturnId) : `ADJ-${Date.now()}`,
+            unitCost: data.returnCost?.toString(),
+            totalCost: data.returnCost === undefined ? undefined : (absQty * data.returnCost).toFixed(2),
             createdBy: data.userId,
             remainingQuantity: qty > 0 ? qty.toString() : "0"
         });
@@ -642,7 +676,7 @@ export async function processStockTake(stockTakeId: number, companyId: number, u
         // 1. Get stock take and items. The id alone is not authoritative: the
         // row must still belong to the company the caller authenticated for.
         const [stockTake] = await tx.select().from(stockTakes)
-            .where(and(eq(stockTakes.id, stockTakeId), eq(stockTakes.companyId, companyId)));
+            .where(and(eq(stockTakes.id, stockTakeId), eq(stockTakes.companyId, companyId))).for("update");
         if (!stockTake) throw new Error("Stock take not found for this company");
         if (stockTake.status !== "draft") throw new Error("Stock take is not in draft status");
 
@@ -651,18 +685,40 @@ export async function processStockTake(stockTakeId: number, companyId: number, u
             .innerJoin(products, eq(stockTakeItems.productId, products.id))
             .where(and(eq(stockTakeItems.stockTakeId, stockTakeId), eq(products.companyId, companyId)));
 
+        const postingDate = new Date();
+        const periods = await tx.select().from(financialPeriods).where(eq(financialPeriods.companyId, companyId)).for("share");
+        if (periods.some(p => {
+            const end = new Date(p.endDate); end.setHours(23,59,59,999);
+            return postingDate >= new Date(p.startDate) && postingDate <= end &&
+                (p.status === "CLOSED" || p.status === "LOCKED" || p.glLocked || p.inventoryLocked);
+        })) throw new Error("Cannot complete stock count: financial period is locked or closed");
+        const journalLines: {accountCode:string,type:"DEBIT"|"CREDIT",amount:number}[] = [];
+        const mapping = items.length ? await stockAccounts(tx, companyId, "count") : null;
         for (const joined of items) {
             const item = joined.item;
             const physical = parseFloat(item.physicalCount?.toString() || "0");
             const system = parseFloat(item.systemCount?.toString() || "0");
+            if (!Number.isFinite(physical) || !Number.isFinite(system) || physical < 0) throw new Error("Invalid stock count quantity");
+            const [product] = await tx.select().from(products).where(and(eq(products.id,item.productId),eq(products.companyId,companyId))).for("update");
+            const location = await resolveReceivingLocation(tx, companyId, stockTake.branchId);
+            const [locationStock] = await tx.select().from(inventoryLocationStocks).where(and(eq(inventoryLocationStocks.locationId,location.id),eq(inventoryLocationStocks.productId,item.productId))).for("update");
+            if (!product || Math.abs(Number(locationStock?.stockLevel || 0)-system)>0.000001) throw new Error("Stock changed since counting; refresh and recount before approval");
             const variance = physical - system;
 
             if (variance === 0) continue;
 
-            const unitCost = parseFloat(item.unitCost?.toString() || "0");
-
-            const location = await resolveReceivingLocation(tx, companyId, stockTake.branchId);
-
+            let unitCost = parseFloat(item.unitCost?.toString() || "0");
+            if (!Number.isFinite(unitCost) || unitCost < 0) throw new Error("Invalid stock count cost");
+            let value = Math.round(Math.abs(variance) * unitCost * 100) / 100;
+            if (variance < 0) {
+                const consumed = await calculateCOGS(item.productId, Math.abs(variance), companyId, stockTake.branchId, tx);
+                value = Math.round(consumed * 100) / 100;
+                unitCost = value / Math.abs(variance);
+            }
+            if (value > 0 && mapping) journalLines.push(
+                {accountCode:mapping.inventory,type:variance>0?"DEBIT":"CREDIT",amount:value},
+                {accountCode:mapping.adjustment,type:variance>0?"CREDIT":"DEBIT",amount:value},
+            );
             // 2. Record adjustment transaction
             await tx.insert(inventoryTransactions).values({
                 companyId,
@@ -682,12 +738,17 @@ export async function processStockTake(stockTakeId: number, companyId: number, u
 
             // 3. Update stock level using adjustLocationStock
             await adjustLocationStock(tx, item.productId, variance, location);
-            
-            if (variance < 0) {
-                await calculateCOGS(item.productId, Math.abs(variance), companyId, null, tx);
-            }
         }
 
+        if (journalLines.length) {
+            const { storage } = await import("../storage.js");
+            await storage.postToLedger(companyId, {
+                entryDate:postingDate, description: `Stock count #${stockTakeId}`,
+                referenceType:"STOCK_TAKE", referenceId:String(stockTakeId),
+                postingKey:`stock-take:${stockTakeId}:inventory`, branchId:stockTake.branchId,
+                createdBy:userId, lines:journalLines,
+            },tx);
+        }
         // 4. Mark as completed only if it is still the same draft row
         const [completed] = await tx.update(stockTakes)
             .set({ status: "completed", completedAt: new Date() })

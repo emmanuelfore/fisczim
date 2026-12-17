@@ -156,8 +156,8 @@ describe("manual bank reconciliation writes nothing it cannot justify", () => {
 
   test("a legitimate match still writes both sides", async () => {
     state.queue = [
-      [{ id: 4, accountId: 5, amount: "100.00", isReconciled: false }],
-      [{ id: 5, accountId: 5, amount: "100.00", type: "DEBIT", isReconciled: false, journalStatus: "POSTED" }],
+      [{ id: 4, accountId: 5, amount: "100.00", currency: "USD", isReconciled: false }],
+      [{ id: 5, accountId: 5, amount: "100.00", currency: "USD", type: "DEBIT", isReconciled: false, journalStatus: "POSTED" }],
     ];
 
     await storage.reconcileBankLine(12, 4, 5);
@@ -168,8 +168,8 @@ describe("manual bank reconciliation writes nothing it cannot justify", () => {
 
   test("clearing the ledger line names the company, because 692 ledger ids are shared", async () => {
     state.queue = [
-      [{ id: 4, accountId: 5, amount: "100.00", isReconciled: false }],
-      [{ id: 5, accountId: 5, amount: "100.00", type: "DEBIT", isReconciled: false, journalStatus: "POSTED" }],
+      [{ id: 4, accountId: 5, amount: "100.00", currency: "USD", isReconciled: false }],
+      [{ id: 5, accountId: 5, amount: "100.00", currency: "USD", type: "DEBIT", isReconciled: false, journalStatus: "POSTED" }],
     ];
 
     await storage.reconcileBankLine(12, 4, 5);
@@ -182,15 +182,15 @@ describe("manual bank reconciliation writes nothing it cannot justify", () => {
 
   test("reconciling a void journal or already-reconciled ledger entry is refused", async () => {
     state.queue = [
-      [{ id: 4, accountId: 5, amount: "100.00", isReconciled: false }],
-      [{ id: 5, accountId: 5, amount: "100.00", type: "DEBIT", isReconciled: false, journalStatus: "VOID" }],
+      [{ id: 4, accountId: 5, amount: "100.00", currency: "USD", isReconciled: false }],
+      [{ id: 5, accountId: 5, amount: "100.00", currency: "USD", type: "DEBIT", isReconciled: false, journalStatus: "VOID" }],
     ];
     await expect(storage.reconcileBankLine(12, 4, 5)).rejects.toThrow(/journal status/i);
     expect(state.updates).toHaveLength(0);
 
     state.queue = [
-      [{ id: 4, accountId: 5, amount: "100.00", isReconciled: false }],
-      [{ id: 5, accountId: 5, amount: "100.00", type: "DEBIT", isReconciled: true, journalStatus: "POSTED" }],
+      [{ id: 4, accountId: 5, amount: "100.00", currency: "USD", isReconciled: false }],
+      [{ id: 5, accountId: 5, amount: "100.00", currency: "USD", type: "DEBIT", isReconciled: true, journalStatus: "POSTED" }],
     ];
     await expect(storage.reconcileBankLine(12, 4, 5)).rejects.toThrow(/already reconciled/i);
     expect(state.updates).toHaveLength(0);

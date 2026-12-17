@@ -469,6 +469,9 @@ async function executePayment(companyId: number, payload: Payload, userId?: stri
   return { paymentId: payment.id, message: "Payment executed" };
 }
 
+import { assertAllocation } from "../../shared/settlement.js";
+import type { AppliedAmount } from "./settlement-fx.js";
+
 async function executeSupplierPayment(companyId: number, payload: Payload, userId?: string) {
   const data = obj(payload.supplierPaymentData, "supplierPaymentData");
   const allocations = Array.isArray(payload.allocations) ? payload.allocations as Payload[] : [];
@@ -492,11 +495,13 @@ async function executeSupplierPayment(companyId: number, payload: Payload, userI
     }) as any,
     allocations.length > 0
       ? {
+          supplierVersion: Number(payload.supplierVersion ?? 0),
           // The payment row keeps the primary bill as its reference, but the
           // legacy single-bill update must be skipped: the callback below
           // applies every allocation once, inside the same payment transaction.
           skipInvoiceUpdate: true,
           onAfterInsert: async (tx: any, paymentId: number) => {
+            const applications: AppliedAmount[] = [];
             for (const allocation of allocations) {
               const supplierInvoiceId = Number(allocation.supplierInvoiceId);
               const amount = Number(allocation.amount || 0);
@@ -509,9 +514,11 @@ async function executeSupplierPayment(companyId: number, payload: Payload, userI
                   eq(supplierInvoices.companyId, companyId),
                   eq(supplierInvoices.supplierId, Number(data.supplierId || 0)),
                 ))
-                .limit(1);
+                .limit(1).for("no key update");
               if (!bill) throw new Error(`Supplier bill ${supplierInvoiceId} was not found for this supplier`);
 
+              assertAllocation(bill, amount, data.currency || "USD");
+              applications.push({amount, rate: bill.exchangeRate, previouslyPaid: Number(bill.paidAmount || 0)});
               await tx.insert(supplierPaymentAllocations).values({
                 companyId,
                 supplierPaymentId: paymentId,
@@ -530,9 +537,10 @@ async function executeSupplierPayment(companyId: number, payload: Payload, userI
                   eq(supplierInvoices.companyId, companyId),
                 ));
             }
+            return applications;
           },
         }
-      : undefined,
+      : {supplierVersion: Number(payload.supplierVersion ?? 0)},
   );
 
   return { supplierPaymentId: payment.id, message: "Supplier payment executed" };

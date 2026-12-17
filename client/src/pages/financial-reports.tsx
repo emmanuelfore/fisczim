@@ -49,7 +49,7 @@ export default function FinancialReportsPage() {
     from: startOfMonth(new Date()),
     to: endOfMonth(new Date()),
   });
-  const [consolidatedCode, setConsolidatedCode] = useState<string>("USD");
+  const [consolidatedCode, setConsolidatedCode] = useState<string>("");
   const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
   const [selectedCostCenterId, setSelectedCostCenterId] = useState<string>(ALL_COST_CENTERS);
 
@@ -59,12 +59,14 @@ export default function FinancialReportsPage() {
       ? "cf"
       : "pl";
 
+  const branchIdNum = selectedBranchId !== "all" ? Number(selectedBranchId) : undefined;
+  const selectedBranch = branches?.find((branch) => branch.id === branchIdNum);
+  const reportCurrencyCode = selectedBranch?.baseCurrency || consolidatedCode || activeCompany?.currency || "USD";
   const consolidatedCurrency = currencies?.find(
-    (c) => c.code === consolidatedCode,
+    (c) => c.code === reportCurrencyCode,
   );
   const consolidatedRate = Number(consolidatedCurrency?.exchangeRate || 1);
-  const consolidatedSymbol = consolidatedCurrency?.symbol || currencySign(consolidatedCode);
-  const branchIdNum = selectedBranchId !== "all" ? Number(selectedBranchId) : undefined;
+  const consolidatedSymbol = consolidatedCurrency?.symbol || currencySign(reportCurrencyCode);
   const costCenterIdNum =
     selectedCostCenterId !== ALL_COST_CENTERS ? Number(selectedCostCenterId) : undefined;
 
@@ -74,6 +76,7 @@ export default function FinancialReportsPage() {
       endDate: format(dateRange.to, "yyyy-MM-dd"),
     });
     if (costCenterIdNum) params.set("costCenterId", String(costCenterIdNum));
+    if (branchIdNum) params.set("branchId", String(branchIdNum));
     downloadExcel(
       `/api/reports/export/financial/${companyId}?${params.toString()}`,
       `Financial_Report_${format(new Date(), "yyyyMMdd")}.xlsx`,
@@ -111,8 +114,9 @@ export default function FinancialReportsPage() {
               Base:
             </span>
             <Select
-              value={consolidatedCode}
+              value={reportCurrencyCode}
               onValueChange={setConsolidatedCode}
+              disabled={Boolean(selectedBranch?.baseCurrency)}
             >
               <SelectTrigger className="w-[90px] h-8 text-xs font-bold border-none bg-slate-100/50 rounded-xl focus:ring-0">
                 <SelectValue placeholder="USD" />

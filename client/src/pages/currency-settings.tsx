@@ -288,14 +288,7 @@ export default function CurrencySettingsPage() {
                   <TableRow key={currency.id}>
                     <TableCell className="font-bold font-mono">
                       {currency.code}
-                      {currency.isBase && (
-                        <Badge
-                          variant="secondary"
-                          className="ml-2 text-xs bg-emerald-100 text-emerald-700"
-                        >
-                            COMPANY BASE
-                          </Badge>
-                      )}
+                      
                     </TableCell>
                     <TableCell>{currency.name}</TableCell>
                     <TableCell className="font-mono">

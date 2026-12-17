@@ -19,4 +19,9 @@ describe("averageUnitCost", () => {
   test("returns zero when no positive cost layer quantity remains", () => {
     expect(averageUnitCost(0, 500)).toBe(0);
   });
+
+  test("averages stock correction value over the corrected on-hand quantity", () => {
+    // A 1-unit receipt at $37.50 plus a 0.5-unit correction at $75 leaves 1.5 units at $50.
+    expect(averageUnitCost(1.5, 37.5 + 37.5)).toBe(50);
+  });
 });

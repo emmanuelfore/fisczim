@@ -51,7 +51,7 @@ export async function recalculateBranchAVCO(
                         ? sql`branch_id IS NULL`
                         : eq(inventoryTransactions.branchId, branchId),
                 sql`remaining_quantity > 0`,
-                sql`type IN ('STOCK_IN', 'ADJUSTMENT')`
+                sql`type IN ('STOCK_IN', 'ADJUSTMENT', 'CORRECTION')`
             )
         );
 
@@ -129,7 +129,7 @@ export async function consumeInventory(
                 eq(inventoryTransactions.companyId, companyId),
                 branchId ? eq(inventoryTransactions.branchId, branchId) : sql`branch_id IS NULL`,
                 sql`remaining_quantity > 0`,
-                sql`type IN ('STOCK_IN', 'ADJUSTMENT')`
+                sql`type IN ('STOCK_IN', 'ADJUSTMENT', 'CORRECTION')`
             )
         )
         .orderBy(order(inventoryTransactions.createdAt));

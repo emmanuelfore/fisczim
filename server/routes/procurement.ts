@@ -35,7 +35,7 @@ const requisitionItemSchema = z.object({
 
 const requisitionSchema = z.object({
   departmentId: z.coerce.number().int().positive(),
-  costCenterId: z.coerce.number().int().positive(),
+  costCenterId: z.coerce.number().int().positive().nullable().optional(),
   locationId: z.coerce.number().int().positive().nullable().optional(),
   neededBy: z.coerce.date().nullable().optional(),
   currency: z.string().trim().min(3).max(10).default("USD"),
@@ -119,12 +119,14 @@ export function createProcurementRouter(requireAuth: any, requireCompanyAccess: 
       .limit(1);
     if (!department) throw httpError(422, "Department does not belong to this company");
 
-    const [costCenter] = await db
-      .select({ id: costCenters.id })
-      .from(costCenters)
-      .where(and(eq(costCenters.id, body.costCenterId), eq(costCenters.companyId, companyId)))
-      .limit(1);
-    if (!costCenter) throw httpError(422, "Cost centre does not belong to this company");
+    if (body.costCenterId != null) {
+      const [costCenter] = await db
+        .select({ id: costCenters.id })
+        .from(costCenters)
+        .where(and(eq(costCenters.id, body.costCenterId), eq(costCenters.companyId, companyId)))
+        .limit(1);
+      if (!costCenter) throw httpError(422, "Cost centre does not belong to this company");
+    }
 
     if (body.locationId) {
       const [location] = await db
@@ -222,7 +224,7 @@ export function createProcurementRouter(requireAuth: any, requireCompanyAccess: 
           companyId,
           requisitionNumber: nextNumber("REQ"),
           departmentId: body.departmentId,
-          costCenterId: body.costCenterId,
+          costCenterId: body.costCenterId ?? null,
           locationId: body.locationId ?? null,
           status: "DRAFT",
           requestedBy: req.user.id,

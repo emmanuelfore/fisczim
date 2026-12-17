@@ -1,5 +1,5 @@
 import { Layout } from "@/components/layout";
-import { useLocation, useSearch } from "wouter";
+import { Redirect, useLocation, useSearch } from "wouter";
 import { useActiveCompanyDetails } from "@/hooks/use-active-company";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
@@ -40,7 +40,6 @@ import { OrganizationProfile } from "@/components/settings/organization-profile"
 import { ApprovalPoliciesSettings } from "@/components/settings/approval-policies-settings";
 import { PartnershipManagement } from "@/components/settings/partnership-management";
 import { SecuritySettings } from "@/components/settings/security-settings";
-import { BankingSettings } from "@/components/settings/banking-settings";
 import { CurrencySettings } from "@/components/settings/currency-settings";
 import { TaxComplianceSettings } from "@/components/settings/tax-compliance-settings";
 import { ZimraDeviceSettings } from "@/components/settings/zimra-device-settings";
@@ -193,7 +192,7 @@ export default function SettingsPage() {
     {
       title: t("Finance"),
       items: [
-        { id: "banking", label: t("Banking") },
+        { id: "banking", label: t("Invoice Template Settings") },
         ...(canManageAccounting ? [{ id: "accounting", label: t("Accounting") }] : []),
         { id: "cost-centers", label: t("Cost Centers") },
         { id: "currencies", label: t("Currencies") },
@@ -250,7 +249,7 @@ export default function SettingsPage() {
       case 'approval-policies': return <ApprovalPoliciesSettings companyId={activeCompany.id} />;
       case 'partnerships': return <PartnershipManagement companyId={activeCompany.id} />;
       case 'security': return <SecuritySettings company={activeCompany} />;
-      case 'banking': return <BankingSettings formData={formData} setFormData={setFormData} />;
+      case 'banking': return <Redirect to="/invoice-templates" />;
       case 'accounting': return canManageAccounting ? <AccountingSystemSettings companyId={activeCompany.id} formData={formData} setFormData={setFormData} /> : <OrganizationProfile company={activeCompany} formData={formData} setFormData={setFormData} />;
       case 'sales-orders': return <SalesOrdersSettings companyId={activeCompany.id} />;
       case 'cost-centers': return <CostCenterManagement companyId={activeCompany.id} />;
@@ -287,7 +286,7 @@ export default function SettingsPage() {
     }
   };
 
-  const showGlobalSave = ['profile', 'banking', 'accounting', 'inventory', 'tax', 'app-mode', 'pos', 'communication', 'restaurant', 'bus-ticketing', 'maintenance', 'features'].includes(visibleActiveTab);
+  const showGlobalSave = ['profile', 'accounting', 'inventory', 'tax', 'app-mode', 'pos', 'communication', 'restaurant', 'bus-ticketing', 'maintenance', 'features'].includes(visibleActiveTab);
   const canSaveActiveTab = visibleActiveTab !== "accounting" || canManageAccounting;
 
   const getItemIcon = (id: string) => {

@@ -1,3 +1,8 @@
+import { BankingSettings } from "@/components/settings/banking-settings";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useToast } from "@/hooks/use-toast";
+import { usePermissions } from "@/hooks/use-permissions";
+import { invoiceFieldDefinitions, type CustomFieldDefinition } from "@shared/invoice-custom-fields";
 import { Layout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,7 +36,24 @@ import { useEffect, useMemo, useState } from "react";
 
 export default function InvoiceTemplateDesignerPage() {
   const companyId = parseInt(localStorage.getItem("selectedCompanyId") || "0");
-  const { data: company } = useCompany(companyId);
+  const { data: company, isLoading } = useCompany(companyId);
+  const { toast } = useToast();
+  const { can } = usePermissions();
+  const canEdit = can("settings.organization");
+  const [defaults, setDefaults] = useState({
+    bankName: "", accountName: "", accountNumber: "", branchCode: "",
+    defaultInvoiceNotes: "", invoiceTerms: "",
+  });
+  const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
+  useEffect(() => {
+    if (!company) return;
+    setDefaults({
+      bankName: company.bankName || "", accountName: company.accountName || "",
+      accountNumber: company.accountNumber || "", branchCode: company.branchCode || "",
+      defaultInvoiceNotes: company.defaultInvoiceNotes || "", invoiceTerms: company.invoiceTerms || "",
+    });
+    setCustomFields(invoiceFieldDefinitions(company.featureSettings));
+  }, [company]);
   const updateCompany = useUpdateCompany(companyId);
   const { taxTypes } = useTaxConfig(companyId);
   const fa = useFiscalAuthority();
@@ -66,17 +88,27 @@ export default function InvoiceTemplateDesignerPage() {
   };
 
   const saveSettings = async () => {
-    localStorage.setItem(
-      `invoice_template_designer_${companyId}`,
-      JSON.stringify(settings),
-    );
-    if (companyId) {
-      await updateCompany
-        .mutateAsync({
-          invoiceTemplate: settings.defaultTemplateId,
-          primaryColor: accent,
-        } as any)
-        .catch(() => undefined);
+    if (!company || !canEdit || updateCompany.isPending) return;
+    if (customFields.some(field => !field.label.trim())) {
+      toast({ title: "Enter a label for each custom field", variant: "destructive" });
+      return;
+    }
+    try {
+      await updateCompany.mutateAsync({
+        ...defaults,
+        invoiceTemplate: settings.defaultTemplateId,
+        primaryColor: accent,
+        featureSettings: {
+          ...(company.featureSettings || {}),
+          invoiceCustomFields: customFields.map(field => ({ ...field, label: field.label.trim() })),
+        },
+      });
+      localStorage.setItem(`invoice_template_designer_${companyId}`, JSON.stringify(settings));
+      toast({ title: "Invoice template settings saved" });
+    } catch (error) {
+      toast({ title: "Could not save invoice template settings",
+        description: error instanceof Error ? error.message : "Please try again.",
+        variant: "destructive" });
     }
   };
 
@@ -91,6 +123,7 @@ export default function InvoiceTemplateDesignerPage() {
       );
       const sampleCompany = {
         ...(company || {}),
+        ...defaults,
         id: companyId,
         name: company?.name || "Your Company",
         logoUrl: company?.logoUrl || new URL("/fiscalstack-full-logo.png", window.location.origin).href,
@@ -105,14 +138,10 @@ export default function InvoiceTemplateDesignerPage() {
         fdmsDeviceSerialNo: company?.fdmsDeviceSerialNo || "SERIAL-001",
         primaryColor: accent,
         invoiceTemplate: settings.defaultTemplateId,
-        bankName: company?.bankName || "CBZ Bank",
-        accountName:
-          company?.accountName ||
-          company?.tradingName ||
-          company?.name ||
-          "Your Company",
-        accountNumber: company?.accountNumber || "00123456789",
-        branchCode: company?.branchCode || "6101",
+        bankName: defaults.bankName,
+        accountName: defaults.accountName,
+        accountNumber: defaults.accountNumber,
+        branchCode: defaults.branchCode,
         qrUrl: company?.qrUrl || fa?.verifyUrl || "",
       };
       const sampleInvoice = {
@@ -134,7 +163,8 @@ export default function InvoiceTemplateDesignerPage() {
         subtotal: "652.17",
         taxAmount: "97.83",
         total: "750.00",
-        notes: "Thank you for your business.",
+        notes: defaults.defaultInvoiceNotes,
+        customFields: customFields.filter(field => field.label.trim()).map(field => ({ ...field, value: "Sample value" })),
         poNumber: "PO-2026-118",
         invoiceTemplate: settings.defaultTemplateId,
         items: [
@@ -203,10 +233,48 @@ export default function InvoiceTemplateDesignerPage() {
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [company, companyId, accent, settings, taxTypes.data]);
+  }, [company, companyId, accent, settings, taxTypes.data, defaults, customFields]);
 
   return (
     <Layout>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Invoice Template Settings</h1>
+          <p className="text-sm text-slate-500">Manage invoice appearance, default banking details, notes, terms, and custom fields.</p>
+        </div>
+        <Button onClick={saveSettings} disabled={!company || isLoading || !canEdit || updateCompany.isPending}>
+          {updateCompany.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+          Save Invoice Template Settings
+        </Button>
+      </div>
+      <Tabs defaultValue="defaults">
+        <TabsList>
+          <TabsTrigger value="defaults">Defaults &amp; Custom Fields</TabsTrigger>
+          <TabsTrigger value="appearance">Appearance &amp; Preview</TabsTrigger>
+        </TabsList>
+        <TabsContent value="defaults">
+          <fieldset disabled={!company || !canEdit || updateCompany.isPending} className="space-y-6">
+            <BankingSettings formData={defaults} setFormData={setDefaults} />
+            <section className="max-w-3xl rounded-xl border bg-white p-6 space-y-4">
+              <h2 className="text-lg font-semibold">Custom Fields</h2>
+              <p className="text-sm text-slate-500">Add up to 12 fields to new invoices. Enter their values when creating an invoice; completed fields appear on the PDF.</p>
+              {customFields.map((field, index) => (
+                <div key={field.key} className="flex items-end gap-3">
+                  <div className="flex-1 space-y-2">
+                    <Label htmlFor={`field-label-${field.key}`}>Field {index + 1} label</Label>
+                    <Input id={`field-label-${field.key}`} value={field.label} maxLength={60}
+                      onChange={event => setCustomFields(current => current.map(item => item.key === field.key ? { ...item, label: event.target.value } : item))} />
+                  </div>
+                  <Button variant="outline" type="button" aria-label={`Remove ${field.label || "field " + (index + 1)}`}
+                    onClick={() => setCustomFields(current => current.filter(item => item.key !== field.key))}>Remove</Button>
+                </div>
+              ))}
+              <Button variant="outline" type="button" disabled={customFields.length >= 12}
+                onClick={() => setCustomFields(current => [...current, { key: `field_${crypto.randomUUID().replaceAll("-", "")}`, label: "" }])}>Add Custom Field</Button>
+            </section>
+          </fieldset>
+        </TabsContent>
+        <TabsContent value="appearance">
       <div className="mx-auto flex flex-col xl:flex-row max-w-[1500px] gap-4">
         <aside className="w-full xl:w-[360px] shrink-0 space-y-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -344,8 +412,9 @@ export default function InvoiceTemplateDesignerPage() {
               <Button
                 className="h-11 w-full gap-2 bg-slate-950 text-white hover:bg-slate-800"
                 onClick={saveSettings}
+                disabled={!company || !canEdit || updateCompany.isPending}
               >
-                <Save className="h-4 w-4" /> Save Template Settings
+                <Save className="h-4 w-4" /> Save Invoice Template Settings
               </Button>
             </div>
           </div>
@@ -415,6 +484,8 @@ export default function InvoiceTemplateDesignerPage() {
           </div>
         </main>
       </div>
+        </TabsContent>
+      </Tabs>
     </Layout>
   );
 }

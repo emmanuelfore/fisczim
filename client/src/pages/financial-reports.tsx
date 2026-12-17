@@ -49,7 +49,7 @@ export default function FinancialReportsPage() {
     from: startOfMonth(new Date()),
     to: endOfMonth(new Date()),
   });
-  const [consolidatedCode, setConsolidatedCode] = useState<string>("USD");
+  const [consolidatedCode, setConsolidatedCode] = useState<string>("");
   const [selectedBranchId, setSelectedBranchId] = useState<string>("all");
   const [selectedCostCenterId, setSelectedCostCenterId] = useState<string>(ALL_COST_CENTERS);
 
@@ -59,12 +59,14 @@ export default function FinancialReportsPage() {
       ? "cf"
       : "pl";
 
+  const branchIdNum = selectedBranchId !== "all" ? Number(selectedBranchId) : undefined;
+  const selectedBranch = branches?.find((branch) => branch.id === branchIdNum);
+  const reportCurrencyCode = selectedBranch?.baseCurrency || consolidatedCode || activeCompany?.currency || "USD";
   const consolidatedCurrency = currencies?.find(
-    (c) => c.code === consolidatedCode,
+    (c) => c.code === reportCurrencyCode,
   );
   const consolidatedRate = Number(consolidatedCurrency?.exchangeRate || 1);
-  const consolidatedSymbol = consolidatedCurrency?.symbol || currencySign(consolidatedCode);
-  const branchIdNum = selectedBranchId !== "all" ? Number(selectedBranchId) : undefined;
+  const consolidatedSymbol = consolidatedCurrency?.symbol || currencySign(reportCurrencyCode);
   const costCenterIdNum =
     selectedCostCenterId !== ALL_COST_CENTERS ? Number(selectedCostCenterId) : undefined;
 
@@ -111,8 +113,9 @@ export default function FinancialReportsPage() {
               Base:
             </span>
             <Select
-              value={consolidatedCode}
+              value={reportCurrencyCode}
               onValueChange={setConsolidatedCode}
+              disabled={Boolean(selectedBranch?.baseCurrency)}
             >
               <SelectTrigger className="w-[90px] h-8 text-xs font-bold border-none bg-slate-100/50 rounded-xl focus:ring-0">
                 <SelectValue placeholder="USD" />
@@ -221,6 +224,8 @@ export default function FinancialReportsPage() {
               variant="ghost"
               className="h-8 px-3 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl gap-2"
               onClick={handleExportExcel}
+              disabled={Boolean(branchIdNum)}
+              title={branchIdNum ? "Branch Excel export is not available yet" : undefined}
             >
               <FileDown className="h-3.5 w-3.5 text-indigo-500" />
               Excel

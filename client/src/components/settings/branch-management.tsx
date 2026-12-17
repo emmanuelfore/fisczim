@@ -51,6 +51,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { BranchCatalogDialog } from "@/components/settings/branch-catalog-dialog";
 import { type Branch, type InsertBranch } from "@shared/schema";
+import { useCurrencies } from "@/hooks/use-currencies";
 
 interface BranchManagementProps {
   companyId: number;
@@ -58,6 +59,7 @@ interface BranchManagementProps {
 
 export function BranchManagement({ companyId }: BranchManagementProps) {
   const { data: branches, isLoading } = useBranches(companyId);
+  const { data: currencies } = useCurrencies(companyId);
   const createBranch = useCreateBranch(companyId);
   const updateBranch = useUpdateBranch(companyId);
   const deleteBranch = useDeleteBranch(companyId);
@@ -76,6 +78,7 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
     phone: "",
     email: "",
     companyId: companyId,
+    baseCurrency: null,
   });
 
   const handleOpenDialog = (branch?: Branch) => {
@@ -83,6 +86,7 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
       setEditingBranch(branch);
       setFormData({
         name: branch.name,
+        baseCurrency: branch.baseCurrency || null,
         code: branch.code || "",
         receiptLegalName: branch.receiptLegalName || "",
         receiptName: branch.receiptName || "",
@@ -101,6 +105,7 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
         phone: "",
         email: "",
         companyId: companyId,
+        baseCurrency: null,
       });
     }
     setIsDialogOpen(true);
@@ -384,6 +389,14 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
                   className="rounded-xl border-slate-200 h-11"
                 />
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="branch-base-currency">Base currency for branch reports</Label>
+              <select id="branch-base-currency" className="w-full rounded-xl border border-slate-200 bg-white p-3" value={formData.baseCurrency || ""} onChange={(e) => setFormData({ ...formData, baseCurrency: e.target.value || null })}>
+                <option value="">Use company base currency</option>
+                {currencies?.map((currency) => <option key={currency.id} value={currency.code}>{currency.code}</option>)}
+              </select>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

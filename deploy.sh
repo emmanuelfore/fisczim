@@ -18,6 +18,9 @@ chmod +x deploy.sh
 echo "📦 Installing dependencies..."
 npm install
 
+# Apply the idempotent branch currency migration before starting new code.
+npx tsx scripts/apply-branch-base-currency.ts
+
 # 3. Detect Brand
 BRAND=$1
 

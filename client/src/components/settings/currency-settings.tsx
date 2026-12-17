@@ -37,6 +37,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { DeleteButton } from "@/components/delete-button";
+import { BranchBaseCurrencySettings } from "@/components/settings/branch-base-currency-settings";
 
 const currencySchema = z.object({
   code: z.string().min(3).max(3).toUpperCase(),
@@ -122,6 +123,7 @@ export function CurrencySettings({ companyId }: CurrencySettingsProps) {
 
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+      <BranchBaseCurrencySettings companyId={companyId} />
       <div className="flex justify-between items-center">
         <div>
           <h2 className="text-xl font-bold text-slate-900">
@@ -213,23 +215,6 @@ export function CurrencySettings({ companyId }: CurrencySettingsProps) {
                 </p>
               </div>
 
-              <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100">
-                <div className="space-y-0.5">
-                  <Label className=" font-bold text-slate-700">
-                    Set as Base Currency
-                  </Label>
-                  <p className="text-[10px] text-slate-500 font-medium">
-                    Primary currency for reporting and VAT
-                  </p>
-                </div>
-                <Switch
-                  checked={form.watch("isBase")}
-                  onCheckedChange={(checked) =>
-                    form.setValue("isBase", checked)
-                  }
-                />
-              </div>
-
               <Button
                 type="submit"
                 className="w-full h-11 rounded-xl font-black btn-gradient shadow-lg"
@@ -313,7 +298,7 @@ export function CurrencySettings({ companyId }: CurrencySettingsProps) {
                             variant="secondary"
                             className="ml-2 text-[9px] bg-emerald-100 text-emerald-700 font-black border-none"
                           >
-                            BASE
+                            COMPANY BASE
                           </Badge>
                         )}
                       </TableCell>

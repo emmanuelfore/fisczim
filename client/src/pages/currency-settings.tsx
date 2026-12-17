@@ -46,6 +46,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { DeleteButton } from "@/components/delete-button";
+import { BranchBaseCurrencySettings } from "@/components/settings/branch-base-currency-settings";
 
 // Form Schema
 const currencySchema = z.object({
@@ -129,6 +130,7 @@ export default function CurrencySettingsPage() {
 
   return (
     <Layout>
+      <BranchBaseCurrencySettings companyId={companyId} />
       <div className="mb-8">
         <div className="flex justify-end gap-3">
           <Dialog
@@ -193,21 +195,6 @@ export default function CurrencySettingsPage() {
                   <p className="text-xs text-slate-500">
                     Rate relative to your base currency.
                   </p>
-                </div>
-
-                <div className="flex items-center justify-between p-3 border rounded-lg">
-                  <div className="space-y-0.5">
-                    <Label>Base Currency</Label>
-                    <p className="text-xs text-slate-500">
-                      Is this your primary reporting currency?
-                    </p>
-                  </div>
-                  <Switch
-                    checked={form.watch("isBase")}
-                    onCheckedChange={(checked) =>
-                      form.setValue("isBase", checked)
-                    }
-                  />
                 </div>
 
                 <div className="flex items-center justify-between p-3 border rounded-lg">
@@ -306,8 +293,8 @@ export default function CurrencySettingsPage() {
                           variant="secondary"
                           className="ml-2 text-xs bg-emerald-100 text-emerald-700"
                         >
-                          BASE
-                        </Badge>
+                            COMPANY BASE
+                          </Badge>
                       )}
                     </TableCell>
                     <TableCell>{currency.name}</TableCell>

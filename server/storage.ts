@@ -3198,26 +3198,39 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createCurrency(currency: InsertCurrency): Promise<Currency> {
-    // Ensure exchangeRate is string for decimal column
-    const data = {
-      ...currency,
-      exchangeRate: currency.exchangeRate ? String(currency.exchangeRate) : "1.000000"
-    }
-    const [newCurrency] = await db.insert(currencies).values(data).returning();
-    return newCurrency;
+    return db.transaction(async (tx) => {
+      if (currency.isBase) {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(${currency.companyId})`);
+        await tx.update(currencies).set({ isBase: false }).where(eq(currencies.companyId, currency.companyId));
+        await tx.update(companies).set({ currency: currency.code }).where(eq(companies.id, currency.companyId));
+      }
+      const [created] = await tx.insert(currencies).values({
+        ...currency,
+        exchangeRate: currency.exchangeRate ? String(currency.exchangeRate) : "1.000000",
+      }).returning();
+      return created;
+    });
   }
 
   async updateCurrency(id: number, currency: Partial<InsertCurrency>): Promise<Currency> {
-    const updateData = { ...currency };
-    if (updateData.exchangeRate !== undefined) {
-      updateData.exchangeRate = updateData.exchangeRate.toString();
-    }
-    const [updated] = await db
-      .update(currencies)
-      .set(updateData as any)
-      .where(eq(currencies.id, id))
-      .returning();
-    return updated;
+    return db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(currencies).where(eq(currencies.id, id)).limit(1);
+      if (!existing) return undefined as unknown as Currency;
+      const updateData = { ...currency };
+      if (updateData.exchangeRate !== undefined) {
+        updateData.exchangeRate = updateData.exchangeRate.toString();
+      }
+      if (updateData.isBase) {
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(${existing.companyId})`);
+        await tx.update(currencies).set({ isBase: false }).where(eq(currencies.companyId, existing.companyId));
+        await tx.update(companies).set({ currency: updateData.code || existing.code }).where(eq(companies.id, existing.companyId));
+      }
+      const [updated] = await tx.update(currencies)
+        .set(updateData as any)
+        .where(eq(currencies.id, id))
+        .returning();
+      return updated;
+    });
   }
 
   async deleteCurrency(id: number): Promise<void> {

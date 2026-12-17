@@ -2985,7 +2985,7 @@ export async function registerRoutes(
         "defaultPaymentTerms", "invoiceTerms", "defaultInvoiceNotes",
         "fiscalProvider", "lekukaGatewayUrl",
         "emailSettings", "posSettings", "accountingSettings",
-        "inventoryValuationMethod", "restaurantSettings", "pharmacySettings",
+        "inventoryValuationMethod", "allowNegativeStock", "restaurantSettings", "pharmacySettings",
         "busSettings", "appMode", "featureSettings",
         // legacy aliases still accepted by old clients
         "invoicePrefix", "quotationPrefix", "receiptPrefix",

@@ -22,6 +22,22 @@ export function averageUnitCost(totalQuantity: number, totalCost: number): numbe
     return totalQuantity > 0 ? totalCost / totalQuantity : 0;
 }
 
+/** Cost assigned to an issue quantity not covered by positive stock layers. */
+export function uncoveredStockCost(quantity: number, unitCost: number): number {
+    if (!Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(unitCost) || unitCost < 0) return 0;
+    return Math.round(quantity * unitCost * 100) / 100;
+}
+
+export function assertSaleStockAvailability(
+    available: number,
+    requested: number,
+    allowNegativeStock: boolean,
+    productName: string,
+): void {
+    if (allowNegativeStock || requested <= available + 0.000001) return;
+    throw new Error(`Insufficient stock for ${productName}. Available: ${available}; requested: ${requested}. Enable negative stock sales in Settings > Inventory to allow this sale.`);
+}
+
 /**
  * Recalculates the Weighted Average Cost (AVCO) for a product in a specific branch.
  * Independent valuation per warehouse as per spec 4.1.
@@ -160,6 +176,21 @@ export async function consumeInventory(
             .update(inventoryTransactions)
             .set({ remainingQuantity: (available - take).toFixed(2) })
             .where(eq(inventoryTransactions.id, layer.id));
+    }
+
+    if (remainingToConsume > 0) {
+        // WAC uses the current positive-layer average. If no positive layer
+        // exists, use the saved item cost so the sale still receives full COGS.
+        let shortfallUnitCost = unitCostForCogs;
+        if (shortfallUnitCost === null || shortfallUnitCost === 0) {
+            const [product] = await activeDb
+                .select({ costPrice: products.costPrice })
+                .from(products)
+                .where(and(eq(products.id, productId), eq(products.companyId, companyId)))
+                .limit(1);
+            shortfallUnitCost = Number(product?.costPrice || 0);
+        }
+        totalCogs = Math.round((totalCogs + uncoveredStockCost(remainingToConsume, shortfallUnitCost)) * 100) / 100;
     }
 
     return {

@@ -2342,6 +2342,27 @@ export class DatabaseStorage implements IStorage {
       };
 
       const invoiceLocation = await resolveInventoryLocation(tx, invoiceData.companyId, invoiceData.branchId || null);
+      const { assertSaleStockAvailability } = await import("./lib/costing.js");
+      const [inventoryPolicy] = await tx
+        .select({ allowNegativeStock: companies.allowNegativeStock })
+        .from(companies)
+        .where(eq(companies.id, invoiceData.companyId))
+        .limit(1);
+      const allowNegativeStock = inventoryPolicy?.allowNegativeStock ?? false;
+
+      const assertLocationStockAvailable = async (productId: number, quantity: number, productName: string) => {
+        const [stock] = await tx
+          .select({ stockLevel: inventoryLocationStocks.stockLevel })
+          .from(inventoryLocationStocks)
+          .where(and(
+            eq(inventoryLocationStocks.locationId, invoiceLocation.id),
+            eq(inventoryLocationStocks.productId, productId),
+          ))
+          .for("update")
+          .limit(1);
+        const available = Number(stock?.stockLevel || 0);
+        assertSaleStockAvailability(available, quantity, allowNegativeStock, productName);
+      };
 
       const adjustLocationStock = async (
         tempTx: any,
@@ -2458,7 +2479,10 @@ export class DatabaseStorage implements IStorage {
             if (!Number(dispatch.qty) || dispatch.cost == null) throw new Error("Delivery has no recorded issue cost");
             cogsAmount = this.roundMoney(Number(dispatch.cost) * Number(item.quantity) / Number(dispatch.qty));
           } else if (item.productId) {
-            const [product] = await tx.select().from(products).where(eq(products.id, item.productId));
+            const [product] = await tx.select().from(products).where(and(
+              eq(products.id, item.productId),
+              eq(products.companyId, invoiceData.companyId),
+            )).for("update");
 
             let actualQuantity = parseFloat(item.quantity.toString());
             let baseUnitMultiplier = 1;
@@ -2504,10 +2528,14 @@ export class DatabaseStorage implements IStorage {
 
               for (const recipe of recipes) {
                 const ingredientQty = actualQuantity * parseFloat(recipe.quantity.toString());
-                const [ingredient] = await tx.select().from(products).where(eq(products.id, recipe.ingredientProductId));
+                const [ingredient] = await tx.select().from(products).where(and(
+                  eq(products.id, recipe.ingredientProductId),
+                  eq(products.companyId, invoiceData.companyId),
+                )).for("update");
 
                 if (ingredient && ingredient.isTracked) {
                   if (invoiceData.transactionType !== 'CreditNote') {
+                    if (!allowNegativeStock) await assertLocationStockAvailable(ingredient.id, ingredientQty, ingredient.name);
                     const ingredientCogs = await calculateCOGS(ingredient.id, ingredientQty, invoiceData.companyId, invoiceData.branchId || null, tx);
                     totalRecipeCogs += (ingredientCogs || 0);
 
@@ -2518,6 +2546,7 @@ export class DatabaseStorage implements IStorage {
                       productId: ingredient.id,
                       type: "STOCK_OUT",
                       quantity: (-ingredientQty).toString(),
+                      unitCost: ingredientQty > 0 ? ((ingredientCogs || 0) / ingredientQty).toString() : "0",
                       totalCost: ingredientCogs?.toString() || null,
                       referenceType: "INVOICE",
                       referenceId: invoice.id.toString(),
@@ -2556,6 +2585,7 @@ export class DatabaseStorage implements IStorage {
               const quantity = actualQuantity;
 
               if (invoiceData.transactionType !== 'CreditNote') {
+                if (!allowNegativeStock) await assertLocationStockAvailable(item.productId, quantity, product.name);
                 // Calculate and deduct for sales
                 cogsAmount = await calculateCOGS(item.productId, quantity, invoiceData.companyId, invoiceData.branchId || null, tx);
 
@@ -2567,6 +2597,7 @@ export class DatabaseStorage implements IStorage {
                   productId: item.productId,
                   type: "STOCK_OUT",
                   quantity: (-quantity).toString(),
+                  unitCost: quantity > 0 ? (cogsAmount / quantity).toString() : "0",
                   totalCost: cogsAmount?.toString() || null,
                   referenceType: "INVOICE",
                   referenceId: invoice.id.toString(),

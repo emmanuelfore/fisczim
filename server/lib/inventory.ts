@@ -119,6 +119,16 @@ export async function calculateCOGS(
     branchId: number | null = null,
     tx?: any
 ) {
+    return (await calculateCOGSBreakdown(productId, quantitySold, companyId, branchId, tx)).totalCogs;
+}
+
+export async function calculateCOGSBreakdown(
+    productId: number,
+    quantitySold: number,
+    companyId: number,
+    branchId: number | null = null,
+    tx?: any
+) {
     const activeDb = tx || db;
     // 1. Get company valuation method
     const [company] = await activeDb
@@ -132,11 +142,8 @@ export async function calculateCOGS(
     // Convert WAC to AVCO for the engine (internal nomenclature)
     const engineMethod = method === "WAC" ? "AVCO" : method;
 
-    const { totalCogs } = await consumeInventory(productId, branchId, quantitySold, companyId, engineMethod, tx);
-    return totalCogs;
+    return consumeInventory(productId, branchId, quantitySold, companyId, engineMethod, tx);
 }
-
-
 
 export async function recordStockIn(
     productId: number,

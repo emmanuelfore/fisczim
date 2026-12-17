@@ -128,6 +128,7 @@ export const companies = pgTable("companies", {
 
   // Inventory Settings
   inventoryValuationMethod: text("inventory_valuation_method").default("WAC"), // WAC, FIFO, LIFO
+  allowNegativeStock: boolean("allow_negative_stock").default(false).notNull(),
 
   subscriptionEndDate: timestamp("subscription_end_date"),
   subscriptionStatus: text("subscription_status").default("inactive"), // active, inactive, expired

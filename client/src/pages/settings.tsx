@@ -144,6 +144,7 @@ export default function SettingsPage() {
         },
         accountingSettings: activeCompany.accountingSettings || {},
         inventoryValuationMethod: (activeCompany as any).inventoryValuationMethod || "WAC",
+        allowNegativeStock: (activeCompany as any).allowNegativeStock ?? false,
         restaurantSettings: activeCompany.restaurantSettings || { enabled: false },
         pharmacySettings: activeCompany.pharmacySettings || { enabled: false },
         busSettings: activeCompany.busSettings || DEFAULT_BUS_SETTINGS,

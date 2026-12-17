@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import { Boxes, Layers3 } from "lucide-react";
+import { Boxes, Layers3, ShieldAlert } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 
 type InventoryValuationMethod = "WAC" | "FIFO" | "LIFO";
 
@@ -129,6 +130,36 @@ export function InventorySettings({ formData, setFormData }: Props) {
               </p>
             </div>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card className="overflow-hidden rounded-[14px] border border-[var(--platform-outline,#E5E7EB)] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <CardHeader className="border-b border-[var(--platform-outline,#E5E7EB)] bg-[var(--platform-canvas,#F8FAFC)] p-5">
+          <CardTitle className="flex items-center text-base font-semibold tracking-tight text-[var(--platform-navy,#0F172A)]">
+            <div className="mr-3 flex h-8 w-8 items-center justify-center rounded-[10px] bg-amber-50">
+              <ShieldAlert className="h-4 w-4 text-amber-700" />
+            </div>
+            Negative Stock Sales
+          </CardTitle>
+          <CardDescription className="ml-11 mt-0.5 text-[#64748B]">
+            Choose whether sales can be issued when tracked stock is insufficient.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex items-center justify-between gap-6 p-5">
+          <div className="space-y-1">
+            <Label htmlFor="allow-negative-stock" className="font-medium text-slate-900">
+              Allow selling below zero stock
+            </Label>
+            <p className="max-w-2xl text-xs leading-5 text-[#64748B]">
+              When enabled, the uncovered quantity is costed at the item’s current weighted average cost (or its saved cost when no stock layers remain). When disabled, invoices that would make stock negative are rejected.
+            </p>
+          </div>
+          <Switch
+            id="allow-negative-stock"
+            checked={Boolean(formData.allowNegativeStock)}
+            onCheckedChange={(checked) => setFormData((prev: any) => ({ ...prev, allowNegativeStock: checked }))}
+            aria-label="Allow selling below zero stock"
+          />
         </CardContent>
       </Card>
     </div>

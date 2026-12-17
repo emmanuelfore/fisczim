@@ -76,7 +76,6 @@ export default function FinancialReportsPage() {
       endDate: format(dateRange.to, "yyyy-MM-dd"),
     });
     if (costCenterIdNum) params.set("costCenterId", String(costCenterIdNum));
-    if (branchIdNum) params.set("branchId", String(branchIdNum));
     downloadExcel(
       `/api/reports/export/financial/${companyId}?${params.toString()}`,
       `Financial_Report_${format(new Date(), "yyyyMMdd")}.xlsx`,
@@ -225,6 +224,8 @@ export default function FinancialReportsPage() {
               variant="ghost"
               className="h-8 px-3 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl gap-2"
               onClick={handleExportExcel}
+              disabled={Boolean(branchIdNum)}
+              title={branchIdNum ? "Branch Excel export is not available yet" : undefined}
             >
               <FileDown className="h-3.5 w-3.5 text-indigo-500" />
               Excel

@@ -27,7 +27,7 @@ import {
 import { type ApprovalType } from "../../shared/permissions.js";
 import { db } from "../db.js";
 import { storage } from "../storage.js";
-import { requireDepartmentalDimensions, resolveInvoiceAnalytics } from "./departmental.js";
+import { requireDepartmentalDimensions, resolveDepartmentalDimensions, resolveInvoiceAnalytics } from "./departmental.js";
 import { enqueueApprovedInvoiceFiscalization } from "./approved-invoice-fiscalization.js";
 
 type Payload = Record<string, unknown>;
@@ -212,7 +212,9 @@ async function finalizePurchaseOrder(companyId: number, payload: Payload, refere
   const existingOrder = Number.isInteger(purchaseOrderId) && purchaseOrderId > 0;
   const data = existingOrder ? null : obj(payload.purchaseOrderData, "purchaseOrderData");
   const items = data ? arr(payload.items, "items") : [];
-  const analytics = data ? await requireDepartmentalDimensions(companyId, data) : null;
+  const analytics = data ? (requisitionId !== null
+    ? await resolveDepartmentalDimensions(companyId, data, { optional: true })
+    : await requireDepartmentalDimensions(companyId, data)) : null;
 
   const order = await db.transaction(async (tx) => {
     if (requisitionId !== null) {

@@ -539,10 +539,10 @@ export default function ProcurementRequisitionsPage() {
   };
 
   const submitRequisition = async () => {
-    if (!createForm.departmentId || !createForm.costCenterId) {
+    if (!createForm.departmentId) {
       toast({
         title: "Missing details",
-        description: "Department and cost centre are required.",
+        description: "Department is required.",
         variant: "destructive",
       });
       return;
@@ -619,7 +619,7 @@ export default function ProcurementRequisitionsPage() {
           method: "POST",
           body: JSON.stringify({
             departmentId: Number(createForm.departmentId),
-            costCenterId: Number(createForm.costCenterId),
+            costCenterId: createForm.costCenterId ? Number(createForm.costCenterId) : null,
             locationId: null,
             neededBy: createForm.neededBy || null,
             currency: createForm.currency.trim().toUpperCase(),
@@ -1140,20 +1140,21 @@ export default function ProcurementRequisitionsPage() {
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label>Cost centre *</Label>
+              <Label>Cost centre (optional)</Label>
               <Select
-                value={createForm.costCenterId}
+                value={createForm.costCenterId || "none"}
                 onValueChange={(value) =>
                   setCreateForm((form) => ({
                     ...form,
-                    costCenterId: String(value),
+                    costCenterId: value === "none" ? "" : value,
                   }))
                 }
               >
                 <SelectTrigger>
-                  <SelectValue placeholder="Select cost centre" />
+                  <SelectValue placeholder="No cost centre" />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="none">No cost centre</SelectItem>
                   {costCenters.map((center) => (
                     <SelectItem key={center.id} value={String(center.id)}>
                       {center.name || center.code || `#${center.id}`}

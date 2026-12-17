@@ -293,14 +293,7 @@ export function CurrencySettings({ companyId }: CurrencySettingsProps) {
                     >
                       <TableCell className="font-black font-mono">
                         {currency.code}
-                        {currency.isBase && (
-                          <Badge
-                            variant="secondary"
-                            className="ml-2 text-[9px] bg-emerald-100 text-emerald-700 font-black border-none"
-                          >
-                            COMPANY BASE
-                          </Badge>
-                        )}
+                        
                       </TableCell>
                       <TableCell className=" font-bold text-slate-700">
                         {currency.name}

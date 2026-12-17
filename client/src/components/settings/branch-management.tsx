@@ -79,6 +79,7 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
     email: "",
     companyId: companyId,
     baseCurrency: null,
+    posDefaultCurrency: null,
   });
 
   const handleOpenDialog = (branch?: Branch) => {
@@ -87,6 +88,7 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
       setFormData({
         name: branch.name,
         baseCurrency: branch.baseCurrency || null,
+        posDefaultCurrency: branch.posDefaultCurrency || null,
         code: branch.code || "",
         receiptLegalName: branch.receiptLegalName || "",
         receiptName: branch.receiptName || "",
@@ -106,6 +108,7 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
         email: "",
         companyId: companyId,
         baseCurrency: null,
+        posDefaultCurrency: null,
       });
     }
     setIsDialogOpen(true);
@@ -389,6 +392,14 @@ export function BranchManagement({ companyId }: BranchManagementProps) {
                   className="rounded-xl border-slate-200 h-11"
                 />
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="branch-pos-default-currency">Default currency at POS</Label>
+              <select id="branch-pos-default-currency" className="w-full rounded-xl border border-slate-200 bg-white p-3" value={formData.posDefaultCurrency || ""} onChange={(e) => setFormData({ ...formData, posDefaultCurrency: e.target.value || null })}>
+                <option value="">Use branch/company base currency</option>
+                {currencies?.map((currency) => <option key={currency.id} value={currency.code}>{currency.code}</option>)}
+              </select>
             </div>
 
             <div className="space-y-2">

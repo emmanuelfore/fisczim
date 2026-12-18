@@ -15,8 +15,8 @@ export default defineConfig({
           path.resolve(process.cwd(), "dist-products/fiscalstack-landing-logo.webp"),
         ),
         copyFile(
-          path.resolve(process.cwd(), "client/public/payroll-people-hero.png"),
-          path.resolve(process.cwd(), "dist-products/payroll-people-hero.png"),
+          path.resolve(process.cwd(), "client/public/payroll-people-hero.webp"),
+          path.resolve(process.cwd(), "dist-products/payroll-people-hero.webp"),
         ),
       ]);
     },

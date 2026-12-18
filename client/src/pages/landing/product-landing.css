@@ -299,3 +299,10 @@ html{scrollbar-width:thin}
 .pl-payroll .pl-payroll-photo-frame{transform:translateY(-20px)}
 @media(max-width:800px){.pl-payroll .pl-payroll-photo-frame{transform:translateY(-12px)}}
 @media(max-width:480px){.pl-payroll .pl-payroll-photo-frame{transform:none}}
+
+/* Purple Payroll wordmark and a soft ending to the portrait. */
+.pl-payroll .fs-main-logo{display:flex;flex-direction:column;align-items:flex-end;justify-content:center;gap:0;min-width:204px;height:74px}
+.pl-payroll .fs-payroll-logo-glyph{display:block;width:204px;height:34px;background:#7926c9;-webkit-mask:url('/product-pages/fiscalstack-landing-logo.webp') center / contain no-repeat;mask:url('/product-pages/fiscalstack-landing-logo.webp') center / contain no-repeat}
+.pl-payroll .fs-payroll-brand-name{display:block;margin:0 2px 0 0;padding:0;border:0;color:#7926c9;font-size:11px;font-weight:800;letter-spacing:.18em;line-height:1.1;text-transform:uppercase}
+.pl-payroll .pl-payroll-photo-frame img{-webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 76%,rgb(0 0 0 / 90%) 83%,transparent 100%);mask-image:linear-gradient(to bottom,#000 0%,#000 76%,rgb(0 0 0 / 90%) 83%,transparent 100%)}
+@media(max-width:480px){.pl-payroll .fs-main-logo{min-width:150px}.pl-payroll .fs-payroll-logo-glyph{width:150px;height:27px}.pl-payroll .fs-payroll-brand-name{font-size:9px}}

@@ -111,7 +111,7 @@ function BusPreview() {
 function PayrollHeader({ menuOpen, onToggle, onClose }: { menuOpen: boolean; onToggle: () => void; onClose: () => void }) {
   const links = [["Home", "#home"], ["Features", "#features"], ["How it works", "#workflow"], ["FAQs", "#questions"]];
   return <header className="pl-header fs-main-header"><div className="fs-main-header-inner">
-    <a className="fs-main-logo" href="#home" aria-label="FiscalStack Payroll home"><img src="/product-pages/fiscalstack-landing-logo.webp" alt="FiscalStack"/><span className="fs-payroll-brand-name">Payroll</span></a>
+    <a className="fs-main-logo" href="#home" aria-label="FiscalStack Payroll home"><span className="fs-payroll-logo-glyph" aria-hidden="true"/><span className="fs-payroll-brand-name">Payroll</span></a>
     <nav className="fs-primary-nav" aria-label="Primary">{links.map(([label, href]) => <a key={label} className={label === "Home" ? "is-current" : ""} href={href}>{label}</a>)}</nav>
     <div className="fs-header-actions"><a className="fs-header-signin" href="/auth">Sign In</a><a className="fs-header-start" href="/auth?mode=signup">Get Started</a></div>
     <button type="button" className="fs-mobile-toggle" onClick={onToggle} aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen} aria-controls="fs-mobile-nav">{menuOpen ? <X size={20}/> : <Menu size={20}/>}</button>

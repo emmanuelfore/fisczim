@@ -295,3 +295,7 @@ html{scrollbar-width:thin}
 .pl-payroll .pl-payroll-hero:after{top:10%;height:75%;opacity:.68}
 @media(max-width:800px){.pl-payroll .pl-hero-grid{padding-top:10px;padding-bottom:16px}.pl-payroll .pl-payroll-hero{min-height:clamp(400px,104vw,560px)}.pl-payroll .pl-payroll-photo-frame{bottom:7%;right:-8%;width:108%;height:100%}}
 @media(max-width:480px){.pl-payroll .pl-payroll-hero{min-height:390px}.pl-payroll .pl-payroll-photo-frame{bottom:5%;right:-11%;width:115%;height:100%}}
+/* Place the people beside the headline, clear of the sticky header. */
+.pl-payroll .pl-payroll-photo-frame{transform:translateY(-20px)}
+@media(max-width:800px){.pl-payroll .pl-payroll-photo-frame{transform:translateY(-12px)}}
+@media(max-width:480px){.pl-payroll .pl-payroll-photo-frame{transform:none}}

@@ -164,3 +164,34 @@ html::-webkit-scrollbar{width:10px;height:10px}
 html::-webkit-scrollbar-track{background:transparent}
 html::-webkit-scrollbar-thumb{background:transparent;border:4px solid transparent;border-radius:20px;background-clip:content-box}
 html{scrollbar-width:thin}
+
+/* Payroll visual polish: calmer contrast, richer feature rhythm, clearer CTA. */
+.pl-payroll .pl-hero{background:radial-gradient(ellipse at 78% 38%,rgb(101 69 223 / 8%),transparent 38%),#fff}
+.pl-payroll .pl-preview{border-radius:22px;box-shadow:0 26px 70px -30px rgb(30 20 78 / 28%),0 8px 24px rgb(30 20 78 / 7%)}
+.pl-payroll #features{background:linear-gradient(180deg,#fff 0%,#fcfbff 100%)}
+.pl-payroll #features .pl-section-intro{display:block;max-width:850px;margin:0 auto 52px;text-align:center}
+.pl-payroll #features .pl-section-intro>p{max-width:720px;margin:18px auto 0}
+.pl-payroll #features .pl-feature-grid{max-width:1120px;margin-inline:auto;column-gap:56px}
+.pl-payroll #features .pl-feature{min-height:154px;align-content:center;padding:28px 12px;border-radius:14px;transition:background .2s ease,border-color .2s ease}
+.pl-payroll #features .pl-feature:hover{background:#f5f2ff;border-color:#d9cffb}
+.pl-payroll #features .pl-feature-icon{width:52px;height:52px;border-radius:16px;background:linear-gradient(145deg,#f2efff,#e8e1ff);color:#5d3bd1}
+.pl-payroll #features .pl-feature h3{font-size:20px;letter-spacing:-.025em}
+.pl-payroll #features .pl-feature p{max-width:460px}
+.pl-payroll .pl-workflow-grid{align-items:center;gap:clamp(48px,8vw,120px)}
+.pl-payroll .pl-steps{position:relative}
+.pl-payroll .pl-steps:before{position:absolute;top:28px;bottom:28px;left:28px;width:1px;background:linear-gradient(180deg,#d7cdfb,#e6e0f7);content:""}
+.pl-payroll .pl-step-icon{position:relative;z-index:1;border:5px solid #f7f5ff;box-sizing:content-box}
+.pl-payroll .pl-faq-list details{transition:background .2s ease,border-color .2s ease}
+.pl-payroll .pl-faq-list details:hover{background:#faf8ff}
+.pl-payroll .pl-faq-list summary svg{transition:transform .2s ease}
+.pl-payroll .pl-faq-list details[open] summary svg{transform:rotate(180deg)}
+.pl-payroll .pl-cta{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(112deg,#6341d8 0%,#5736c9 58%,#4e2fbd 100%)}
+.pl-payroll .pl-cta:before,.pl-payroll .pl-cta:after{position:absolute;z-index:-1;border:1px solid rgb(255 255 255 / 16%);border-radius:50%;content:"";pointer-events:none}
+.pl-payroll .pl-cta:before{top:-245px;right:9%;width:480px;height:480px;background:radial-gradient(circle,rgb(255 255 255 / 10%),transparent 68%)}
+.pl-payroll .pl-cta:after{right:28%;bottom:-350px;width:560px;height:560px}
+.pl-payroll .pl-cta .pl-button-primary{box-shadow:0 12px 30px rgb(28 17 80 / 20%);transition:transform .2s ease,box-shadow .2s ease}
+.pl-payroll .pl-cta .pl-button-primary:hover{transform:translateY(-2px);box-shadow:0 16px 34px rgb(28 17 80 / 26%)}
+@media(max-width:800px){.pl-payroll .pl-workflow-grid{gap:38px}.pl-payroll .pl-steps:before{left:25px}.pl-payroll .pl-step-icon{border-width:4px}}
+@media(max-width:600px){.pl-payroll #features .pl-section-intro{margin-bottom:32px}.pl-payroll #features .pl-feature{min-height:unset;padding:24px 8px}.pl-payroll .pl-cta:before{right:-220px}}
+@media(prefers-reduced-motion:reduce){.pl-payroll #features .pl-feature,.pl-payroll .pl-faq-list details,.pl-payroll .pl-faq-list summary svg,.pl-payroll .pl-cta .pl-button-primary{transition:none}}
+.pl-payroll #features .pl-feature{border-radius:0}

@@ -1020,9 +1020,6 @@ export default function POSPage() {
 
   // Handlers
   const addToCart = (product: any) => {
-    const settings = company?.posSettings as any;
-    const allowOutOfStock = settings?.allowOutOfStockSales ?? false;
-
     setCart((prev) => {
       const existing = prev.find((item) => item.productId === product.id);
       if (existing && !product.serialTrackingEnabled) {
@@ -1069,15 +1066,14 @@ export default function POSPage() {
   };
 
   const addWeightedToCart = (product: any, quantity: number) => {
-    const settings = company?.posSettings as any;
-    const allowOutOfStock = settings?.allowOutOfStockSales ?? false;
+    const allowNegativeStock = company?.allowNegativeStock ?? false;
 
     // Strict Stock Check
     if (
       product &&
       product.isTracked &&
       !product.hasRecipe &&
-      !allowOutOfStock
+      !allowNegativeStock
     ) {
       const inCart =
         cart.filter((item) => item.productId === product.id).reduce((sum, item) => sum + item.quantity, 0);
@@ -1429,12 +1425,11 @@ export default function POSPage() {
           if (newQty < 1) return item;
 
           // Stock Validation
-          const allowOutOfStock =
-            (company?.posSettings as any)?.allowOutOfStockSales ?? false;
+          const allowNegativeStock = company?.allowNegativeStock ?? false;
           if (
             product?.isTracked &&
             !product.hasRecipe &&
-            !allowOutOfStock &&
+            !allowNegativeStock &&
             newQty > Number(product.stockLevel)
           ) {
             toast({

@@ -2025,6 +2025,7 @@ export const companyListColumns = {
   branchCode: companies.branchCode,
   vatRegistered: companies.vatRegistered,
   posSettings: companies.posSettings,
+  allowNegativeStock: companies.allowNegativeStock,
   registeredMacAddress: companies.registeredMacAddress,
   restaurantSettings: companies.restaurantSettings,
   pharmacySettings: companies.pharmacySettings,

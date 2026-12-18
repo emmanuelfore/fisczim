@@ -256,3 +256,21 @@ html{scrollbar-width:thin}
 .pl-payroll .pl-payroll-photo-frame img{position:absolute;inset:0;z-index:1;width:100%;height:100%;object-fit:cover!important}
 .pl-payroll .pl-payroll-photo-frame:after{z-index:2;background:linear-gradient(130deg,rgb(101 69 223 / 5%),transparent 46%)}
 .pl-payroll .pl-payroll-demo-card{z-index:3}
+
+/* Transparent Payroll portrait and a more integrated hero composition. */
+.pl-payroll .pl-hero{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(115deg,#fff 0%,#fdfcff 46%,#f2edff 100%)}
+.pl-payroll .pl-hero-grid{min-height:clamp(620px,calc(100svh - 74px),800px);padding-top:clamp(26px,3.4vw,48px);padding-bottom:clamp(42px,4vw,62px)}
+.pl-payroll .pl-payroll-hero{min-height:clamp(520px,46vw,640px);overflow:visible}
+.pl-payroll .pl-payroll-hero:after{top:8%;right:-9%;width:108%;height:82%;clip-path:polygon(100% 0,100% 100%,0 100%,20% 82%,38% 64%,56% 46%,74% 28%,90% 12%);background:linear-gradient(135deg,#ede6ff 0%,#d8cafa 58%,#b9a1f4 100%);opacity:.76}
+.pl-payroll .pl-payroll-hero:before{top:4%;right:9%;width:min(36vw,350px);aspect-ratio:1;border-radius:50% 50% 46% 54%;background:radial-gradient(circle at 40% 42%,#fff,#e5dcff 72%);opacity:.8}
+.pl-payroll .pl-payroll-photo-frame{top:-2%;right:-12%;width:116%;height:104%;overflow:visible;border-radius:0;background:transparent;box-shadow:none;isolation:auto;pointer-events:none}
+.pl-payroll .pl-payroll-photo-frame img{position:absolute;inset:0;z-index:1;width:100%;height:100%;object-fit:contain!important;object-position:right bottom;filter:drop-shadow(0 24px 26px rgb(35 21 85 / 14%))}
+.pl-payroll .pl-payroll-photo-frame:after{display:none}
+.pl-payroll .pl-payroll-demo-card{left:-5%;bottom:3%;width:min(62%,360px);transform:scale(.62);transform-origin:left bottom}
+@media(max-width:800px){.pl-payroll .pl-hero-grid{min-height:0;padding-top:36px;padding-bottom:52px}.pl-payroll .pl-payroll-hero{min-height:clamp(500px,110vw,640px)}.pl-payroll .pl-payroll-hero:after{top:4%;right:-9%;width:112%;height:90%}.pl-payroll .pl-payroll-photo-frame{top:0;right:-8%;width:108%;height:100%}.pl-payroll .pl-payroll-demo-card{left:-2%;bottom:0;width:min(66%,360px);transform:scale(.62)}}
+@media(max-width:480px){.pl-payroll .pl-hero-grid{padding-top:28px;padding-bottom:42px}.pl-payroll .pl-payroll-hero{min-height:490px}.pl-payroll .pl-payroll-photo-frame{right:-11%;width:115%;height:94%}.pl-payroll .pl-payroll-demo-card{left:-3%;bottom:-1%;width:70%;transform:scale(.58)}}
+.pl-payroll .pl-payroll-hero:before,.pl-payroll .pl-payroll-hero:after{z-index:0}
+.pl-payroll .pl-payroll-photo-frame{z-index:5}
+.pl-payroll .pl-payroll-photo-frame img{top:auto;bottom:0;inset-inline:0;height:auto;max-height:100%;object-fit:initial!important}
+.pl-payroll .pl-payroll-demo-card{z-index:6}
+@media(min-width:801px){.pl-payroll .pl-payroll-demo-card{left:-12%;bottom:1%;transform:scale(.54)}}

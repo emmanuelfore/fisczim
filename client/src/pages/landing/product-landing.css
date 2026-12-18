@@ -53,3 +53,57 @@
 @media(max-width:800px){.pl-payroll .pl-hero{padding-top:38px}.pl-payroll .pl-section{padding:65px 0}.pl-payroll .pl-workflow{padding:62px 0}.pl-payroll .pl-capabilities{border-radius:14px}}
 @media(max-width:480px){.pl-payroll h1{font-size:43px;letter-spacing:-.04em}.pl-payroll .pl-feature-grid{grid-template-columns:1fr}.pl-payroll .pl-feature{border-radius:16px}.pl-payroll .pl-cta{padding:56px 0}}
 @media(prefers-reduced-motion:reduce){.pl-payroll .pl-mobile-nav{animation:none}.pl-payroll .pl-feature{transition:none}}
+
+/* Payroll refinement: purple, open sections, FiscalStack hero proportions. */
+.pl-payroll{--accent:#6545df;--accent-dark:#4930af;--tint:#f0edfc;--ink:#10152f;--muted:#596174;font-family:Inter,system-ui,sans-serif;scroll-behavior:smooth}
+.pl-payroll .pl-header{box-shadow:none;border-color:#e5e6eb}
+.pl-payroll .pl-brand-icon{background:#6545df}
+.pl-payroll .pl-button-primary{background:#6545df;box-shadow:0 5px 14px #6545df30}
+.pl-payroll .pl-button-secondary{border:2px solid #6545df;color:#17172d}
+.pl-payroll .pl-hero{padding:0;background:#fff}
+.pl-payroll .pl-hero-grid{position:relative;width:min(1776px,100%);margin:auto;padding:clamp(54px,7vw,100px) clamp(24px,5.8vw,100px) clamp(52px,6vw,88px);grid-template-columns:repeat(12,minmax(0,1fr));gap:clamp(28px,3vw,54px)}
+.pl-payroll .pl-hero-copy,.pl-payroll .pl-hero-visual{grid-column:span 6;align-self:center}
+.pl-payroll h1,.pl-payroll h2,.pl-payroll h3{font-weight:800;color:#10152f;letter-spacing:-.04em}
+.pl-payroll h1{font-size:clamp(44px,4.45vw,78px);line-height:1.02;letter-spacing:-.055em}
+.pl-payroll h1 em,.pl-payroll .pl-eyebrow{color:#6545df}
+.pl-payroll .pl-hero-description{color:#252a3b;font-size:clamp(16px,1.45vw,21px);line-height:1.5}
+.pl-payroll .pl-hero-visual{width:100%;padding:0}
+.pl-payroll .pl-preview{transform:none;border-color:#e2e3e9;border-radius:18px;box-shadow:0 18px 48px #10152f1a}
+.pl-payroll .pl-preview-top{background:#17152b;border:0;border-radius:17px 17px 0 0;color:white}
+.pl-payroll .pl-preview-top .pl-demo-label{color:#ded8ff;border-color:#625e78}
+.pl-payroll .pl-tabs{border-radius:999px;background:#f2f0fa}
+.pl-payroll .pl-tabs button[aria-selected=true]{border-radius:999px;background:#6545df;color:white;box-shadow:none}
+.pl-payroll .pl-capabilities{width:min(1400px,calc(100% - 64px));margin:0 auto 38px;padding:20px 12px;border-block:1px solid #e5e6eb;background:transparent;box-shadow:none}
+.pl-payroll .pl-section{padding:clamp(68px,7.5vw,112px) 0;background:#fff}
+.pl-payroll .pl-section-intro{display:block;max-width:890px;text-align:center;margin:0 auto 46px}
+.pl-payroll .pl-section-intro h2,.pl-payroll .pl-workflow h2,.pl-payroll .pl-faq-grid h2,.pl-payroll .pl-cta h2{font-size:clamp(32px,4vw,54px);line-height:1.05}
+.pl-payroll .pl-section-intro>p{max-width:700px;margin:18px auto 0;color:#596174}
+.pl-payroll .pl-feature-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 44px;border-top:1px solid #e5e6eb}
+.pl-payroll .pl-feature{display:grid;grid-template-columns:56px 1fr;gap:0 18px;padding:30px 8px;border:0;border-bottom:1px solid #e5e6eb;border-radius:0;background:transparent;box-shadow:none}
+.pl-payroll .pl-feature:hover{transform:none;background:#faf9ff;box-shadow:none}
+.pl-payroll .pl-feature-icon{grid-row:span 2;width:48px;height:48px;margin:0;border-radius:14px;background:#f0edfc;color:#6545df}
+.pl-payroll .pl-feature h3{font-size:20px;margin:1px 0 7px}
+.pl-payroll .pl-feature p{grid-column:2;color:#596174;line-height:1.65}
+.pl-payroll .pl-workflow{padding:clamp(72px,8vw,116px) 0;background:#f7f5ff;color:#10152f}
+.pl-payroll .pl-workflow h2,.pl-payroll .pl-workflow h3{color:#10152f}
+.pl-payroll .pl-workflow-copy>p:not(.pl-eyebrow),.pl-payroll .pl-step p,.pl-payroll .pl-access-note{color:#596174}
+.pl-payroll .pl-button-light{border:2px solid #6545df;border-radius:999px;background:#6545df;color:white}
+.pl-payroll .pl-steps{gap:0}
+.pl-payroll .pl-step{padding:24px 4px;border:0;border-bottom:1px solid #dcd8ed;border-radius:0;background:transparent;box-shadow:none}
+.pl-payroll .pl-step-icon{border-radius:50%;background:#e9e4fb;color:#6545df}
+.pl-payroll .pl-faq-list{border-top:1px solid #e5e6eb}
+.pl-payroll .pl-faq-list details{padding:0 4px;border:0;border-bottom:1px solid #e5e6eb;border-radius:0;background:white;box-shadow:none}
+.pl-payroll .pl-faq-list details[open]{background:#faf9ff}
+.pl-payroll .pl-faq-list summary{padding:22px 4px;color:#10152f;font-weight:750}
+.pl-payroll .pl-faq-list details>p{padding:0 4px 22px;line-height:1.7}
+.pl-payroll .pl-cta{padding:clamp(58px,7vw,96px) 0;background:#6545df;color:white}
+.pl-payroll .pl-cta .pl-eyebrow,.pl-payroll .pl-cta h2,.pl-payroll .pl-cta p:not(.pl-eyebrow){color:white}
+.pl-payroll .pl-cta .pl-button-primary{background:white;color:#4930af;box-shadow:none}
+.pl-payroll .pl-footer{padding:56px 0 26px;background:#17152b;color:white}
+.pl-payroll .pl-footer .pl-brand b,.pl-payroll .pl-footer .pl-footer-top>a:last-child{color:white}
+.pl-payroll .pl-footer .pl-brand small,.pl-payroll .pl-footer-top>p,.pl-payroll .pl-footer-bottom{color:#c7c4d3}
+.pl-payroll .pl-footer-bottom{border-color:#39364f}
+.pl-payroll .pl-footer-bottom nav a:hover,.pl-payroll .pl-footer-top>a:last-child:hover{color:#c8baff}
+@media(max-width:1100px){.pl-payroll .pl-hero-grid{gap:30px;padding-inline:32px}}
+@media(max-width:800px){.pl-payroll .pl-hero-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:30px;padding:50px 24px 55px}.pl-payroll .pl-hero-copy,.pl-payroll .pl-hero-visual{grid-column:span 6}.pl-payroll .pl-feature-grid{grid-template-columns:1fr}.pl-payroll .pl-capabilities{width:calc(100% - 48px);display:grid;grid-template-columns:1fr 1fr;gap:14px}.pl-payroll .pl-section{padding:66px 0}}
+@media(max-width:480px){.pl-payroll .pl-hero-grid{padding:40px 18px 48px}.pl-payroll h1{font-size:43px;letter-spacing:-.04em}.pl-payroll .pl-feature{grid-template-columns:48px 1fr;gap:0 14px;padding:24px 2px}.pl-payroll .pl-feature-icon{width:42px;height:42px}.pl-payroll .pl-capabilities{width:calc(100% - 36px)}.pl-payroll .pl-footer{padding-top:44px}}

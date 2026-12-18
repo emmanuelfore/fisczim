@@ -284,3 +284,14 @@ html{scrollbar-width:thin}
 @media(max-width:480px){.pl-payroll .pl-hero-grid{padding-top:14px}.pl-payroll .pl-payroll-hero{min-height:490px}}
 .pl-payroll .fs-payroll-brand-name{display:inline-block;margin-left:2px;padding-left:12px;border-left:1px solid #d9d0f5;color:#5936cc;font-family:Outfit,sans-serif;font-size:20px;font-weight:800;letter-spacing:-.035em;line-height:1.1}
 @media(max-width:480px){.pl-payroll .fs-payroll-brand-name{font-size:17px;padding-left:8px}.pl-payroll .fs-main-logo img{max-width:150px}}
+
+/* White Payroll hero with a defined header edge and higher portrait. */
+.pl-payroll .fs-main-header{border-bottom:1px solid #e8e2f3;box-shadow:0 2px 10px rgb(37 23 84 / 3%)}
+.pl-payroll .pl-hero{background:#fff;border-top:0}
+.pl-payroll .pl-hero-grid{padding-top:0;padding-bottom:18px}
+.pl-payroll .pl-payroll-hero{min-height:clamp(470px,42vw,580px)}
+.pl-payroll .pl-payroll-photo-frame{top:auto;bottom:11%;right:-12%;width:116%;height:102%}
+.pl-payroll .pl-payroll-hero:before{top:5%;opacity:.65}
+.pl-payroll .pl-payroll-hero:after{top:10%;height:75%;opacity:.68}
+@media(max-width:800px){.pl-payroll .pl-hero-grid{padding-top:10px;padding-bottom:16px}.pl-payroll .pl-payroll-hero{min-height:clamp(400px,104vw,560px)}.pl-payroll .pl-payroll-photo-frame{bottom:7%;right:-8%;width:108%;height:100%}}
+@media(max-width:480px){.pl-payroll .pl-payroll-hero{min-height:390px}.pl-payroll .pl-payroll-photo-frame{bottom:5%;right:-11%;width:115%;height:100%}}

@@ -1,11 +1,20 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
+import { copyFile } from "node:fs/promises";
 
 // Build the public product pages independently of the authenticated application.
 // Nginx serves only each subdomain's root from this output; app/API routes stay proxied.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: "copy-fiscalstack-product-logo",
+    async writeBundle() {
+      await copyFile(
+        path.resolve(process.cwd(), "client/public/fiscalstack-landing-logo.webp"),
+        path.resolve(process.cwd(), "dist-products/fiscalstack-landing-logo.webp"),
+      );
+    },
+  }],
   base: "/product-pages/",
   root: path.resolve(process.cwd(), "client"),
   publicDir: false,

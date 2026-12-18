@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Banknote, BarChart3, Bus, CalendarDays, Check, CheckCheck, ChevronDown, ClipboardCheck, FileText, Layers3, MapPin, Menu, Route, ShieldCheck, Ticket, Users, Wallet, X, type LucideIcon } from "lucide-react";
+import { Banknote, BarChart3, Bus, CalendarDays, Check, CheckCheck, ChevronDown, ClipboardCheck, FileText, Layers3, MapPin, Menu, MessageCircle, Route, ShieldCheck, Ticket, Users, Wallet, X, type LucideIcon } from "lucide-react";
 import type { LandingProduct } from "@/lib/product-landing";
+import { getWhatsAppUrl } from "./WhatsAppContact";
 import "./product-landing.css";
 
 type Feature = { icon: LucideIcon; title: string; text: string };
@@ -107,6 +108,19 @@ function BusPreview() {
   </div>;
 }
 
+function PayrollHeader({ menuOpen, onToggle, onClose }: { menuOpen: boolean; onToggle: () => void; onClose: () => void }) {
+  const links = [["Home", "#home"], ["Products", "/solutions"], ["Integrations", "https://fiscalstack.co.zw/integrations"], ["Pricing", "https://fiscalstack.co.zw/#pricing"], ["Product Demo", "#product-showcase"], ["FAQ", "#questions"]];
+  return <header className="pl-header fs-main-header"><div className="fs-main-header-inner">
+    <a className="fs-main-logo" href="#home" aria-label="FiscalStack home"><img src="/product-pages/fiscalstack-landing-logo.webp" alt="FiscalStack"/></a>
+    <nav className="fs-primary-nav" aria-label="Primary">{links.map(([label, href]) => <a key={label} className={label === "Home" ? "is-current" : ""} href={href}>{label}{label === "Products" && <ChevronDown size={15} aria-hidden="true"/>}</a>)}</nav>
+    <div className="fs-header-actions"><a className="fs-header-signin" href="/auth">Sign In</a><a className="fs-header-start" href="/auth?mode=signup">Get Started</a></div>
+    <button type="button" className="fs-mobile-toggle" onClick={onToggle} aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen} aria-controls="fs-mobile-nav">{menuOpen ? <X size={20}/> : <Menu size={20}/>}</button>
+  </div>{menuOpen && <nav id="fs-mobile-nav" className="fs-mobile-nav" aria-label="Mobile">{links.map(([label, href]) => <a key={label} href={href} onClick={onClose}>{label}</a>)}<div className="fs-mobile-actions"><a href="/auth" onClick={onClose}>Sign In</a><a href="/auth?mode=signup" onClick={onClose}>Get Started</a></div></nav>}</header>;
+}
+function PayrollFooter() {
+  return <footer className="pl-footer fs-main-footer"><div className="fs-main-footer-inner"><div className="fs-footer-brand"><a href="https://fiscalstack.co.zw/" aria-label="FiscalStack"><img src="/product-pages/fiscalstack-landing-logo.webp" alt="FiscalStack" loading="lazy"/></a><span>© {new Date().getFullYear()} FiscalStack. All rights reserved.</span></div><nav aria-label="Footer"><a href="/solutions">Products</a><a href="https://fiscalstack.co.zw/#pricing">Pricing</a><a href="#questions">FAQ</a><a className="fs-footer-support" href={getWhatsAppUrl("FiscalStack")} target="_blank" rel="noopener noreferrer"><MessageCircle size={16}/>WhatsApp Support</a></nav></div></footer>;
+}
+
 export default function ProductLanding({ product }: { product: LandingProduct }) {
   const content = products[product];
   const [menuOpen, setMenuOpen] = useState(false);
@@ -131,18 +145,22 @@ export default function ProductLanding({ product }: { product: LandingProduct })
 
   return <div className={`pl-page pl-${content.theme}`}>
     <a className="pl-skip" href="#product-content">Skip to content</a>
+    {product === "payroll" ? <PayrollHeader menuOpen={menuOpen} onToggle={() => setMenuOpen(!menuOpen)} onClose={() => setMenuOpen(false)}/> : (
     <header className="pl-header"><div className="pl-container pl-nav">
       <a className="pl-brand" href="/" aria-label={`FiscalStack ${content.name} home`}><span className="pl-brand-icon"><Icon size={24}/></span><span><b>FiscalStack<span className="pl-brand-dot">.</span></b><small>{content.name}</small></span></a>
       <nav className="pl-desktop-nav" aria-label="Main navigation"><a href="#features">Features</a><a href="#workflow">How it works</a><a href="#questions">FAQs</a></nav>
       <div className="pl-nav-actions"><a className="pl-sign-in" href="/auth">Sign in</a><a className="pl-button pl-button-primary" href={contact}>Talk to our team</a><button type="button" className="pl-menu-button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} aria-controls="product-mobile-nav" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X/> : <Menu/>}</button></div>
     </div>{menuOpen && <nav id="product-mobile-nav" className="pl-mobile-nav" aria-label="Mobile navigation">{[["#features", "Features"], ["#workflow", "How it works"], ["#questions", "FAQs"], ["/auth", "Sign in"]].map(([href, label]) => <a key={href} href={href} onClick={() => setMenuOpen(false)}>{label}</a>)}</nav>}</header>
+    )}
     <main id="product-content">
-      <motion.section className="pl-hero" {...(reducedMotion ? {} : { initial: { opacity: 0, y: 18 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.55, ease: "easeOut" as const } })}><div className="pl-container pl-hero-grid"><div className="pl-hero-copy"><p className="pl-eyebrow"><span/> {content.label}</p><h1>{content.title}<br/><em>{content.accent}</em></h1><p className="pl-hero-description">{content.intro}</p><div className="pl-hero-actions"><a className="pl-button pl-button-primary" href={contact}>Let’s talk {product === "payroll" ? "payroll" : "ticketing"}</a><a className="pl-button pl-button-secondary" href="#workflow">See how it works</a></div><p className="pl-hero-footnote"><Check size={16}/> A dedicated product workspace. Powered by FiscalStack.</p></div><div className="pl-hero-visual">{product === "payroll" ? <PayrollPreview/> : <BusPreview/>}</div></div><div className="pl-container"><div className="pl-capabilities">{content.strip.map(item => <span key={item}><Check size={16}/>{item}</span>)}</div></div></motion.section>
+      <motion.section id="home" className="pl-hero" {...(reducedMotion ? {} : { initial: { opacity: 0, y: 18 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.55, ease: "easeOut" as const } })}><div className="pl-container pl-hero-grid"><div className="pl-hero-copy"><p className="pl-eyebrow"><span/> {content.label}</p><h1>{content.title}<br/><em>{content.accent}</em></h1><p className="pl-hero-description">{content.intro}</p><div className="pl-hero-actions"><a className="pl-button pl-button-primary" href={contact}>Let’s talk {product === "payroll" ? "payroll" : "ticketing"}</a><a className="pl-button pl-button-secondary" href="#workflow">See how it works</a></div><p className="pl-hero-footnote"><Check size={16}/> A dedicated product workspace. Powered by FiscalStack.</p></div><div id="product-showcase" className="pl-hero-visual">{product === "payroll" ? <PayrollPreview/> : <BusPreview/>}</div></div><div className="pl-container"><div className="pl-capabilities">{content.strip.map(item => <span key={item}><Check size={16}/>{item}</span>)}</div></div></motion.section>
       <motion.section id="features" className="pl-section" {...reveal()}><div className="pl-container"><div className="pl-section-intro"><div><p className="pl-eyebrow">{content.featureLabel}</p><h2>{content.featureTitle}</h2></div><p>{content.featureIntro}</p></div><div className="pl-feature-grid">{content.features.map(({icon: FeatureIcon, title, text}, index) => <motion.article className="pl-feature" key={title} {...reveal(index * 0.08)}><span className="pl-feature-icon"><FeatureIcon size={25}/></span><h3>{title}</h3><p>{text}</p></motion.article>)}</div></div></motion.section>
       <motion.section id="workflow" className="pl-workflow" {...reveal()}><div className="pl-container pl-workflow-grid"><div className="pl-workflow-copy"><p className="pl-eyebrow">{content.workflowLabel}</p><h2>{content.workflowTitle}</h2><p>{product === "payroll" ? "Give HR and finance a shared process, with the detail they need at each stage." : "Give the office and the team on the road a shared picture of the operation."}</p><a className="pl-button pl-button-light" href="/auth">{content.action}</a><span className="pl-access-note">Sign in with your FiscalStack account.</span></div><div className="pl-steps">{content.steps.map(([title, text], index) => <motion.article className="pl-step" key={title} {...reveal(index * 0.08)}><span className="pl-step-icon">{index === 0 ? <CalendarDays size={22}/> : index === 1 ? <ClipboardCheck size={22}/> : <CheckCheck size={22}/>}</span><div><h3>{title}</h3><p>{text}</p></div></motion.article>)}</div></div></motion.section>
       <motion.section id="questions" className="pl-section" {...reveal()}><div className="pl-container pl-faq-grid"><div><p className="pl-eyebrow">A FEW THINGS TO KNOW</p><h2>Good questions.<br/>Clear answers.</h2><p className="pl-faq-contact">Have something else in mind?<br/><a href={contact}>Talk to our team.</a></p></div><div className="pl-faq-list">{content.faq.map(([q,a], index) => <motion.details key={q} {...reveal(index * 0.05)}><summary>{q}<ChevronDown size={19}/></summary><p>{a}</p></motion.details>)}</div></div></motion.section>
       <motion.section className="pl-cta" {...reveal()}><div className="pl-container pl-cta-inner"><div><p className="pl-eyebrow">FISCALSTACK {content.name.toUpperCase()}</p><h2>{content.closeTitle}</h2><p>{content.closeText}</p></div><a className="pl-button pl-button-primary" href={contact}>Talk to our team</a></div></motion.section>
     </main>
+    {product === "payroll" ? <PayrollFooter/> : (
     <footer className="pl-footer"><div className="pl-container"><div className="pl-footer-top"><a className="pl-brand" href="/"><span className="pl-brand-icon"><Icon size={24}/></span><span><b>FiscalStack<span className="pl-brand-dot">.</span></b><small>{content.name}</small></span></a><p>Purpose-built workflows.<br/>One connected platform.</p><a href={contact}>info@fiscalstack.co.zw</a></div><div className="pl-footer-bottom"><span>© {new Date().getFullYear()} FiscalStack. All rights reserved.</span><nav aria-label="Other FiscalStack products"><a href="https://fiscalstack.co.zw/">FiscalStack platform</a><a href={product === "payroll" ? "https://busticketing.fiscalstack.co.zw/" : "https://payroll.fiscalstack.co.zw/"}>{product === "payroll" ? "Bus Ticketing" : "Payroll"}</a></nav></div></div></footer>
+    )}
   </div>;
 }

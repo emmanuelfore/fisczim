@@ -107,3 +107,60 @@
 @media(max-width:1100px){.pl-payroll .pl-hero-grid{gap:30px;padding-inline:32px}}
 @media(max-width:800px){.pl-payroll .pl-hero-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:30px;padding:50px 24px 55px}.pl-payroll .pl-hero-copy,.pl-payroll .pl-hero-visual{grid-column:span 6}.pl-payroll .pl-feature-grid{grid-template-columns:1fr}.pl-payroll .pl-capabilities{width:calc(100% - 48px);display:grid;grid-template-columns:1fr 1fr;gap:14px}.pl-payroll .pl-section{padding:66px 0}}
 @media(max-width:480px){.pl-payroll .pl-hero-grid{padding:40px 18px 48px}.pl-payroll h1{font-size:43px;letter-spacing:-.04em}.pl-payroll .pl-feature{grid-template-columns:48px 1fr;gap:0 14px;padding:24px 2px}.pl-payroll .pl-feature-icon{width:42px;height:42px}.pl-payroll .pl-capabilities{width:calc(100% - 36px)}.pl-payroll .pl-footer{padding-top:44px}}
+
+/* Match the FiscalStack homepage header, navigation and footer exactly. */
+.pl-payroll{font-family:Outfit,sans-serif}
+.pl-payroll .fs-main-header{position:sticky;top:0;z-index:50;height:auto;padding:0;border:0;background:#fff;color:#0b1340;box-shadow:none}
+.pl-payroll .fs-main-header-inner{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;width:100%;max-width:1776px;height:74px;margin:0 auto;padding:0 4.5% 0 5.8%}
+.pl-payroll .fs-main-logo{display:flex;flex:0 0 auto;align-items:center;gap:10px;line-height:0}
+.pl-payroll .fs-main-logo img{display:block;width:auto;height:40px;max-width:min(204px,24vw);object-fit:contain}
+.pl-payroll .fs-primary-nav{display:flex;align-items:center;gap:12px}
+.pl-payroll .fs-primary-nav a{position:relative;display:inline-flex;align-items:center;gap:4px;padding:4px 0;color:#10152f;font-family:Outfit,sans-serif;font-size:16px;font-weight:700;line-height:24px;white-space:nowrap;text-decoration:none}
+.pl-payroll .fs-primary-nav a:hover,.pl-payroll .fs-primary-nav a.is-current{color:#6545df}
+.pl-payroll .fs-primary-nav a.is-current:after{position:absolute;right:0;bottom:0;left:0;height:2px;border-radius:999px;background:#6545df;content:""}
+.pl-payroll .fs-header-actions{display:flex;flex:0 0 auto;align-items:center;gap:12px}
+.pl-payroll .fs-header-actions a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 24px;border-radius:16px;font-family:Outfit,sans-serif;font-size:16px;font-weight:700;line-height:24px;text-decoration:none;white-space:nowrap}
+.pl-payroll .fs-header-signin{border:1px solid #6545df;color:#6545df;background:#fff}
+.pl-payroll .fs-header-start{border:1px solid #6545df;color:#fff;background:#6545df}
+.pl-payroll .fs-mobile-toggle{display:none;align-items:center;justify-content:center;min-width:40px;min-height:40px;padding:8px;border:0;border-radius:9px;background:transparent;color:#10152f}
+.pl-payroll .fs-mobile-nav{padding:16px 20px 20px;border-top:1px solid #e4ecff;background:#fff}
+.pl-payroll .fs-mobile-nav>a{display:block;padding:9px 12px;border-radius:12px;color:#10152f;font-family:Outfit,sans-serif;font-size:15px;font-weight:600;text-decoration:none}
+.pl-payroll .fs-mobile-nav>a:hover{background:#f0edfc;color:#6545df}
+.pl-payroll .fs-mobile-actions{display:flex;gap:8px;margin-top:10px;padding-top:12px;border-top:1px solid #e4ecff}
+.pl-payroll .fs-mobile-actions a{flex:1;padding:10px 12px;border-radius:999px;text-align:center;font-family:Outfit,sans-serif;font-size:14px;font-weight:700;text-decoration:none}
+.pl-payroll .fs-mobile-actions a:first-child{border:2px solid #10152f;color:#10152f}
+.pl-payroll .fs-mobile-actions a:last-child{background:#6545df;color:#fff}
+.pl-payroll .fs-main-footer{border-top:1px solid #dce8ff;background:#fff;color:#10152f;padding:0}
+.pl-payroll .fs-main-footer-inner{box-sizing:border-box;display:flex;width:100%;max-width:1760px;min-height:120px;align-items:center;justify-content:space-between;gap:16px;margin:0 auto;padding:30px 4.5% 30px 5.8%;font-family:Outfit,sans-serif}
+.pl-payroll .fs-footer-brand{display:flex;align-items:center;gap:16px}
+.pl-payroll .fs-footer-brand img{display:block;width:auto;height:28px;max-width:180px;object-fit:contain}
+.pl-payroll .fs-footer-brand span{color:#475569;font-size:12px;font-weight:400;white-space:nowrap}
+.pl-payroll .fs-main-footer nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:24px}
+.pl-payroll .fs-main-footer nav a{color:#10152f;font-family:Outfit,sans-serif;font-size:14px;font-weight:500;text-decoration:none;transition:color .18s}
+.pl-payroll .fs-main-footer nav a:hover,.pl-payroll .fs-main-footer nav a.fs-footer-support{color:#6545df}
+.pl-payroll .fs-main-footer nav a.fs-footer-support{display:inline-flex;align-items:center;gap:6px;font-weight:700}
+@media(min-width:1280px){.pl-payroll .fs-primary-nav{gap:32px}}
+@media(max-width:1023px){.pl-payroll .fs-main-header-inner{height:64px;padding:0 24px}.pl-payroll .fs-main-logo img{height:36px}.pl-payroll .fs-primary-nav,.pl-payroll .fs-header-actions{display:none}.pl-payroll .fs-mobile-toggle{display:inline-flex}.pl-payroll .fs-main-footer-inner{padding:24px;flex-direction:column;align-items:flex-start}.pl-payroll .fs-main-footer nav{justify-content:flex-start}}
+@media(max-width:600px){.pl-payroll .fs-main-header-inner{height:56px;padding:0 20px}.pl-payroll .fs-main-logo img{height:32px}.pl-payroll .fs-main-footer-inner{gap:20px;padding:24px 20px}.pl-payroll .fs-footer-brand{flex-wrap:wrap;gap:12px}.pl-payroll .fs-main-footer nav{gap:14px 20px}}
+
+/* Final geometry match with FiscalStack's desktop shell. */
+@media(min-width:1024px){
+  .pl-payroll .fs-main-header-inner{height:72px}
+  .pl-payroll .fs-main-header::after{display:block;height:3px;content:""}
+  .pl-payroll .fs-header-start{border:0}
+  .pl-payroll .fs-primary-nav a:has(svg){gap:17px}
+  .pl-payroll .fs-main-footer{padding-bottom:20px}
+  .pl-payroll .fs-main-footer-inner{min-height:100px;padding:36px 64px}
+}
+@media(min-width:1024px) and (max-width:1279px){
+  .pl-payroll .fs-main-footer-inner{padding-right:48px;padding-left:48px}
+}
+@media(max-width:1023px){
+  .pl-payroll .fs-main-header::after{display:none}
+}
+
+/* Use the same 10px page scrollbar as the FiscalStack homepage shell. */
+html::-webkit-scrollbar{width:10px;height:10px}
+html::-webkit-scrollbar-track{background:transparent}
+html::-webkit-scrollbar-thumb{background:transparent;border:4px solid transparent;border-radius:20px;background-clip:content-box}
+html{scrollbar-width:thin}

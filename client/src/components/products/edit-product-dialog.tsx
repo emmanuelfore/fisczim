@@ -107,7 +107,6 @@ export function EditProductDialog({ product, trigger, children }: Props) {
       isActive: product.isActive,
       isTracked: product.isTracked,
       sellByWeight: product.sellByWeight ?? false,
-      stockLevel: product.stockLevel?.toString() || "0",
       lowStockThreshold: product.lowStockThreshold?.toString() || "10",
       productType: product.productType,
       companyId: product.companyId,
@@ -139,11 +138,12 @@ export function EditProductDialog({ product, trigger, children }: Props) {
 
   const onSubmit = async (data: InsertProduct) => {
     try {
-      const skuChanged = data.sku !== product.sku;
+      const { stockLevel: _ignoredStockLevel, ...productEdits } = data;
+      const skuChanged = productEdits.sku !== product.sku;
       await updateProduct.mutateAsync({
         id: product.id,
         companyId: product.companyId,
-        data: skuChanged ? data : { ...data, sku: undefined },
+        data: skuChanged ? productEdits : { ...productEdits, sku: undefined },
       });
       toast({
         title: "Success",
@@ -1164,26 +1164,17 @@ export function EditProductDialog({ product, trigger, children }: Props) {
 
                 {isTracked && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <FormField
-                      control={form.control}
-                      name="stockLevel"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel className="text-slate-700 font-semibold">
-                            Current Stock
-                          </FormLabel>
-                          <FormControl>
-                            <Input
-                              type="number"
-                              {...field}
-                              value={field.value || "0"}
-                              className="rounded-xl bg-white border-slate-200 focus-visible:ring-primary/20"
-                            />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
+                    <FormItem>
+                      <FormLabel className="text-slate-700 font-semibold">
+                        Current Stock
+                      </FormLabel>
+                      <div className="flex min-h-10 items-center rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm">
+                        {product.stockLevel ?? "0"}
+                      </div>
+                      <FormDescription>
+                        Record stock changes through receiving or stock adjustment.
+                      </FormDescription>
+                    </FormItem>
                     <FormField
                       control={form.control}
                       name="lowStockThreshold"

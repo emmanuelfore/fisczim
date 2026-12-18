@@ -1335,7 +1335,8 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateProduct(id: number, product: Partial<InsertProduct>): Promise<Product> {
-    const data = { ...product };
+    // Stock changes belong to explicit inventory operations, never product edits.
+    const { stockLevel: _ignoredStockLevel, ...data } = product;
     if (data.isTracked === false) {
       data.productType = 'service';
     }
@@ -1361,15 +1362,15 @@ export class DatabaseStorage implements IStorage {
         throw new Error("Direct cost edits are blocked for stocked items that already have a cost. Record a priced inventory transaction instead.");
       }
 
-      const nextQty = product.stockLevel === undefined ? oldQty : Number(product.stockLevel);
-      if (!Number.isFinite(nextQty)) throw new Error("Stock quantity must be a finite number");
-      const quantityDelta = nextQty - oldQty;
+      // Product edits (including cost edits) are not stock movements.
+      const nextQty = oldQty;
+      const quantityDelta = 0;
       const stockMovementValue = quantityDelta * (quantityDelta >= 0 ? nextCost : previousCost);
       const oldCarryingValue = Math.max(0, oldQty) * previousCost;
       const newCarryingValue = Math.max(0, nextQty) * nextCost;
       const revaluation = Math.round((newCarryingValue - oldCarryingValue - stockMovementValue) * 100) / 100;
       const inventoryValueDelta = Math.round((newCarryingValue - oldCarryingValue) * 100) / 100;
-      const data = { ...product };
+      const { stockLevel: _ignoredStockLevel, ...data } = product;
       if (data.isTracked === false) data.productType = "service";
       const [updated] = await tx.update(products).set(data as any).where(eq(products.id, id)).returning();
 

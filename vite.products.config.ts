@@ -9,10 +9,16 @@ export default defineConfig({
   plugins: [react(), {
     name: "copy-fiscalstack-product-logo",
     async writeBundle() {
-      await copyFile(
-        path.resolve(process.cwd(), "client/public/fiscalstack-landing-logo.webp"),
-        path.resolve(process.cwd(), "dist-products/fiscalstack-landing-logo.webp"),
-      );
+      await Promise.all([
+        copyFile(
+          path.resolve(process.cwd(), "client/public/fiscalstack-landing-logo.webp"),
+          path.resolve(process.cwd(), "dist-products/fiscalstack-landing-logo.webp"),
+        ),
+        copyFile(
+          path.resolve(process.cwd(), "client/public/payroll-people-hero.png"),
+          path.resolve(process.cwd(), "dist-products/payroll-people-hero.png"),
+        ),
+      ]);
     },
   }],
   base: "/product-pages/",

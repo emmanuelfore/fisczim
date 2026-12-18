@@ -2350,16 +2350,14 @@ export class DatabaseStorage implements IStorage {
         .limit(1);
       const allowNegativeStock = inventoryPolicy?.allowNegativeStock ?? false;
 
-      const assertLocationStockAvailable = async (productId: number, quantity: number, productName: string) => {
+      const assertListStockAvailable = async (productId: number, quantity: number, productName: string) => {
         const [stock] = await tx
-          .select({ stockLevel: inventoryLocationStocks.stockLevel })
-          .from(inventoryLocationStocks)
+          .select({ stockLevel: sql<string>`coalesce(sum(${inventoryTransactions.quantity}::numeric), 0)` })
+          .from(inventoryTransactions)
           .where(and(
-            eq(inventoryLocationStocks.locationId, invoiceLocation.id),
-            eq(inventoryLocationStocks.productId, productId),
-          ))
-          .for("update")
-          .limit(1);
+            eq(inventoryTransactions.companyId, invoiceData.companyId),
+            eq(inventoryTransactions.productId, productId),
+          ));
         const available = Number(stock?.stockLevel || 0);
         assertSaleStockAvailability(available, quantity, allowNegativeStock, productName);
       };
@@ -2535,7 +2533,7 @@ export class DatabaseStorage implements IStorage {
 
                 if (ingredient && ingredient.isTracked) {
                   if (invoiceData.transactionType !== 'CreditNote') {
-                    if (!allowNegativeStock) await assertLocationStockAvailable(ingredient.id, ingredientQty, ingredient.name);
+                    if (!allowNegativeStock) await assertListStockAvailable(ingredient.id, ingredientQty, ingredient.name);
                     const ingredientCogs = await calculateCOGS(ingredient.id, ingredientQty, invoiceData.companyId, invoiceData.branchId || null, tx);
                     totalRecipeCogs += (ingredientCogs || 0);
 
@@ -2585,7 +2583,7 @@ export class DatabaseStorage implements IStorage {
               const quantity = actualQuantity;
 
               if (invoiceData.transactionType !== 'CreditNote') {
-                if (!allowNegativeStock) await assertLocationStockAvailable(item.productId, quantity, product.name);
+                if (!allowNegativeStock) await assertListStockAvailable(item.productId, quantity, product.name);
                 // Calculate and deduct for sales
                 cogsAmount = await calculateCOGS(item.productId, quantity, invoiceData.companyId, invoiceData.branchId || null, tx);
 

@@ -155,6 +155,38 @@ export default function ProductLanding({ product }: { product: LandingProduct })
     <main id="product-content">
       <motion.section id="home" className="pl-hero" {...(reducedMotion ? {} : { initial: { opacity: 0, y: 18 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.55, ease: "easeOut" as const } })}><div className="pl-container pl-hero-grid"><div className="pl-hero-copy"><p className="pl-eyebrow"><span/> {content.label}</p><h1>{content.title}<br/><em>{content.accent}</em></h1><p className="pl-hero-description">{content.intro}</p><div className="pl-hero-actions"><a className="pl-button pl-button-primary" href={contact}>Let’s talk {product === "payroll" ? "payroll" : "ticketing"}</a><a className="pl-button pl-button-secondary" href="#workflow">See how it works</a></div><p className="pl-hero-footnote"><Check size={16}/> A dedicated product workspace. Powered by FiscalStack.</p></div>{product === "payroll" ? <div id="product-showcase" className="pl-hero-visual pl-payroll-hero"><div className="pl-payroll-photo-frame"><img src="/product-pages/payroll-people-hero.webp" alt="Payroll manager reviewing a pay run with a colleague"/></div></div> : <div id="product-showcase" className="pl-hero-visual"><BusPreview/></div>}</div><div className="pl-container"><div className="pl-capabilities">{content.strip.map(item => <span key={item}><Check size={16}/>{item}</span>)}</div></div></motion.section>
       <motion.section id="features" className="pl-section" {...reveal()}><div className="pl-container"><div className="pl-section-intro"><div><p className="pl-eyebrow">{content.featureLabel}</p><h2>{content.featureTitle}</h2></div><p>{content.featureIntro}</p></div><div className="pl-feature-grid">{content.features.map(({icon: FeatureIcon, title, text}, index) => <motion.article className="pl-feature" key={title} {...reveal(index * 0.08)}><span className="pl-feature-icon"><FeatureIcon size={25}/></span><h3>{title}</h3><p>{text}</p></motion.article>)}</div></div></motion.section>
+      {product === "payroll" && <motion.section id="payroll-teams" className="pl-payroll-teams" {...reveal()}>
+        <div className="pl-container">
+          <div className="pl-payroll-teams-heading">
+            <p className="pl-eyebrow">BUILT FOR THE WHOLE PAYROLL TEAM</p>
+            <h2>People and numbers.<br/><em>One clear picture.</em></h2>
+            <p>Payroll touches more than one desk. Keep employee information, pay preparation and reporting in a connected workflow that your team can follow.</p>
+          </div>
+          <div className="pl-payroll-teams-grid">
+            <article className="pl-payroll-team-card">
+              <span className="pl-payroll-team-icon"><Users size={28}/></span>
+              <span className="pl-payroll-team-number">01 / PEOPLE</span>
+              <h3>Give HR a dependable starting point.</h3>
+              <p>Keep employee details, contracts, pay grades and leave information close to the payroll process.</p>
+              <span className="pl-payroll-team-detail">Employee records <span aria-hidden="true">↗</span></span>
+            </article>
+            <article className="pl-payroll-team-card">
+              <span className="pl-payroll-team-icon"><ClipboardCheck size={28}/></span>
+              <span className="pl-payroll-team-number">02 / PAYROLL</span>
+              <h3>Make each pay run easier to review.</h3>
+              <p>Prepare earnings and deductions, check the period and move the run through approval before finalising.</p>
+              <span className="pl-payroll-team-detail">Preparation &amp; approval <span aria-hidden="true">↗</span></span>
+            </article>
+            <article className="pl-payroll-team-card">
+              <span className="pl-payroll-team-icon"><BarChart3 size={28}/></span>
+              <span className="pl-payroll-team-number">03 / FINANCE</span>
+              <h3>Keep the outcome within reach.</h3>
+              <p>Find payslips, payroll reports and remittance records in the same workspace when the run is complete.</p>
+              <span className="pl-payroll-team-detail">Payslips &amp; reports <span aria-hidden="true">↗</span></span>
+            </article>
+          </div>
+        </div>
+      </motion.section>}
       <motion.section id="workflow" className="pl-workflow" {...reveal()}><div className="pl-container pl-workflow-grid"><div className="pl-workflow-copy"><p className="pl-eyebrow">{content.workflowLabel}</p><h2>{content.workflowTitle}</h2><p>{product === "payroll" ? "Give HR and finance a shared process, with the detail they need at each stage." : "Give the office and the team on the road a shared picture of the operation."}</p><a className="pl-button pl-button-light" href="/auth">{content.action}</a><span className="pl-access-note">Sign in with your FiscalStack account.</span></div><div className="pl-steps">{content.steps.map(([title, text], index) => <motion.article className="pl-step" key={title} {...reveal(index * 0.08)}><span className="pl-step-icon">{index === 0 ? <CalendarDays size={22}/> : index === 1 ? <ClipboardCheck size={22}/> : <CheckCheck size={22}/>}</span><div><h3>{title}</h3><p>{text}</p></div></motion.article>)}</div></div></motion.section>
       <motion.section id="questions" className="pl-section" {...reveal()}><div className="pl-container pl-faq-grid"><div><p className="pl-eyebrow">A FEW THINGS TO KNOW</p><h2>Good questions.<br/>Clear answers.</h2><p className="pl-faq-contact">Have something else in mind?<br/><a href={contact}>Talk to our team.</a></p></div><div className="pl-faq-list">{content.faq.map(([q,a], index) => <motion.details key={q} {...reveal(index * 0.05)}><summary>{q}<ChevronDown size={19}/></summary><p>{a}</p></motion.details>)}</div></div></motion.section>
       <motion.section className="pl-cta" {...reveal()}><div className="pl-container pl-cta-inner"><div><p className="pl-eyebrow">FISCALSTACK {content.name.toUpperCase()}</p><h2>{content.closeTitle}</h2><p>{content.closeText}</p></div><a className="pl-button pl-button-primary" href={contact}>Talk to our team</a></div></motion.section>

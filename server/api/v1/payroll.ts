@@ -7214,7 +7214,7 @@ router.post("/runs/:runId/email-payslips", requirePayrollApproval, async (req, r
         const emailHash = crypto.createHash("sha256").update(to.toLowerCase()).digest("hex");
         const token = createPayslipLinkToken({ companyId, runId, employeeId: employee.id, emailHash });
         const baseUrl = (process.env.PAYROLL_PUBLIC_URL || "https://payroll.fiscalstack.co.zw").replace(/\/$/, "");
-        const secureUrl = `${baseUrl}/api/public/payroll/payslip/${token}`;
+        const secureUrl = `${baseUrl}/api/public/payroll/view/${token}`;
         await sendPayslipEmail(to, name, periodLabel, Buffer.alloc(0), emailSettings, secureUrl);
         sent.push({ employeeId: employee.id, name, email: to });
       } catch (err: any) {

@@ -26,6 +26,11 @@ import { eq, and, isNull } from "drizzle-orm";
 import { canonicalizeBrackets } from "../../shared/statutory/brackets.js";
 import {
   ZIMRA_USD_PAYE_2026,
+  ZIMRA_ZIG_PAYE_2026,
+  ZIMRA_USD_PAYE_2026_WEEKLY,
+  ZIMRA_USD_PAYE_2026_FORTNIGHTLY,
+  ZIMRA_ZIG_PAYE_2026_WEEKLY,
+  ZIMRA_ZIG_PAYE_2026_FORTNIGHTLY,
   VERIFIED_ZW_2026_STATUTORY_RULES,
   type StatutoryTaxTable,
 } from "../../shared/statutory/zimbabwe.js";
@@ -68,6 +73,11 @@ export async function seedGlobalPayrollDefaults(): Promise<void> {
 
   try {
     await ensureGlobalTaxTable(ZIMRA_USD_PAYE_2026);
+    await ensureGlobalTaxTable(ZIMRA_ZIG_PAYE_2026);
+    await ensureGlobalTaxTable(ZIMRA_USD_PAYE_2026_WEEKLY);
+    await ensureGlobalTaxTable(ZIMRA_USD_PAYE_2026_FORTNIGHTLY);
+    await ensureGlobalTaxTable(ZIMRA_ZIG_PAYE_2026_WEEKLY);
+    await ensureGlobalTaxTable(ZIMRA_ZIG_PAYE_2026_FORTNIGHTLY);
   } catch (err: any) {
     console.error("[PAYROLL-SEED] Failed to seed the ZIMRA PAYE table:", err.message);
   }
@@ -120,6 +130,7 @@ async function ensureGlobalTaxTable(table: StatutoryTaxTable): Promise<void> {
     .select({ id: payrollTaxTables.id })
     .from(payrollTaxTables)
     .where(and(
+      isNull(payrollTaxTables.companyId),
       eq(payrollTaxTables.countryCode, table.countryCode),
       eq(payrollTaxTables.currency, table.currency),
       eq(payrollTaxTables.payFrequency, table.payFrequency),

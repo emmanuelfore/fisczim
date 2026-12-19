@@ -122,6 +122,7 @@ function makeFakeDb(): any {
     insert: vi.fn((target: any) => writeChain(tableNameOf(target), "insert")),
     delete: vi.fn((target: any) => writeChain(tableNameOf(target), "delete")),
     transaction: vi.fn((fn: any) => fn(makeFakeDb())),
+    execute: vi.fn(async () => []),
     // db.query.<relation>.findFirst/findMany reads the same scripted queue as the
     // table it is named for.
     query: new Proxy({} as Record<string, any>, {
@@ -1144,5 +1145,35 @@ describe('payroll launch empty states', () => {
     const { status } = await call('GET', '/api/companies/12/payroll/operations');
     expect(status).toBe(403);
     expect(readSqlFor('audit_logs')).toHaveLength(0);
+  });
+});
+
+describe("payroll payment reconciliation", () => {
+  test("reports expected and cleared amounts from the run and matched bank lines", async () => {
+    script("payroll_runs", [{ id: 40, companyId: 12, status: "LOCKED", currency: "USD" }]);
+    script("payroll_run_employees", [
+      { id: 1, netSalary: "60.00", isPaid: false },
+      { id: 2, netSalary: "40.00", isPaid: false },
+    ]);
+    script("payroll_payment_matches", [{ currency: "USD", amount: "25.00" }]);
+
+    const { status, body } = await call("GET", "/api/companies/12/payroll/runs/40/payment-reconciliation");
+
+    expect(status).toBe(200);
+    expect(body.expected).toEqual({ USD: 100 });
+    expect(body.matched).toEqual({ USD: 25 });
+    expect(body.fullyPaid).toBe(false);
+    expect(readSqlFor("payroll_runs")[0]).toContain('"payroll_runs"."company_id"');
+  });
+
+  test("refuses a draft run before reading a bank statement or writing a match", async () => {
+    script("payroll_runs", [{ id: 40, companyId: 12, status: "DRAFT" }]);
+
+    const { status, body } = await call("POST", "/api/companies/12/payroll/runs/40/payment-reconciliation", { statementLineId: 7 });
+
+    expect(status).toBe(422);
+    expect(body.error).toBe("RUN_NOT_LOCKED");
+    expect(readSqlFor("bank_statement_lines")).toHaveLength(0);
+    expect(state.writes).toHaveLength(0);
   });
 });

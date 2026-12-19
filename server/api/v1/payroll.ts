@@ -14,7 +14,8 @@ import {
   payrollIndustryCodes, payrollIndustryPremiumRates, payrollEmployeeTaxCredits,
   payrollStatutoryReports, payrollReportExports, payrollReportValidationIssues,
   payrollStatutoryDeadlines, payrollImportBatches, payrollImportRows, companies,
-  employeeSalaryChanges, payrollRemittances,
+  employeeSalaryChanges, payrollRemittances, payrollPaymentMatches,
+  bankStatements, bankStatementLines, ledgerEntries, journalEntries,
   users,
   employeeSalaryHistory, employeeEmploymentHistory,
   employeeIncomeHistory, employeeDeductionHistory, payrollCompanySettings,
@@ -74,6 +75,8 @@ import {
   notifyPayrollRunChange,
 } from "../../lib/payroll-notifications.js";
 import crypto from "crypto";
+import { createPayslipLinkToken } from "../../lib/payroll-payslip-link.js";
+import { nedbankZimbabweCsv } from "../../lib/payroll-bank-files.js";
 import path from "path";
 import fs from "fs";
 import multer from "multer";
@@ -822,11 +825,13 @@ async function loadTaxBrackets(tx: any, taxTableId: number): Promise<TaxBracket[
 }
 
 async function loadEffectiveTaxConfig(tx: any, companyId: number, currency: string, payFrequency: string, periodStart: string, periodEnd: string) {
+  // Mixed remuneration is assessed using the USD PAYE table; ZIMRA requires this for mixed USD/ZiG pay.
+  const ruleCurrency = currency.toUpperCase() === "SPLIT" ? "USD" : currency;
   const [table] = await tx.select()
     .from(payrollTaxTables)
     .where(and(
       sql`(${payrollTaxTables.companyId} = ${companyId} OR ${payrollTaxTables.companyId} IS NULL)`,
-      eq(payrollTaxTables.currency, currency),
+      eq(payrollTaxTables.currency, ruleCurrency),
       eq(payrollTaxTables.payFrequency, payFrequency),
       eq(payrollTaxTables.isActive, true),
       sql`${payrollTaxTables.effectiveFrom} <= ${periodEnd}`,
@@ -866,12 +871,14 @@ async function loadEffectiveTaxConfig(tx: any, companyId: number, currency: stri
 // specific rules override global (companyId IS NULL) ones; an exact frequency
 // override wins over the frequency-agnostic MONTHLY seed. Returns ruleCode -> rule.
 async function loadEffectiveStatutoryRules(tx: any, companyId: number, currency: string, payFrequency: string, periodStart: string, periodEnd: string) {
+  // Mixed remuneration is assessed using the USD PAYE table; ZIMRA requires this for mixed USD/ZiG pay.
+  const ruleCurrency = ["SPLIT", "ZIG", "ZWG"].includes(currency.toUpperCase()) ? "USD" : currency;
   const rules = await tx.select()
     .from(payrollStatutoryRules)
     .where(and(
       sql`(${payrollStatutoryRules.companyId} = ${companyId} OR ${payrollStatutoryRules.companyId} IS NULL)`,
       eq(payrollStatutoryRules.isActive, true),
-      eq(payrollStatutoryRules.currency, currency),
+      eq(payrollStatutoryRules.currency, ruleCurrency),
       sql`(${payrollStatutoryRules.payFrequency} = ${payFrequency} OR ${payrollStatutoryRules.payFrequency} = 'MONTHLY')`,
       sql`${payrollStatutoryRules.effectiveFrom} <= ${periodEnd}`,
       sql`(${payrollStatutoryRules.effectiveTo} IS NULL OR ${payrollStatutoryRules.effectiveTo} >= ${periodStart})`
@@ -4817,6 +4824,9 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return respondValidationErrors(res, parsed.error.errors);
+  if (!Number.isFinite(Number(parsed.data.exchangeRate)) || Number(parsed.data.exchangeRate) <= 0) {
+    return res.status(400).json({ error: "VALIDATION_ERROR", message: "A positive exchange rate is required." });
+  }
 
   const isBonusRun = parsed.data.runType === "BONUS";
   const bonusMap = new Map((parsed.data.bonuses || []).map((b) => [b.employeeId, b.amount]));
@@ -5156,6 +5166,22 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
             : 0,
         };
 
+        const isZigRun = parsed.data.currency.toUpperCase() === "ZIG";
+        const employeeUsdPercentage = isZigRun ? 0 : toNumber(effectiveSalary.usdPercentage);
+        const employeeZigPercentage = isZigRun ? 100 : toNumber(effectiveSalary.zigPercentage);
+        const calculationExchangeRate = isZigRun ? 1 : toNumber(parsed.data.exchangeRate);
+        if (isZigRun && appliedStatutoryRates.nssaCeilingLimit !== null) {
+          appliedStatutoryRates.nssaCeilingLimit = roundMoney(
+            appliedStatutoryRates.nssaCeilingLimit * toNumber(parsed.data.exchangeRate)
+          );
+        }
+
+        const calculationRules = isZigRun
+          ? engineStatutoryRules.map((rule) => rule.ruleCode.startsWith("NSSA_POBS") && rule.ceilingAmount !== null && rule.ceilingAmount !== undefined
+              ? { ...rule, ceilingAmount: roundMoney(rule.ceilingAmount * toNumber(parsed.data.exchangeRate)) }
+              : rule)
+          : engineStatutoryRules;
+
         // Perform calculation
         const calcs = ZimbabwePayrollEngine.calculateEmployeeLine({
           baseSalary: engineBaseSalary,
@@ -5166,14 +5192,14 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
           pensionEmployerRate,
           apwcsRate: appliedStatutoryRates.apwcsRate,
           employerMedicalContributions: 0,
-          statutoryRules: engineStatutoryRules,
+          statutoryRules: calculationRules,
           taxCredits: approvedTaxCredits,
           necRate: jurisdictionLevies(jurisdiction, "NEC") ? toNumber(necRate) : 0,
           necEmployerRate: jurisdictionLevies(jurisdiction, "NEC") ? toNumber(necEmployerRate) : 0,
           necFixedAmount: jurisdictionLevies(jurisdiction, "NEC") ? toNumber(necFixedAmount) : 0,
-          usdPercentage: toNumber(effectiveSalary.usdPercentage),
-          zigPercentage: toNumber(effectiveSalary.zigPercentage),
-          exchangeRate: toNumber(parsed.data.exchangeRate),
+          usdPercentage: employeeUsdPercentage,
+          zigPercentage: employeeZigPercentage,
+          exchangeRate: calculationExchangeRate,
           elements,
           taxConfig: {
             brackets: taxConfig.brackets as TaxBracket[],
@@ -5555,6 +5581,13 @@ router.put("/runs/:id/adjustments", requirePayrollWrite, async (req, res) => {
         run.periodEnd,
       );
       const isBonusLine = run.runType === "BONUS";
+      const isZigRun = run.currency.toUpperCase() === "ZIG";
+      const zigRate = toMoney(run.exchangeRate);
+      const calculationRules = isZigRun
+        ? engineStatutoryRules.map((rule) => rule.ruleCode.startsWith("NSSA_POBS") && rule.ceilingAmount !== null && rule.ceilingAmount !== undefined
+            ? { ...rule, ceilingAmount: roundMoney(rule.ceilingAmount * zigRate) }
+            : rule)
+        : engineStatutoryRules;
       const calcs = ZimbabwePayrollEngine.calculateEmployeeLine({
         baseSalary: isBonusLine ? 0 : toMoney(runLine.basicSalary),
         payFrequency: run.payFrequency as "MONTHLY" | "WEEKLY" | "FORTNIGHTLY" | "DAILY",
@@ -5564,14 +5597,14 @@ router.put("/runs/:id/adjustments", requirePayrollWrite, async (req, res) => {
         pensionEmployerRate: pensionRule ? statutoryRate(pensionRule, "employerRate", 0) : 0,
         apwcsRate: apwcsConfig?.rate ?? null,
         employerMedicalContributions: 0,
-        statutoryRules: engineStatutoryRules,
+        statutoryRules: calculationRules,
         taxCredits: approvedTaxCredits,
         necRate: jurisdictionLevies(jurisdiction, "NEC") ? toNumber(necRate) : 0,
         necEmployerRate: jurisdictionLevies(jurisdiction, "NEC") ? toNumber(necEmployerRate) : 0,
         necFixedAmount: jurisdictionLevies(jurisdiction, "NEC") ? toNumber(necFixedAmount) : 0,
-        usdPercentage: toMoney(runLine.usdPercentage),
-        zigPercentage: toMoney(runLine.zigPercentage),
-        exchangeRate: toMoney(run.exchangeRate),
+        usdPercentage: isZigRun ? 0 : toMoney(runLine.usdPercentage),
+        zigPercentage: isZigRun ? 100 : toMoney(runLine.zigPercentage),
+        exchangeRate: isZigRun ? 1 : zigRate,
         elements,
         taxConfig: { brackets: taxConfig.brackets as TaxBracket[] },
         statutoryConfig: {
@@ -5580,7 +5613,10 @@ router.put("/runs/:id/adjustments", requirePayrollWrite, async (req, res) => {
           nssaRateEmployee: levyRate("NSSA_POBS_EMPLOYEE", "employeeRate", ZIMBABWE_STATUTORY_DEFAULTS.nssaRateEmployee),
           nssaRateEmployer: levyRate("NSSA_POBS_EMPLOYER", "employerRate", ZIMBABWE_STATUTORY_DEFAULTS.nssaRateEmployer),
           nssaCeilingLimit: jurisdictionLevies(jurisdiction, "NSSA_POBS")
-            ? statutoryCeiling(nssaEmployeeRule) ?? statutoryCeiling(nssaEmployerRule)
+            ? (() => {
+                const ceiling = statutoryCeiling(nssaEmployeeRule) ?? statutoryCeiling(nssaEmployerRule);
+                return ceiling !== null && isZigRun ? roundMoney(ceiling * zigRate) : ceiling;
+              })()
             : null,
           zimdefRate: levyRate("ZIMDEF", "employerRate", ZIMBABWE_STATUTORY_DEFAULTS.zimdefRate),
           standardsLevyRate: jurisdictionLevies(jurisdiction, "STANDARDS_LEVY") ? statutoryRate(standardsRule, "employerRate", ZIMBABWE_STATUTORY_DEFAULTS.standardsLevyRate) : 0,
@@ -7145,6 +7181,9 @@ router.post("/runs/:runId/email-payslips", requirePayrollApproval, async (req, r
 
     const [run] = await db.select().from(payrollRuns).where(and(eq(payrollRuns.id, runId), eq(payrollRuns.companyId, companyId)));
     if (!run) return res.status(404).json({ error: "NOT_FOUND", message: "Run not found" });
+    if (!["APPROVED", "LOCKED"].includes(run.status)) {
+      return res.status(422).json({ error: "RUN_NOT_PAYABLE", message: "Approve the run before sending private payslip links." });
+    }
 
     const conditions = [eq(payrollRunEmployees.payrollRunId, runId)];
     if (requestedIds.length > 0) conditions.push(inArray(payrollRunEmployees.employeeId, requestedIds));
@@ -7172,8 +7211,11 @@ router.post("/runs/:runId/email-payslips", requirePayrollApproval, async (req, r
         continue;
       }
       try {
-        const pdf = await reportService.generatePayslip(companyId, employee.id, run.periodStart.slice(0, 7), runId);
-        await sendPayslipEmail(to, name, periodLabel, Buffer.from(pdf), emailSettings);
+        const emailHash = crypto.createHash("sha256").update(to.toLowerCase()).digest("hex");
+        const token = createPayslipLinkToken({ companyId, runId, employeeId: employee.id, emailHash });
+        const baseUrl = (process.env.PAYROLL_PUBLIC_URL || "https://payroll.fiscalstack.co.zw").replace(/\/$/, "");
+        const secureUrl = `${baseUrl}/api/public/payroll/payslip/${token}`;
+        await sendPayslipEmail(to, name, periodLabel, Buffer.alloc(0), emailSettings, secureUrl);
         sent.push({ employeeId: employee.id, name, email: to });
       } catch (err: any) {
         failed.push({ employeeId: employee.id, name, email: to, error: err?.message || "Unknown error" });
@@ -7281,6 +7323,107 @@ router.get("/runs/:runId/report", async (req, res) => {
   }
 });
 
+// A matched bank statement line is evidence that the payroll payment cleared.
+// This does not itself create a bank journal: accounting reconciles the line to
+// a posted bank entry first, then payroll records the settlement against the run.
+router.get("/runs/:runId/payment-reconciliation", async (req, res) => {
+  try {
+    const companyId = getTargetCompanyId(req);
+    const runId = Number(req.params.runId);
+    const [run] = await db.select().from(payrollRuns).where(and(eq(payrollRuns.id, runId), eq(payrollRuns.companyId, companyId))).limit(1);
+    if (!run) return res.status(404).json({ error: "NOT_FOUND" });
+    const lines = await db.select().from(payrollRunEmployees).where(eq(payrollRunEmployees.payrollRunId, runId));
+    const matches = await db.select().from(payrollPaymentMatches)
+      .where(and(eq(payrollPaymentMatches.companyId, companyId), eq(payrollPaymentMatches.payrollRunId, runId)));
+    const expected = run.currency === "SPLIT"
+      ? { USD: sumMoney(lines.map((line) => line.netSalaryUsd)), ZiG: sumMoney(lines.map((line) => line.netSalaryZig)) }
+      : { [run.currency]: sumMoney(lines.map((line) => line.netSalary)) };
+    const matched: Record<string, number> = {};
+    for (const match of matches) matched[match.currency] = roundMoney((matched[match.currency] || 0) + Number(match.amount));
+    res.json({ runId, currency: run.currency, expected, matched, fullyPaid: lines.length > 0 && lines.every((line) => line.isPaid), matches });
+  } catch (err: any) { respondPayrollError(res, err); }
+});
+
+router.post("/runs/:runId/payment-reconciliation", requirePayrollApproval, async (req, res) => {
+  try {
+    const companyId = getTargetCompanyId(req);
+    const runId = Number(req.params.runId);
+    const statementLineId = Number(req.body?.statementLineId);
+    if (!Number.isSafeInteger(runId) || runId <= 0 || !Number.isSafeInteger(statementLineId) || statementLineId <= 0) {
+      return res.status(400).json({ error: "VALIDATION_ERROR", message: "Valid run and statement line IDs are required." });
+    }
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`payroll-payment-${companyId}-${runId}`}))`);
+      const [run] = await tx.select().from(payrollRuns)
+        .where(and(eq(payrollRuns.id, runId), eq(payrollRuns.companyId, companyId))).limit(1);
+      if (!run) throw new PayrollHttpError(404, "Payroll run not found", "NOT_FOUND");
+      if (run.status !== "LOCKED") throw new PayrollHttpError(422, "Lock and post the payroll journal before reconciling payment.", "RUN_NOT_LOCKED");
+      const postedJournalId = await resolvePostedPayrollJournalId(companyId, run.journalEntryId, tx, runId);
+      if (!postedJournalId) throw new PayrollHttpError(422, "Payroll journal has not been posted to the ledger.", "PAYROLL_JOURNAL_NOT_POSTED");
+
+      const [statementRow] = await tx.select({ statement: bankStatements, line: bankStatementLines })
+        .from(bankStatementLines).innerJoin(bankStatements, eq(bankStatementLines.statementId, bankStatements.id))
+        .where(and(eq(bankStatementLines.id, statementLineId), eq(bankStatements.companyId, companyId))).limit(1);
+      if (!statementRow) throw new PayrollHttpError(404, "Bank statement line not found", "NOT_FOUND");
+      const { statement, line } = statementRow;
+      if (!line.isReconciled || !line.matchedLedgerEntryId) throw new PayrollHttpError(422, "Reconcile this statement line to a posted bank ledger entry first.", "BANK_LINE_NOT_RECONCILED");
+      const [bankEntry] = await tx.select({ ledger: ledgerEntries, journal: journalEntries })
+        .from(ledgerEntries).innerJoin(journalEntries, eq(ledgerEntries.journalEntryId, journalEntries.id))
+        .where(eq(ledgerEntries.id, line.matchedLedgerEntryId)).limit(1);
+      if (!bankEntry || bankEntry.journal.companyId !== companyId || bankEntry.journal.status !== "POSTED"
+          || bankEntry.ledger.accountId !== statement.accountId
+          || bankEntry.ledger.type !== "CREDIT"
+          || roundMoney(Number(bankEntry.ledger.amount)) !== roundMoney(Math.abs(Number(line.amount)))) {
+        throw new PayrollHttpError(422, "The reconciled bank entry must be a posted credit to this bank account for the statement debit.", "BANK_LEDGER_MISMATCH");
+      }
+      const currency = String(statement.currency || "").toUpperCase();
+      const expectedCurrency = currency === "ZWG" || currency === "ZIG" ? "ZiG" : currency;
+      if (run.currency !== "SPLIT" && run.currency.toUpperCase() !== expectedCurrency.toUpperCase()) {
+        throw new PayrollHttpError(422, "Bank statement currency differs from the payroll run.", "CURRENCY_MISMATCH");
+      }
+      if (run.currency === "SPLIT" && !["USD", "ZiG"].includes(expectedCurrency)) {
+        throw new PayrollHttpError(422, "Use a USD or ZiG statement for a split run.", "CURRENCY_MISMATCH");
+      }
+      const [already] = await tx.select({ id: payrollPaymentMatches.id }).from(payrollPaymentMatches)
+        .where(eq(payrollPaymentMatches.bankStatementLineId, statementLineId)).limit(1);
+      if (already) throw new PayrollHttpError(409, "This bank statement line was already matched to payroll.", "BANK_LINE_ALREADY_USED");
+
+      const lines = await tx.select().from(payrollRunEmployees).where(eq(payrollRunEmployees.payrollRunId, runId));
+      if (!lines.length) throw new PayrollHttpError(422, "Payroll run has no employee lines.", "EMPTY_RUN");
+      const expected: Record<string, number> = run.currency === "SPLIT"
+        ? { USD: sumMoney(lines.map((item) => item.netSalaryUsd)), ZiG: sumMoney(lines.map((item) => item.netSalaryZig)) }
+        : { [run.currency]: sumMoney(lines.map((item) => item.netSalary)) };
+      const target = expected[expectedCurrency];
+      if (target === undefined || target <= 0) throw new PayrollHttpError(422, "No payroll payment is due in this currency.", "NO_PAYMENT_DUE");
+      const existing = await tx.select().from(payrollPaymentMatches)
+        .where(and(eq(payrollPaymentMatches.companyId, companyId), eq(payrollPaymentMatches.payrollRunId, runId)));
+      const matched = sumMoney(existing.filter((item) => item.currency === expectedCurrency).map((item) => item.amount));
+      const amount = Math.abs(Number(line.amount));
+      if (!Number.isFinite(amount) || amount <= 0 || Number(line.amount) >= 0) {
+        throw new PayrollHttpError(422, "Payroll payment must match a bank debit.", "INVALID_BANK_AMOUNT");
+      }
+      if (roundMoney(matched + amount) > roundMoney(target)) {
+        throw new PayrollHttpError(422, "Bank debits exceed the payroll amount due in this currency.", "PAYMENT_OVERMATCH");
+      }
+      await tx.insert(payrollPaymentMatches).values({
+        companyId, payrollRunId: runId, bankStatementLineId: statementLineId,
+        currency: expectedCurrency, amount: amount.toFixed(2),
+        matchedBy: (req as any).user?.id || null,
+      });
+      const totals: Record<string, number> = {};
+      for (const key of Object.keys(expected)) totals[key] = roundMoney(sumMoney(existing.filter((item) => item.currency === key).map((item) => item.amount)) + (key === expectedCurrency ? amount : 0));
+      const fullyPaid = Object.entries(expected).every(([key, value]) => roundMoney(totals[key]) === roundMoney(value));
+      if (fullyPaid) {
+        await tx.update(payrollRunEmployees).set({ isPaid: true, paidAt: new Date(), paymentReference: `BANK_MATCH_RUN_${runId}` })
+          .where(eq(payrollRunEmployees.payrollRunId, runId));
+      }
+      return { runId, statementLineId, currency: expectedCurrency, matched: totals, expected, fullyPaid };
+    });
+    await auditPayroll(req, "PAYROLL_PAYMENT_RECONCILED", "payroll_runs", runId, { statementLineId, currency: result.currency, fullyPaid: result.fullyPaid });
+    res.json(result);
+  } catch (err: any) { respondPayrollError(res, err); }
+});
+
 // Download Bank Export CSV
 router.get("/runs/:runId/bank-export", async (req, res) => {
   try {
@@ -7311,6 +7454,34 @@ router.get("/runs/:runId/bank-export", async (req, res) => {
       .innerJoin(employees, eq(payrollRunEmployees.employeeId, employees.id))
       .where(eq(payrollRunEmployees.payrollRunId, runId))
       .orderBy(employees.firstName);
+
+    const bankFormat = String(req.query.format || "CUSTOM").toUpperCase();
+    if (!["CUSTOM", "NEDBANK_ZW"].includes(bankFormat)) {
+      return res.status(400).json({ error: "UNKNOWN_BANK_FORMAT", message: "Choose a supported bank export format." });
+    }
+    if (bankFormat === "NEDBANK_ZW") {
+      if (run.currency === "SPLIT") return res.status(422).json({
+        error: "BANK_FORMAT_CURRENCY",
+        message: "The published Nedbank layout has no currency field. Export separate single-currency runs or use an approved bank-specific split template.",
+      });
+      let content: string;
+      try {
+        content = nedbankZimbabweCsv(records.map(({ runData, employee }) => ({
+          name: `${employee.firstName} ${employee.lastName}`,
+          account: employee.bankAccountNumber || "",
+          branchCode: employee.bankBranch || "",
+          amount: Number(runData.netSalary),
+          reference: `SALARY ${run.periodStart}`,
+          email: employee.email,
+          phone: employee.phone,
+        })));
+      } catch (error: any) {
+        return res.status(422).json({ error: "BANK_FILE_VALIDATION", message: error.message });
+      }
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="nedbank_payroll_run_${runId}.csv"`);
+      return res.send(content);
+    }
 
     // Get formatting config from company metadata, or fallback to default
     const formatConfig = company.payrollBankExportFormat || {
@@ -7346,7 +7517,8 @@ router.get("/runs/:runId/bank-export", async (req, res) => {
       for (const leg of legs) {
         const row = columns.map((col: any) => {
           let val = "";
-          if (col.field === 'employee.lastName') val = `${employee.firstName} ${employee.lastName}`;
+          if (col.field === 'employee.firstName') val = employee.firstName;
+          else if (col.field === 'employee.lastName') val = `${employee.firstName} ${employee.lastName}`;
           else if (col.field === 'employee.bankAccountNumber') val = employee.bankAccountNumber || "";
           else if (col.field === 'employee.bankName') val = employee.bankName || "";
           else if (col.field === 'employee.bankBranch') val = employee.bankBranch || "";

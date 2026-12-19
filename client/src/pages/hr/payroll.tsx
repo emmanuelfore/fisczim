@@ -533,7 +533,16 @@ export default function HRPayrollRuns() {
                                 : `Approve or lock the run before exporting a payment file (this run is ${run.status})`}
                               onClick={() => downloadExcel(`/api/companies/${companyId}/payroll/runs/${run.id}/bank-export`, `bank_export_${run.id}.csv`)}
                             >
-                              Export Bank File
+                              Export Custom CSV
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              disabled={!["APPROVED", "LOCKED"].includes(run.status)}
+                              title="Nedbank Zimbabwe bulk CSV: published seven-column layout; confirm your bank's current upload settings"
+                              onClick={() => downloadExcel(`/api/companies/${companyId}/payroll/runs/${run.id}/bank-export?format=NEDBANK_ZW`, `nedbank_payroll_${run.id}.csv`)}
+                            >
+                              Nedbank CSV
                             </Button>
                             {(canRunPayroll || canApprovePayroll) && (
                             <DropdownMenu>

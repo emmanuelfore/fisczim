@@ -4958,6 +4958,22 @@ export const assignedAssets = pgTable("assigned_assets", {
 }));
 
 // 18. Payment Batches (Compilation for bank export files)
+// Bank statement lines confirmed against a locked payroll run. One line cannot
+// settle two runs; split-currency runs require each currency leg to be matched.
+export const payrollPaymentMatches = pgTable("payroll_payment_matches", {
+  id: serial("id").primaryKey(),
+  companyId: integer("company_id").references(() => companies.id).notNull(),
+  payrollRunId: integer("payroll_run_id").references(() => payrollRuns.id).notNull(),
+  bankStatementLineId: integer("bank_statement_line_id").references(() => bankStatementLines.id).notNull(),
+  currency: text("currency").notNull(),
+  amount: decimal("amount", { precision: 15, scale: 2 }).notNull(),
+  matchedBy: uuid("matched_by").references(() => users.id),
+  matchedAt: timestamp("matched_at").defaultNow().notNull(),
+}, (table) => ({
+  bankLineUnique: uniqueIndex("payroll_payment_matches_bank_line_key").on(table.bankStatementLineId),
+  runIdx: index("payroll_payment_matches_run_idx").on(table.companyId, table.payrollRunId),
+}));
+
 export const paymentBatches = pgTable("payment_batches", {
   id: serial("id").primaryKey(),
   companyId: integer("company_id").references(() => companies.id).notNull(),

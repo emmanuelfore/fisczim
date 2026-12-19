@@ -56,6 +56,25 @@ describe("ZimbabwePayrollEngine", () => {
     expect(result.netSalaryZig).toBeCloseTo(3140.9, 2);
   });
 
+  test("keeps a zero USD leg at zero for a fully ZiG payment", () => {
+    const result = ZimbabwePayrollEngine.calculateEmployeeLine({
+      baseSalary: 1000,
+      elements: [],
+      pensionEmployeeRate: 0,
+      pensionEmployerRate: 0,
+      necRate: 0,
+      necEmployerRate: 0,
+      necFixedAmount: 0,
+      usdPercentage: 0,
+      zigPercentage: 100,
+      exchangeRate: 13.5,
+      taxConfig: { brackets: [{ min: 0, max: null, rate: 0, deduction: 0 }] },
+      statutoryConfig: STATUTORY,
+    });
+    expect(result.netSalaryUsd).toBe(0);
+    expect(result.netSalaryZig).toBeCloseTo(result.netSalary * 13.5, 2);
+  });
+
   test("accepts decimal rates without scaling them again", () => {
     const result = ZimbabwePayrollEngine.calculateEmployeeLine({
       baseSalary: 1000,

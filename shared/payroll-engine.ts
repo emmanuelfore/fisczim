@@ -465,7 +465,7 @@ export class ZimbabwePayrollEngine {
     const netSalary = r2(grossSalary - totalDeductions);
 
     // ── 14. Split Currency ─────────────────────────────────────────────────
-    const usdRatio = r2(Number(input.usdPercentage || 100) / 100);
+    const usdRatio = r2(Number(input.usdPercentage ?? 100) / 100);
     const zigRatio = r2(Number(input.zigPercentage || 0) / 100);
     const rate = Number(input.exchangeRate || 1);
 

@@ -58,6 +58,7 @@ import {
 import v1Router from "./api/v1/index.js";
 import busTicketingRouter from "./api/v1/bus-ticketing.js";
 import payrollRouter from "./api/v1/payroll.js";
+import publicPayrollRouter from "./api/public-payroll.js";
 import manufacturingRouter from "./api/v1/manufacturing.js";
 import { createRolesPermissionsRouter } from "./routes/roles-permissions.js";
 import { createPartnershipsRouter } from "./routes/partnerships.js";
@@ -17380,6 +17381,9 @@ export async function registerRoutes(
 
   // Bus Ticketing direct web-admin access
   app.use("/api/companies/:companyId/bus-ticketing", requireAuthOrApiKey, busTicketingRouter);
+
+  // Time-limited employee payslip links. The token is the only credential.
+  app.use("/api/public/payroll", publicPayrollRouter);
 
   // Payroll & HR direct access
   app.use("/api/companies/:companyId/payroll", requireAuthOrApiKey, payrollRouter);

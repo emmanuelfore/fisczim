@@ -1,10 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, Link } from "wouter";
 import { HRLayout } from "@/pages/hr/layout";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
 import { Loader2, ArrowLeft, Download, FileText, ChevronDown, ChevronRight, Banknote, Landmark, FileBarChart2, Printer, Mail, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useState } from "react";
@@ -48,6 +49,30 @@ export default function HRPayslips() {
     queryKey: [`/api/companies/${companyId}/payroll/runs/${runId}/payslips`],
     enabled: !!companyId && !!runId,
   });
+
+  const queryClient = useQueryClient();
+  const [statementLineId, setStatementLineId] = useState("");
+  const [reconciling, setReconciling] = useState(false);
+  const { data: paymentReconciliation } = useQuery<any>({
+    queryKey: [`/api/companies/${companyId}/payroll/runs/${runId}/payment-reconciliation`],
+    enabled: !!companyId && !!runId,
+  });
+  const reconcilePayment = async () => {
+    if (!companyId || !runId || !/^\d+$/.test(statementLineId)) return;
+    setReconciling(true);
+    try {
+      const response = await apiRequest("POST", `/api/companies/${companyId}/payroll/runs/${runId}/payment-reconciliation`, {
+        statementLineId: Number(statementLineId),
+      });
+      const result = await response.json();
+      toast({ title: result.fullyPaid ? "Payroll payment fully reconciled" : "Bank payment matched" });
+      setStatementLineId("");
+      queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/payroll/runs/${runId}/payment-reconciliation`] });
+      queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/payroll/runs/${runId}/payslips`] });
+    } catch (error: any) {
+      toast({ title: "Payment match failed", description: error?.message || "Check the bank statement line.", variant: "destructive" });
+    } finally { setReconciling(false); }
+  };
 
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [emailBusy, setEmailBusy] = useState<number[] | "all" | null>(null);
@@ -397,10 +422,48 @@ export default function HRPayslips() {
               className="bg-blue-600 hover:bg-blue-700 text-white"
             >
               <Download className="mr-2 h-4 w-4" />
-              Export Bank File
+              Export Custom CSV
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => downloadExcel(`/api/companies/${companyId}/payroll/runs/${runId}/bank-export?format=NEDBANK_ZW`, `nedbank_payroll_${runId}.csv`)}
+              disabled={!isPayable}
+              title="Published Nedbank Zimbabwe bulk CSV layout; confirm your bank's current upload settings"
+            >
+              <Download className="mr-2 h-4 w-4" />
+              Nedbank CSV
             </Button>
           </div>
         </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Payroll payment reconciliation</CardTitle>
+            <CardDescription>Match a bank statement debit after it has been reconciled to a posted bank ledger entry in Accounting.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="flex flex-wrap gap-4 text-sm">
+              {Object.entries(paymentReconciliation?.expected || {}).map(([currency, amount]) => (
+                <span key={currency}>
+                  {currency}: {formatMoney(amount as number, currency)} due · {formatMoney(paymentReconciliation?.matched?.[currency] || 0, currency)} matched
+                </span>
+              ))}
+              {paymentReconciliation?.fullyPaid && <strong className="text-green-700">Fully paid</strong>}
+            </div>
+            <div className="flex max-w-lg gap-2">
+              <Input
+                aria-label="Reconciled bank statement line ID"
+                placeholder="Reconciled bank statement line ID"
+                inputMode="numeric"
+                value={statementLineId}
+                onChange={(event) => setStatementLineId(event.target.value)}
+              />
+              <Button onClick={reconcilePayment} disabled={run.status !== "LOCKED" || reconciling || !/^\d+$/.test(statementLineId)}>
+                {reconciling ? "Matching…" : "Match payment"}
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
 
         <div className="grid gap-4 md:grid-cols-4">
           <Card className="bg-blue-50/50 border-blue-100 dark:bg-blue-900/10 dark:border-blue-900/50">

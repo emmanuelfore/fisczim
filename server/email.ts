@@ -47,7 +47,7 @@ export async function sendInvoiceEmail(to: string, invoiceNumber: string, pdfBuf
     }
 }
 
-export async function sendPayslipEmail(to: string, employeeName: string, periodLabel: string, pdfBuffer: Buffer, settings?: EmailSettings) {
+export async function sendPayslipEmail(to: string, employeeName: string, periodLabel: string, pdfBuffer: Buffer, settings?: EmailSettings, secureUrl?: string) {
     // Use DB settings or fallback to process.env
     const apiKey = settings?.apiKey || process.env.RESEND_API_KEY;
     const fromEmail = settings?.fromEmail || process.env.PAYROLL_FROM_EMAIL || 'onboarding@resend.dev';
@@ -67,17 +67,13 @@ export async function sendPayslipEmail(to: string, employeeName: string, periodL
             from: fromAddress,
             to: [to],
             subject: `Your Payslip - ${periodLabel}`,
-            html: `
-        <h2>${employeeName}</h2>
-        <p>Please find attached your payslip for the period <strong>${periodLabel}</strong>.</p>
-        <p>This is a computer-generated payslip and does not require a signature.</p>
-      `,
-            attachments: [
-                {
-                    filename: `Payslip-${periodLabel.replace(/[^a-zA-Z0-9]+/g, '-')}-${employeeName.replace(/[^a-zA-Z0-9]+/g, '-')}.pdf`,
-                    content: pdfBuffer,
-                },
-            ],
+            html: secureUrl
+              ? `<p>Your payslip for ${periodLabel} is ready.</p><p><a href="${secureUrl}">View your payslip securely</a></p><p>This private link expires in 7 days. If you did not expect it, contact your payroll team.</p>`
+              : `<h2>${employeeName}</h2><p>Please find attached your payslip for ${periodLabel}.</p>`,
+            attachments: secureUrl ? [] : [{
+                filename: `Payslip-${periodLabel.replace(/[^a-zA-Z0-9]+/g, '-')}-${employeeName.replace(/[^a-zA-Z0-9]+/g, '-')}.pdf`,
+                content: pdfBuffer,
+            }],
         });
 
         if (data.error) throw new Error(data.error.message || "Email provider rejected the payslip");

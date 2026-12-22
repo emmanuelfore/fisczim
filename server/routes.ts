@@ -27,7 +27,7 @@ import { parse } from "csv-parse/sync";
 import { parseStringPromise } from "xml2js";
 import crypto from "crypto";
 import { logAction } from "./audit.js";
-import { startPosShift, endPosShift, addPosTransaction, getOpenShift, getShiftTransactions, getCompanyPosTransactions, shiftInCompany } from "./lib/pos.js";
+import { startPosShift, endPosShift, addPosTransaction, getOpenShift, getShiftTransactions, getCompanyPosTransactions, shiftInCompany, SHIFT_USER_COLUMNS } from "./lib/pos.js";
 import { resolveAuthenticatedCompanyId, resolveShiftCompanyId } from "./lib/pos-scope.js";
 import { encryptField } from "./lib/vault.js";
 import { seedCompanyDefaults } from "./lib/seeding.js";
@@ -311,11 +311,16 @@ export async function registerRoutes(
     batchId: item.batchId ?? null,
   });
 
-  const findDuplicatePosInvoice = async (input: any, companyId: number, userId: string, shiftId?: number | null, branchId?: number | null) => {
+  const findDuplicatePosInvoice = async (input: any, companyId: number, userId: string, shiftId?: number | null, branchId?: number | null, hasIdempotencyKey = false) => {
     if (!input.isPos || !input.issueDate || !input.items?.length) return null;
     const issueDate = input.issueDate instanceof Date ? input.issueDate : new Date(input.issueDate);
-    const windowStart = new Date(issueDate.getTime() - 10 * 1000);
-    const windowEnd = new Date(issueDate.getTime() + 10 * 1000);
+    // A till that sends an Idempotency-Key replays a queued sale with the exact checkout
+    // timestamp it was first created with. Matching that instant catches a replay however
+    // late it arrives, and does not mistake the next customer buying the same item a few
+    // seconds later for one. Callers without a key keep the wider content-based window.
+    const windowMs = hasIdempotencyKey ? 0 : 10 * 1000;
+    const windowStart = new Date(issueDate.getTime() - windowMs);
+    const windowEnd = new Date(issueDate.getTime() + windowMs);
 
     const conditions = [
       eq(invoices.companyId, companyId),
@@ -328,9 +333,14 @@ export async function registerRoutes(
       eq(invoices.total, String(input.total)),
       eq(invoices.paymentMethod, input.paymentMethod || "CASH"),
       input.customerId ? eq(invoices.customerId, input.customerId) : isNull(invoices.customerId),
-      shiftId ? eq(invoices.shiftId, shiftId) : isNull(invoices.shiftId),
-      branchId ? eq(invoices.branchId, branchId) : isNull(invoices.branchId),
     ];
+    // The shift may have been closed (or changed) between the first attempt and the replay.
+    if (!hasIdempotencyKey) {
+      conditions.push(
+        shiftId ? eq(invoices.shiftId, shiftId) : isNull(invoices.shiftId),
+        branchId ? eq(invoices.branchId, branchId) : isNull(invoices.branchId),
+      );
+    }
 
     const candidates = await db
       .select()
@@ -2659,6 +2669,9 @@ export async function registerRoutes(
     try {
       const companyId = req.query.companyId ? Number(req.query.companyId) : req.user?.companyId;
       if (!companyId) return res.status(400).json({ message: "Company ID required" });
+      if (!(await checkCompanyAccess(storage, req.user, companyId))) {
+        return res.status(403).json({ message: "Forbidden: You do not have access to this company" });
+      }
       const categories = await storage.getProductCategories(companyId);
       res.json(categories);
     } catch (err: any) {
@@ -2678,9 +2691,14 @@ export async function registerRoutes(
         });
       }
 
+      const companyId = req.user?.companyId || result.data.companyId;
+      if (!(await checkCompanyAccess(storage, req.user, companyId))) {
+        return res.status(403).json({ message: "Forbidden: You do not have access to this company" });
+      }
+
       const category = await storage.createProductCategory({
         ...result.data,
-        companyId: req.user?.companyId || result.data.companyId
+        companyId
       });
 
       res.status(201).json(category);
@@ -2695,8 +2713,10 @@ export async function registerRoutes(
 
   app.delete("/api/product-categories/:id", requireAuth, async (req: any, res) => {
     try {
-      const companyId = req.user?.companyId;
-      if (!companyId) return res.status(400).json({ message: "Authenticated session required" });
+      // Users belong to companies through memberships, so the session has no company of its
+      // own: the client names one (X-Company-ID) and it is checked against the memberships.
+      const companyId = await resolveAuthenticatedCompanyId(req);
+      if (!companyId) return res.status(403).json({ message: "Select a company you have access to" });
       await storage.deleteProductCategory(Number(req.params.id), companyId);
       res.sendStatus(204);
     } catch (err: any) {
@@ -4033,6 +4053,9 @@ export async function registerRoutes(
         ...req.body,
         userId: (req.user as any).id
       });
+      if (!(await checkCompanyAccess(storage, req.user as any, data.companyId))) {
+        return res.status(403).json({ message: "Forbidden: You do not have access to this company" });
+      }
       const hold = await storage.createPosHold(data);
       res.status(201).json(hold);
     } catch (error: any) {
@@ -4235,7 +4258,9 @@ export async function registerRoutes(
 
   app.post("/api/products/:productId/batches", requireAuth, async (req, res) => {
     try {
-      const batch = await storage.createProductBatch({ ...req.body, productId: parseInt(req.params.productId) });
+      const productId = parseInt(req.params.productId);
+      if (!(await requireProductAccess(req, res, productId))) return;
+      const batch = await storage.createProductBatch({ ...req.body, productId });
       res.status(201).json(batch);
     } catch (error: any) {
       res.status(500).json({ message: error.message });
@@ -4257,6 +4282,7 @@ export async function registerRoutes(
   app.get(api.products.priceHistory.path, requireAuth, async (req, res) => {
     try {
       const productId = parseInt(req.params.id);
+      if (!(await requireProductAccess(req, res, productId))) return;
       const history = await storage.getPriceHistory(productId);
       res.json(history);
     } catch (error: any) {
@@ -4268,6 +4294,12 @@ export async function registerRoutes(
     try {
       const productId = parseInt(req.params.id);
       const { newPrice, reason, effectiveFrom } = api.products.adjustPrice.input.parse(req.body);
+      if (!(await requireProductAccess(req, res, productId))) return;
+      const price = Number(newPrice);
+      if (String(newPrice).trim() === "" || !Number.isFinite(price) || price < 0) {
+        return res.status(400).json({ message: "Enter a valid price" });
+      }
+
       
       const [existing] = await db.select().from(products).where(eq(products.id, productId)).limit(1);
       
@@ -4295,6 +4327,9 @@ export async function registerRoutes(
   app.post(api.products.bulkAdjustPrice.path, requireAuth, async (req, res) => {
     try {
       const { companyId, reason, effectiveFrom, adjustments } = api.products.bulkAdjustPrice.input.parse(req.body);
+      if (!(await checkCompanyAccess(storage, req.user as any, companyId))) {
+        return res.status(403).json({ message: "Forbidden: You do not have access to this company" });
+      }
 
       if (!adjustments || adjustments.length === 0) {
         return res.status(400).json({ message: "No adjustments provided" });
@@ -4490,7 +4525,7 @@ export async function registerRoutes(
       const transaction = await addPosTransaction(shiftId, companyId, userId, type, amount, reason, items || []);
       res.status(201).json(transaction);
     } catch (error: any) {
-      res.status(500).json({ message: error.message });
+      res.status(error.statusCode || 500).json({ message: error.message });
     }
   });
 
@@ -13327,7 +13362,7 @@ export async function registerRoutes(
         ? (isCreditSale ? "issued" : "paid")
         : (input.status || "issued");
 
-      const duplicatePosInvoice = await findDuplicatePosInvoice(input, companyId, userId, activeShift?.id, requestBranchId);
+      const duplicatePosInvoice = await findDuplicatePosInvoice(input, companyId, userId, activeShift?.id, requestBranchId, !!idempotencyKey);
       if (duplicatePosInvoice) {
         markPerf("duplicate_replay_detected");
         flushPerf("ok", { invoiceId: duplicatePosInvoice.id, duplicateReplay: true });
@@ -16436,7 +16471,7 @@ export async function registerRoutes(
       res.json(transaction);
     } catch (err: any) {
       console.error("POS Transaction Error:", err);
-      res.status(500).json({ message: err.message });
+      res.status(err.statusCode || 500).json({ message: err.message });
     }
   });
 
@@ -16624,6 +16659,9 @@ export async function registerRoutes(
     try {
       const user = req.user as any;
       const companyId = parseInt(req.query.companyId as string) || user.companyId;
+      if (!companyId || !(await checkCompanyAccess(storage, user, companyId))) {
+        return res.status(403).json({ message: "Forbidden: You do not have access to this company" });
+      }
       
       const shifts = await db.query.posShifts.findMany({
         where: and(
@@ -16631,7 +16669,7 @@ export async function registerRoutes(
           eq(posShifts.status, "open")
         ),
         with: {
-          user: true
+          user: { columns: SHIFT_USER_COLUMNS }
         }
       });
 
@@ -16694,6 +16732,9 @@ export async function registerRoutes(
     try {
       const user = req.user as any;
       const companyId = parseInt(req.query.companyId as string) || user.companyId;
+      if (!companyId || !(await checkCompanyAccess(storage, user, companyId))) {
+        return res.status(403).json({ message: "Forbidden: You do not have access to this company" });
+      }
       const range = parseReportRange(req.query, { default: "all" });
       if (!range.ok) return res.status(400).json({ message: range.message });
       const { start: startDate, end: endDate } = range;
@@ -16706,7 +16747,7 @@ export async function registerRoutes(
           lte(posShifts.startTime, endDate)
         ),
         with: {
-          user: true
+          user: { columns: SHIFT_USER_COLUMNS }
         },
         orderBy: [desc(posShifts.startTime)]
       });

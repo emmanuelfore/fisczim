@@ -1,4 +1,5 @@
 import {
+    isDueForSync,
     getPendingSales,
     updatePendingSaleStatus,
     removePendingSale,
@@ -63,7 +64,7 @@ async function syncPendingShiftsWithToken(
 ): Promise<{ success: boolean; errors: string[] }> {
     const pending = await getPendingShifts(companyId);
     const toSync = pending
-        .filter(s => s.status === 'pending' || s.status === 'failed')
+        .filter(s => isDueForSync(s))
         .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
     if (toSync.length === 0) return { success: true, errors: [] };
@@ -170,7 +171,7 @@ export async function syncPendingSales(
 
     // 2. Sync sales
     const pending = await getPendingSales(companyId);
-    const toSync = pending.filter(s => s.status === 'pending' || s.status === 'failed');
+    const toSync = pending.filter(s => isDueForSync(s));
 
     if (toSync.length === 0) {
         return {
@@ -197,7 +198,12 @@ export async function syncPendingSales(
             const url = buildUrl(api.invoices.create.path, { companyId });
             const res = await authFetch(url, {
                 method: 'POST',
-                headers: { 'Idempotency-Key': sale.id },
+                headers: {
+                    'Idempotency-Key': sale.id,
+                    // The server takes the branch from this header. Without it a queued
+                    // branch sale is booked (and its stock taken) at head office.
+                    ...(sale.branchId ? { 'X-Branch-ID': String(sale.branchId) } : {}),
+                },
                 body: JSON.stringify({
                     ...sale.invoiceData,
                     isOfflineSync: true // Mark as synced offline sale to bypass shift validation

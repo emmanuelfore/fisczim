@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import { FestiveHolly } from "@/components/festive";
 import { apiFetch } from "@/lib/api";
 import {
   cacheShift,
@@ -31,6 +32,7 @@ import {
   removeOfflineHold,
   setLastCacheTime,
   addPendingSale,
+  removePendingSale,
   getCachedFiscalSequence,
   cacheFiscalSequence,
   getCachedZimraConfig,
@@ -2201,6 +2203,10 @@ export default function POSPage() {
             paymentAmount: sumTenders,
             change: sumTenders - (total * exchangeRate),
           };
+          // Save the signed sale on this device before the receipt prints. If the tab
+          // closes or the power fails before the server answers, the queue still sends it.
+          await addPendingSale(companyId, serverPayload, selectedBranchId, "syncing")
+            .catch((e) => console.error("[POS] Could not save sale locally before sending:", e));
           if (posSettings.printingEnabled) {
             setLastSuccessfulInvoice(localFiscalInvoice);
           } else {
@@ -2217,6 +2223,7 @@ export default function POSPage() {
           createInvoice
             .mutateAsync(serverPayload as any)
             .then(async (confirmed: any) => {
+              await removePendingSale(checkoutAttemptId).catch(console.error);
               try {
                 const { addSalesHistory } = await import("@/lib/offline-db");
                 const offlineSaleRecord = {
@@ -2313,8 +2320,16 @@ export default function POSPage() {
 
       finishSale();
     } catch (error: any) {
-      // If the error looks like a network failure, queue offline
-      if (!navigator.onLine || error.message === "Failed to fetch") {
+      // If the error looks like a network failure, queue offline. The queue only holds
+      // completed sales: a lay-by queued there would post as fully paid. A timed-out
+      // request may still finish on the server, so it is resent under the same key
+      // instead of leaving the cashier to ring the sale up twice.
+      const requestTimedOut =
+        !activeDraftInvoiceId && ((error as unknown) === "TIMEOUT" || error?.name === "AbortError");
+      if (
+        !isLaybySale &&
+        (!navigator.onLine || error?.message === "Failed to fetch" || requestTimedOut)
+      ) {
         try {
           const payload = invoiceData || {
             companyId,
@@ -2447,24 +2462,13 @@ export default function POSPage() {
         // Prompt user to open shift
         setShiftModalType("OPEN");
         setIsShiftModalOpen(true);
-      } else if (
-        error.name === "AbortError" ||
-        error.message?.includes("aborted")
-      ) {
-        if (!navigator.onLine) {
-          toast({
-            title: "Offline Mode",
-            description:
-              "Connection interrupted. Your sale has been saved locally and will sync when you're back online.",
-          });
-        } else {
-          toast({
-            title: "Request Timed Out",
-            description:
-              "The server took too long to respond. The sale was saved locally and will retry automatically.",
-            variant: "destructive",
-          });
-        }
+      } else if ((error as unknown) === "TIMEOUT" || error?.name === "AbortError") {
+        toast({
+          title: "No Reply From Server",
+          description:
+            "This was not confirmed. Check whether it was recorded before trying again.",
+          variant: "destructive",
+        });
       } else {
         toast({
           title: "Error",
@@ -4235,8 +4239,9 @@ export default function POSPage() {
               {/* Brand & Context - Hyper Compact on Mobile */}
               <div className="flex items-center justify-between md:justify-start gap-2 md:gap-4 shrink-0 flex-1 md:flex-none">
                 <div className="flex items-center gap-2 md:gap-3">
-                  <div className="w-8 h-8 md:w-10 md:h-10 bg-slate-900 rounded-xl md:rounded-xl flex items-center justify-center shadow-lg shrink-0">
+                  <div className="relative w-8 h-8 md:w-10 md:h-10 bg-slate-900 rounded-xl md:rounded-xl flex items-center justify-center shadow-lg shrink-0">
                     <Package className="h-4 w-4 md:h-5 md:w-5 text-white" />
+                    <FestiveHolly className="absolute -right-2 -top-1" />
                   </div>
                   <div className="flex flex-col">
                     <h1 className="text-xs  font-black text-slate-900 leading-none truncate max-w-[80px] md:max-w-[120px] lg:max-w-[160px]">

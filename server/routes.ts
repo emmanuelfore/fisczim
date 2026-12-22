@@ -5698,7 +5698,7 @@ export async function registerRoutes(
       const updateData: any = {
         currentFiscalDayNo: status.lastFiscalDayNo,
         lastFiscalDayStatus: status.fiscalDayStatus,
-        fiscalDayOpen: status.fiscalDayStatus === 'FiscalDayOpened'
+        fiscalDayOpen: ['FiscalDayOpened', 'FiscalDayCloseFailed', 'FiscalDayCloseInitiated'].includes(status.fiscalDayStatus)
       };
 
       if (status.lastReceiptGlobalNo !== undefined && status.lastReceiptGlobalNo > (company.lastReceiptGlobalNo || 0)) {
@@ -5952,7 +5952,7 @@ export async function registerRoutes(
           await storage.updateCompany(companyId, {
             currentFiscalDayNo: statusRes.lastFiscalDayNo,
             lastFiscalDayStatus: statusRes.fiscalDayStatus,
-            fiscalDayOpen: statusRes.fiscalDayStatus === 'FiscalDayOpened'
+            fiscalDayOpen: ['FiscalDayOpened', 'FiscalDayCloseFailed', 'FiscalDayCloseInitiated'].includes(statusRes.fiscalDayStatus)
           });
 
         } catch (e: any) {

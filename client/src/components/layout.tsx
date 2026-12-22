@@ -77,6 +77,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { createContext, useCallback, useContext, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { FestiveLights } from "@/components/festive";
 import { resolveMediaUrl } from "@/lib/media";
 import { useI18n } from "@/lib/i18n";
 import { BranchSwitcher } from "./branch-switcher";
@@ -1480,6 +1481,7 @@ function WorkspaceShell({
               isSidebarCollapsed ? "px-3 justify-center" : "px-4",
             )}
           >
+            <FestiveLights id="festive-lights-sidebar" />
             <div
               className={cn(
                 "flex items-center gap-2 transition-all w-full",

@@ -722,4 +722,38 @@ html {
   contain-intrinsic-size: auto none auto 120px;
 }
 
+/* Christmas decoration (components/festive.tsx) */
+.festive-flake {
+  position: absolute;
+  top: -12px;
+  border-radius: 9999px;
+  background: #bfdbfe;
+  opacity: 0.75;
+  display: none;
+}
 
+@media (prefers-reduced-motion: no-preference) {
+  .festive-bulb {
+    animation: festive-glow 3.6s ease-in-out infinite;
+  }
+
+  .festive-flake {
+    display: block;
+    animation: festive-fall linear infinite;
+  }
+}
+
+@keyframes festive-glow {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes festive-fall {
+  50% {
+    transform: translate3d(14px, 52vh, 0);
+  }
+  to {
+    transform: translate3d(0, 105vh, 0);
+  }
+}

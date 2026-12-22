@@ -17,6 +17,7 @@ type UserLike = {
   id?: string | null;
   email?: string | null;
   isSuperAdmin?: boolean | null;
+  canAccessRestricted?: boolean | null;
 };
 
 export type CompanyScopedRequest = Request & {
@@ -32,13 +33,6 @@ export interface CompanyAuthStorage {
   getCompanies(userId: string): Promise<CompanyMembership[]>;
 }
 
-// Removed: hardcoded Base64 email check — use isSuperAdmin role instead
-const SYSTEM_ADMIN_ONLY_COMPANIES = new Set([
-  "goosehill trading",
-  "glorious tire services",
-  "spares arena",
-]);
-
 const API_KEY_PATH_ALLOWLIST = [
   /^\/api\/v1(?:\/|$)/,
   /^\/api\/zimra(?:\/|$)/,
@@ -50,12 +44,6 @@ const API_KEY_PATH_ALLOWLIST = [
 
 function normalizePath(req: Pick<Request, "originalUrl" | "path">): string {
   return String(req.originalUrl || req.path || "").split("?")[0];
-}
-
-// Deprecated: use user.isSuperAdmin instead of email-based check
-export function isSystemAdminEmail(email?: string | null): boolean {
-  if (!email) return false;
-  return email.trim().toLowerCase() === "admin@zimra.co.zw";
 }
 
 function extractCompanyPathSegment(req: Pick<Request, "originalUrl" | "path">): string | undefined {
@@ -138,17 +126,10 @@ export async function checkCompanyAccess(
   if (!user) return false;
 
   if (user.isSuperAdmin) {
-    if (isSystemAdminEmail(user.email)) return true;
+    if (user.canAccessRestricted === true) return true;
 
     const company = await storage.getCompany(companyId);
-    if (!company || company.cfg1 === false) return false;
-
-    const companyName = (company.name || "").toLowerCase();
-    const tradingName = (company.tradingName || "").toLowerCase();
-    return !(
-      SYSTEM_ADMIN_ONLY_COMPANIES.has(companyName) ||
-      SYSTEM_ADMIN_ONLY_COMPANIES.has(tradingName)
-    );
+    return Boolean(company && company.cfg1 !== false);
   }
 
   if (!user.id) return false;

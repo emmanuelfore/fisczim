@@ -27,7 +27,7 @@ export default function SystemConfigPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const isSystemAdmin =
-    btoa(String(user?.email || "").toLowerCase()) === "YWRtaW5AemltcmEuY28uenc=";
+    Boolean((user as any)?.canAccessRestricted);
 
   const companiesQuery = useQuery<CompanyVisibility[]>({
     queryKey: ["system-c-cfg-mx"],

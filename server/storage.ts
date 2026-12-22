@@ -1020,7 +1020,7 @@ export class DatabaseStorage implements IStorage {
   async getCompanies(userId: string, knownUser?: User | null, view?: "summary"): Promise<CompanyListEntry[]> {
     const user = knownUser ?? await this.getUser(userId);
     const columns = view === "summary" ? companyListColumns : getTableColumns(companies);
-    const isSystemAdmin = user?.email ? Buffer.from(String(user.email).toLowerCase()).toString('base64') === "YWRtaW5AemltcmEuY28uenc=" : false;
+    const isSystemAdmin = Boolean((user as any)?.canAccessRestricted);
     console.log(`[STORAGE] getCompanies for user: ${userId}, email: ${user?.email}, isSuper: ${user?.isSuperAdmin}, isSystemAdmin: ${isSystemAdmin}`);
 
     if (user?.isSuperAdmin) {
@@ -1040,15 +1040,8 @@ export class DatabaseStorage implements IStorage {
         });
       }
 
-      // Only the system admin may see these restricted companies.
       if (!isSystemAdmin) {
-        const systemAdminOnlyCompanies = new Set(['goosehill trading', 'glorious tire services', 'spares arena']);
-        allCompanies = allCompanies.filter(c => {
-          const companyName = (c.name || "").toLowerCase();
-          const tradingName = (c.tradingName || "").toLowerCase();
-          const isSystemOnly = systemAdminOnlyCompanies.has(companyName) || systemAdminOnlyCompanies.has(tradingName);
-          return !isSystemOnly && c.cfg1 !== false;
-        });
+        allCompanies = allCompanies.filter((c) => c.cfg1 !== false);
       }
 
       console.log(`[STORAGE] Superuser ${userId} found ${allCompanies.length} accessible companies`);

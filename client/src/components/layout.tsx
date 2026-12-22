@@ -306,7 +306,7 @@ function WorkspaceShell({
     : activeRole
       ? String(activeRole).charAt(0).toUpperCase() + String(activeRole).slice(1)
       : "User";
-  const isSystemAdmin = btoa(String(user?.email || "").toLowerCase()) === "YWRtaW5AemltcmEuY28uenc=";
+  const isSystemAdmin = Boolean((user as any)?.canAccessRestricted);
   const workspaceSidebar = (section: WorkspaceSection, icon: NavItem["icon"]) => {
     const { label, pages } = workspaceSections[section];
     const landing = pages.find(([, href]) => canAccessPath(href));

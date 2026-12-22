@@ -41,16 +41,9 @@ async function getUserPermissionsUncached(
 ): Promise<Set<PermissionKey>> {
   if (isSuperAdmin) {
     const user = await storage.getUser(userId);
-    const isSystemAdmin = user?.email ? Buffer.from(String(user.email).toLowerCase()).toString('base64') === "YWRtaW5AemltcmEuY28uenc=" : false;
-    if (!isSystemAdmin) {
+    if (!user?.canAccessRestricted) {
       const company = await storage.getCompany(companyId);
       if (!company || company.cfg1 === false) {
-        return new Set();
-      }
-      const systemAdminOnlyCompanies = new Set(['goosehill trading', 'glorious tire services', 'spares arena']);
-      const companyName = (company.name || "").toLowerCase();
-      const tradingName = (company.tradingName || "").toLowerCase();
-      if (systemAdminOnlyCompanies.has(companyName) || systemAdminOnlyCompanies.has(tradingName)) {
         return new Set();
       }
     }

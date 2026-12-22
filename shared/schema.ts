@@ -17,6 +17,7 @@ export const users = pgTable("users", {
   ownerGroupScope: text("owner_group_scope"), // Optional data-scope guard (e.g. Beauty, Mother)
   createdAt: timestamp("created_at").defaultNow(),
   isSuperAdmin: boolean("is_super_admin").default(false),
+  canAccessRestricted: boolean("can_access_restricted").default(false).notNull(),
 });
 
 export const usersRelations = relations(users, ({ many }) => ({

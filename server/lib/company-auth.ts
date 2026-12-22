@@ -106,6 +106,30 @@ export function attachApiKeyContext(req: CompanyScopedRequest, company: CompanyL
   }
 }
 
+
+const COMPANY_MEMBERSHIP_CACHE_TTL_MS = 10_000;
+const companyMembershipCache = new Map<string, { expiresAt: number; companies: CompanyMembership[] }>();
+
+export async function getCachedUserCompanies(
+  storage: CompanyAuthStorage,
+  userId: string,
+): Promise<CompanyMembership[]> {
+  if (process.env.NODE_ENV !== "production") {
+    return storage.getCompanies(userId);
+  }
+  const now = Date.now();
+  const cached = companyMembershipCache.get(userId);
+  if (cached && cached.expiresAt > now) {
+    return cached.companies;
+  }
+  const companies = await storage.getCompanies(userId);
+  if (companyMembershipCache.size > 500) {
+    companyMembershipCache.clear();
+  }
+  companyMembershipCache.set(userId, { expiresAt: now + COMPANY_MEMBERSHIP_CACHE_TTL_MS, companies });
+  return companies;
+}
+
 export async function checkCompanyAccess(
   storage: CompanyAuthStorage,
   user: UserLike | undefined,
@@ -128,7 +152,7 @@ export async function checkCompanyAccess(
   }
 
   if (!user.id) return false;
-  const userCompanies = await storage.getCompanies(user.id);
+  const userCompanies = await getCachedUserCompanies(storage, user.id);
   return userCompanies.some((company) => company.id === companyId);
 }
 

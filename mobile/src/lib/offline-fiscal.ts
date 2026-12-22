@@ -6,6 +6,7 @@ import {
 } from "./fiscalStorage";
 import { generateOfflineFiscalData, resolveTaxCode } from "./fiscalization-offline";
 import { buildZimraReceiptQrUrl } from "../../../shared/zimra-receipt-qr";
+import { prepareCanonicalReceiptTaxes } from "../../../shared/zimra-offline-payload";
 
 export async function processOfflineFiscalization(
   companyId: number,
@@ -31,37 +32,19 @@ export async function processOfflineFiscalization(
       const dateLocal = new Date(dateObj.getTime() - (dateObj.getTimezoneOffset() * 60000));
       const receiptDate = dateLocal.toISOString().slice(0, 19);
 
-      const taxesMap = new Map<number, any>();
-      let total = 0;
+      const { receiptTaxes, receiptTotal } = prepareCanonicalReceiptTaxes(
+        invoiceData.items || [],
+        taxInclusive,
+        (zimraConfig as any).applicableTaxes,
+      );
 
-      for (const item of invoiceData.items || []) {
-        const taxId = item.taxTypeId || 1;
-        const taxRate = Number(item.taxRate || 0);
-        const lineTotal = Number(item.lineTotal || (Number(item.price || item.unitPrice || 0) * Number(item.quantity || 1)));
-        const taxAmount = taxInclusive
-          ? Number((lineTotal - (lineTotal / (1 + (taxRate / 100)))).toFixed(2))
-          : Number((lineTotal * (taxRate / 100)).toFixed(2));
-        const salesWithTax = taxInclusive ? lineTotal : Number((lineTotal + taxAmount).toFixed(2));
-
-        total += salesWithTax;
-
-        if (!taxesMap.has(taxId)) {
-          taxesMap.set(taxId, { taxID: taxId, taxCode: resolveTaxCode(taxId), taxPercent: taxRate, taxAmount: 0, salesAmountWithTax: 0 });
-        }
-        const t = taxesMap.get(taxId);
-        t.taxAmount = Number((t.taxAmount + taxAmount).toFixed(2));
-        t.salesAmountWithTax = Number((t.salesAmountWithTax + salesWithTax).toFixed(2));
-      }
-
-      const receiptTotal = invoiceData.total ? Number(invoiceData.total) : Number(total.toFixed(2));
-
-      const receiptDataParams = {
+            const receiptDataParams = {
         receiptType: "FISCALINVOICE",
         receiptCurrency: currencyCode,
         receiptGlobalNo: nextGlobalNo,
         receiptDate: receiptDate,
         receiptTotal: receiptTotal,
-        receiptTaxes: Array.from(taxesMap.values()),
+        receiptTaxes,
       };
 
       const offlineSig = generateOfflineFiscalData({

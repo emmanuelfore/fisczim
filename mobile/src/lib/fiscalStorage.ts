@@ -124,6 +124,7 @@ export async function refreshOfflineFiscalCache(companyId: number): Promise<{
           qrUrl: ctx.qrUrl,
           currentFiscalDayNo: ctx.currentFiscalDayNo,
           zimraEnvironment: ctx.zimraEnvironment,
+          applicableTaxes: ctx.applicableTaxes || [],
         };
         await cacheZimraConfig(companyId, config);
         // Pre-warm RSA key cache so first checkout is instant

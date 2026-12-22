@@ -1,3 +1,4 @@
+import { buildCanonicalReceiptSignatureInput, resolveReceiptTaxCode } from "@shared/zimra-offline-payload";
 /**
  * Desktop / Web POS — local fiscal signing WITHOUT node-forge.
  *
@@ -367,40 +368,26 @@ export function resolveTaxCode(taxID: number): string {
 export async function generateOfflineFiscalData(params: {
     receiptData: any; // Prepared receipt data matching ZIMRA spec format
     previousReceiptHash: string | null;
-    deviceId: string;
+    deviceId: string | number;
     privateKeyPem: string;
 }) {
     const { receiptData, previousReceiptHash, deviceId, privateKeyPem } = params;
 
-    // "Taxes are ordered by taxID in ascending order and taxCode in alphabetical order"
-    const sortedTaxes = [...(receiptData.receiptTaxes || [])].sort((a, b) => {
-        if (a.taxID !== b.taxID) return a.taxID - b.taxID;
-        return (a.taxCode || '').localeCompare(b.taxCode || '');
+    const normalizedTaxes = (receiptData.receiptTaxes || []).map((t: any) => ({
+        ...t,
+        taxCode: t.taxCode || resolveReceiptTaxCode(t.taxID),
+    }));
+
+    const stringToSign = buildCanonicalReceiptSignatureInput({
+        deviceId,
+        receiptType: receiptData.receiptType,
+        receiptCurrency: receiptData.receiptCurrency,
+        receiptGlobalNo: receiptData.receiptGlobalNo,
+        receiptDate: receiptData.receiptDate,
+        receiptTotal: receiptData.receiptTotal,
+        receiptTaxes: normalizedTaxes,
+        previousReceiptHash,
     });
-
-    const concatenatedTaxes = sortedTaxes.map(t => {
-        let percentStr = "";
-        if (t.taxID !== 1 && t.taxPercent !== undefined && t.taxPercent !== null) {
-            percentStr = t.taxPercent.toFixed(2);
-        }
-        const amount = Math.round(t.taxAmount * 100);
-        const sales = Math.round(t.salesAmountWithTax * 100);
-        // ZIMRA spec 13.2.1: taxCode || taxPercent || taxAmount || salesAmountWithTax.
-        // The server always assigns a taxCode to the payload taxes, so ZIMRA
-        // recomputes the canonical hash WITH the taxCode.
-        return `${t.taxCode || resolveTaxCode(t.taxID)}${percentStr}${amount}${sales}`;
-    }).join('');
-
-    const rType = receiptData.receiptType.toUpperCase();
-    const rCurr = receiptData.receiptCurrency.toUpperCase();
-    const rGlobal = receiptData.receiptGlobalNo;
-    const rDate = receiptData.receiptDate;
-    const rTotal = Math.round(receiptData.receiptTotal * 100);
-
-    let stringToSign = `${deviceId}${rType}${rCurr}${rGlobal}${rDate}${rTotal}${concatenatedTaxes}`;
-    if (previousReceiptHash) {
-        stringToSign += previousReceiptHash;
-    }
 
     const hash = getHash(stringToSign);
     const signature = await signDataAsync(stringToSign, privateKeyPem);

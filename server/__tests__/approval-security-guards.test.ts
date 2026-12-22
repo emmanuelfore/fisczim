@@ -92,6 +92,7 @@ vi.mock("../storage.js", () => ({
 
 vi.mock("../lib/departmental.js", () => ({
   requireDepartmentalDimensions: vi.fn(async () => null),
+  resolveDepartmentalDimensions: vi.fn(async () => null),
   resolveInvoiceAnalytics: vi.fn(async () => null),
 }));
 

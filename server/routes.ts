@@ -1615,12 +1615,37 @@ export async function registerRoutes(
           ? { ...company, ...branch }
           : company;
 
+      const userCompaniesForCtx = req.user?.id ? await storage.getCompanies(req.user.id) : [];
+      const userRoleForCtx = userCompaniesForCtx.find((c: any) => c.id === companyId)?.role;
+      const canAccessSigningKey = Boolean(
+        req.user?.isSuperAdmin ||
+        userRoleForCtx === "owner" ||
+        userRoleForCtx === "admin" ||
+        userRoleForCtx === "manager"
+      );
+
+      let applicableTaxes: Array<{ taxID: number; taxName: string; taxPercent: number }> = [];
+      try {
+        const companyTaxRows = await storage.getTaxTypes(companyId);
+        applicableTaxes = (companyTaxRows || [])
+          .filter((t: any) => t.fdmsTaxId != null || t.id != null)
+          .map((t: any) => ({
+            taxID: Number(t.fdmsTaxId ?? t.id),
+            taxName: String(t.name || ""),
+            taxPercent: Number(t.rate ?? 0),
+          }));
+      } catch {
+        applicableTaxes = [];
+      }
+
       res.json({
         fdmsDeviceId: contextSource.fdmsDeviceId,
         fdmsDeviceSerialNo: contextSource.fdmsDeviceSerialNo,
-        // Included for offline invoice signing on mobile devices
-        zimraPrivateKey: contextSource.zimraPrivateKey ?? null,
-        zimraCertificate: contextSource.zimraCertificate ?? null,
+        // Restricted to owner/admin/manager/superadmin so low-privilege members cannot exfiltrate signing keys.
+        zimraPrivateKey: canAccessSigningKey ? (contextSource.zimraPrivateKey ?? null) : null,
+        zimraCertificate: canAccessSigningKey ? (contextSource.zimraCertificate ?? null) : null,
+        offlineSigningAllowed: canAccessSigningKey,
+        applicableTaxes,
         zimraEnvironment: contextSource.zimraEnvironment,
         currentFiscalDayNo: contextSource.currentFiscalDayNo,
         fiscalDayOpen: contextSource.fiscalDayOpen,
@@ -10348,100 +10373,6 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/companies/:companyId/inventory/transfers", requireAuthOrApiKey, async (req, res) => {
-    try {
-      const companyId = Number(req.params.companyId);
-      const status = typeof req.query.status === "string" ? req.query.status : undefined;
-      const filters = [eq(stockTransfers.companyId, companyId)];
-      if (status && status !== "all") filters.push(eq(stockTransfers.status, status));
-      const companyBranches = await storage.getBranches(companyId);
-      const branchNameById = new Map(companyBranches.map((branch) => [branch.id, branch.name]));
-      const companyLocations = await db.transaction(async (tx) =>
-        ensureCompanyInventoryLocations(tx, companyId),
-      );
-      const locationById = new Map(companyLocations.map((location: any) => [location.id, location]));
-
-      const rows = await db
-        .select({
-          transfer: stockTransfers,
-          itemId: stockTransferItems.id,
-          productId: stockTransferItems.productId,
-          productName: products.name,
-          productSku: products.sku,
-          quantity: stockTransferItems.quantity,
-          quantityReceived: stockTransferItems.quantityReceived,
-          quantityDamaged: stockTransferItems.quantityDamaged,
-          quantityLost: stockTransferItems.quantityLost,
-          unitCost: stockTransferItems.unitCost,
-          batchNumber: stockTransferItems.batchNumber,
-          expiryDate: stockTransferItems.expiryDate,
-        })
-        .from(stockTransfers)
-        .leftJoin(stockTransferItems, eq(stockTransferItems.transferId, stockTransfers.id))
-        .leftJoin(products, eq(products.id, stockTransferItems.productId))
-        .where(and(...filters))
-        .orderBy(desc(stockTransfers.createdAt), asc(stockTransferItems.id));
-
-      const grouped = new Map<number, any>();
-      for (const row of rows) {
-        if (!grouped.has(row.transfer.id)) {
-          const fromLocation = row.transfer.fromLocationId ? locationById.get(row.transfer.fromLocationId) : null;
-          const toLocation = row.transfer.toLocationId ? locationById.get(row.transfer.toLocationId) : null;
-          grouped.set(row.transfer.id, {
-            ...row.transfer,
-            fromLocationName: fromLocation
-              ? locationDisplayName(fromLocation)
-              : row.transfer.fromBranchId
-                ? branchNameById.get(row.transfer.fromBranchId) || `Branch ${row.transfer.fromBranchId}`
-                : "Main Warehouse",
-            toLocationName: toLocation
-              ? locationDisplayName(toLocation)
-              : row.transfer.toBranchId
-                ? branchNameById.get(row.transfer.toBranchId) || `Branch ${row.transfer.toBranchId}`
-                : "Main Warehouse",
-            lineCount: 0,
-            totalQuantity: 0,
-            items: [],
-          });
-        }
-        if (row.itemId) {
-          const transfer = grouped.get(row.transfer.id);
-          const qty = Number(row.quantity || 0);
-          transfer.lineCount += 1;
-          transfer.totalQuantity += qty;
-          transfer.items.push({
-            id: row.itemId,
-            productId: row.productId,
-            productName: row.productName || `Product ${row.productId}`,
-            sku: row.productSku || "",
-            quantity: qty,
-            quantityReceived: row.quantityReceived === null ? null : Number(row.quantityReceived || 0),
-            quantityDamaged: Number(row.quantityDamaged || 0),
-            quantityLost: Number(row.quantityLost || 0),
-            unitCost: Number(row.unitCost || 0),
-            batchNumber: row.batchNumber || "",
-            expiryDate: row.expiryDate ? row.expiryDate.toISOString() : null,
-          });
-        }
-      }
-
-      res.json(Array.from(grouped.values()));
-    } catch (error: any) {
-      res.status(500).json({ message: error.message || "Failed to fetch stock transfers" });
-    }
-  });
-
-  /** Transfer workflow permissions. Approval always needs a human approver. */
-  const assertTransferPermission = async (req: any, companyId: number, action: "create" | "approve" | "dispatch" | "receive" | "cancel"): Promise<boolean> => {
-    if (req.apiKeyCompanyId) return action !== "approve" && Number(req.apiKeyCompanyId) === companyId;
-    const userId = req.user?.id;
-    if (!userId) return false;
-    if (req.user?.isSuperAdmin) return true;
-    if (!(await userHasPermission(userId, companyId, "stock.transfer"))) return false;
-    if (action === "approve" && !(await userHasPermission(userId, companyId, "stock.adjust.approve"))) return false;
-    return true;
-  };
-
   app.post("/api/companies/:companyId/inventory/transfers", requireAuthOrApiKey, async (req, res) => {
     try {
       const idempotencyKey = await sendIdempotentHit(req, res);
@@ -15901,7 +15832,16 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/companies/:companyId/auth/verify-manager-pin", requireAuthOrApiKey, async (req, res) => {
+  const managerPinLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req: any) => `${req.user?.id || req.ip}:${req.params.companyId || ""}`,
+    message: { authorized: false, message: "Too many PIN verification attempts. Please try again later." },
+  });
+
+  app.post("/api/companies/:companyId/auth/verify-manager-pin", requireAuthOrApiKey, managerPinLimiter, async (req, res) => {
     try {
       const { companyId } = req.params;
       const { pin } = req.body;
@@ -15936,6 +15876,16 @@ export async function registerRoutes(
     try {
       const companyId = parseInt(req.params.companyId);
       const users = await storage.getCompanyUsers(companyId);
+      const requester = users.find((u: any) => u.id === (req.user as any)?.id);
+      const isAllowed = Boolean(
+        (req.user as any)?.isSuperAdmin ||
+        requester?.role === "owner" ||
+        requester?.role === "admin" ||
+        requester?.role === "manager"
+      );
+      if (!isAllowed) {
+        return res.status(403).json({ message: "Forbidden: Manager or admin access required" });
+      }
       const managers = users.filter((u: any) => u.role === 'admin' || u.role === 'owner');
 
       const hashes = managers
@@ -16532,13 +16482,21 @@ export async function registerRoutes(
 
       let sales = await storage.getPosSales(companyId, startDate, endDate, cashierId, undefined, undefined, undefined, undefined, ownerGroup);
 
-      if (req.query.includeItems === 'true') {
-        const enrichedSales = [];
-        for (const sale of sales) {
-          const invoiceData = await storage.getInvoice(sale.id);
-          enrichedSales.push({ ...sale, items: invoiceData?.items || [] });
+      if (req.query.includeItems === 'true' && sales.length > 0) {
+        const saleIds = sales.map((s: any) => s.id).filter((id: any) => Number.isInteger(Number(id)));
+        const itemsByInvoice = new Map<number, any[]>();
+        if (saleIds.length > 0) {
+          const allItems = await db
+            .select()
+            .from(invoiceItems)
+            .where(inArray(invoiceItems.invoiceId, saleIds));
+          for (const item of allItems) {
+            const list = itemsByInvoice.get(item.invoiceId) || [];
+            list.push(item);
+            itemsByInvoice.set(item.invoiceId, list);
+          }
         }
-        sales = enrichedSales;
+        sales = sales.map((sale: any) => ({ ...sale, items: itemsByInvoice.get(sale.id) || [] }));
       }
 
       res.json(sales);

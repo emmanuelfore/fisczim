@@ -680,16 +680,30 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
                     }
                     throw new Error(`Fiscal Day Closed. Automatic opening failed: ${openErr.message}`);
                 }
+            } else if (statusStr === 'fiscaldaycloseinitiated') {
+                // ZIMRA is actively closing this day — keep fiscalDayOpen = true so nothing
+                // prematurely calls OpenDay (422 FISC01), and let the worker retry cleanly.
+                if (!fiscalState.fiscalDayOpen || fiscalState.lastFiscalDayStatus !== status.fiscalDayStatus) {
+                    const updateData = {
+                        fiscalDayOpen: true,
+                        currentFiscalDayNo: status.lastFiscalDayNo,
+                        lastFiscalDayStatus: status.fiscalDayStatus,
+                    };
+                    await persistFiscalState(updateData);
+                    fiscalConfig = { ...fiscalConfig, ...updateData };
+                }
+                throw new Error("Fiscal day close is still in progress on ZIMRA. Will retry once closed.");
             } else if (statusStr === 'fiscaldayopened' || statusStr === 'fiscaldayclosefailed') {
-                // Day is open (or close failed) — continue fiscalizing on it. Do NOT close it proactively.
+                // Day is open (or close failed) — continue fiscalizing on it. Do NOT mark it closed.
                 vLog(`[ZIMRA] Day status: ${status.fiscalDayStatus}. Continuing to fiscalize on current day.`);
-                if (!fiscalState.fiscalDayOpen) {
+                if (!fiscalState.fiscalDayOpen || fiscalState.lastFiscalDayStatus !== status.fiscalDayStatus) {
                     const updateData = {
                         fiscalDayOpen: true,
                         currentFiscalDayNo: status.lastFiscalDayNo,
                         lastFiscalDayStatus: status.fiscalDayStatus
                     };
                     await persistFiscalState(updateData);
+                    fiscalConfig = { ...fiscalConfig, ...updateData };
                 }
             } else {
                 console.warn(`[ZIMRA] Unknown day status: ${status.fiscalDayStatus}. Proceeding with caution.`);

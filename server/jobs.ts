@@ -392,16 +392,26 @@ export async function closeAllFiscalDays() {
                         results.successfulClosures++;
                     }
                 } else {
-                    console.log(`[Job] Day for ${company.name} is already ${status.fiscalDayStatus}.`);
-                    if (company.fiscalDayOpen) {
-                        const isCloseFailed = status.fiscalDayStatus === 'FiscalDayCloseFailed';
+                    console.log(`[Job] Day for ${company.name} is ${status.fiscalDayStatus}.`);
+                    const normalizedStatus = String(status.fiscalDayStatus || '').toLowerCase();
+                    // Only FiscalDayClosed means the day is actually closed on ZIMRA.
+                    // FiscalDayCloseFailed, FiscalDayCloseInitiated, and FiscalDayOpened
+                    // MUST keep fiscalDayOpen = true so OpenDay is not called prematurely (422 FISC01).
+                    const stillOpen =
+                        normalizedStatus === 'fiscaldayclosefailed' ||
+                        normalizedStatus === 'fiscaldaycloseinitiated' ||
+                        normalizedStatus === 'fiscaldayopened';
+                    if (company.fiscalDayOpen !== stillOpen || company.lastFiscalDayStatus !== status.fiscalDayStatus) {
                         await storage.updateCompany(company.id, {
-                            fiscalDayOpen: isCloseFailed,
+                            fiscalDayOpen: stillOpen,
                             lastFiscalDayStatus: status.fiscalDayStatus
                         });
-                        companyResult.status = isCloseFailed ? 'close_failed' : 'already_closed';
-                        if (isCloseFailed) results.closeFailed++;
-                        else results.alreadyClosed++;
+                    }
+                    if (normalizedStatus === 'fiscaldayclosefailed') {
+                        companyResult.status = 'close_failed';
+                        results.closeFailed++;
+                    } else if (normalizedStatus === 'fiscaldaycloseinitiated') {
+                        companyResult.status = 'close_in_progress';
                     } else {
                         companyResult.status = 'already_closed';
                         results.alreadyClosed++;

@@ -10190,44 +10190,48 @@ export class DatabaseStorage implements IStorage {
     if (date) entriesFilters.push(lte(journalEntries.entryDate, throughEndOfDay(date)));
 
     const allAccounts = await db.select().from(accounts).where(and(...filters));
-    const result = [];
-
-    for (const acc of allAccounts) {
-      const entries = await db.select({
-        type: ledgerEntries.type,
-        amount: sql<string>`coalesce(${ledgerEntries.baseAmount}, ${ledgerEntries.amount})`,
+    const totalsRows = await db
+      .select({
+        accountId: ledgerEntries.accountId,
+        debitMovement: sql<string>`coalesce(sum(CASE WHEN ${ledgerEntries.type} = 'DEBIT' THEN coalesce(${ledgerEntries.baseAmount}, ${ledgerEntries.amount}) ELSE 0 END), 0)`,
+        creditMovement: sql<string>`coalesce(sum(CASE WHEN ${ledgerEntries.type} = 'CREDIT' THEN coalesce(${ledgerEntries.baseAmount}, ${ledgerEntries.amount}) ELSE 0 END), 0)`,
       })
       .from(ledgerEntries)
       .innerJoin(journalEntries, eq(ledgerEntries.journalEntryId, journalEntries.id))
-      .where(and(eq(ledgerEntries.accountId, acc.id), ...entriesFilters));
+      .where(and(...entriesFilters))
+      .groupBy(ledgerEntries.accountId);
 
-      let debitMovement = 0;
-      let creditMovement = 0;
-      entries.forEach(e => {
-        if (e.type === 'DEBIT') debitMovement += Number(e.amount);
-        else creditMovement += Number(e.amount);
+    const totalsByAccount = new Map<number, { debitMovement: number; creditMovement: number }>();
+    for (const row of totalsRows) {
+      totalsByAccount.set(Number(row.accountId), {
+        debitMovement: this.roundMoney(Number(row.debitMovement || 0)),
+        creditMovement: this.roundMoney(Number(row.creditMovement || 0)),
       });
-      debitMovement = this.roundMoney(debitMovement);
-      creditMovement = this.roundMoney(creditMovement);
+    }
+
+    const result = [];
+    for (const acc of allAccounts) {
+      const totals = totalsByAccount.get(Number(acc.id));
+      if (!totals) continue;
+      const { debitMovement, creditMovement } = totals;
+      if (debitMovement === 0 && creditMovement === 0) continue;
 
       const signedBalance = this.roundMoney(debitMovement - creditMovement);
       const debit = signedBalance > 0 ? signedBalance : 0;
       const credit = signedBalance < 0 ? Math.abs(signedBalance) : 0;
 
-      if (debitMovement !== 0 || creditMovement !== 0) {
-        result.push({
-          accountId: acc.id,
-          accountCode: acc.code,
-          accountName: acc.name,
-          accountType: acc.type,
-          accountCategory: acc.category,
-          debit,
-          credit,
-          balance: signedBalance,
-          debitMovement,
-          creditMovement
-        });
-      }
+      result.push({
+        accountId: acc.id,
+        accountCode: acc.code,
+        accountName: acc.name,
+        accountType: acc.type,
+        accountCategory: acc.category,
+        debit,
+        credit,
+        balance: signedBalance,
+        debitMovement,
+        creditMovement
+      });
     }
     return result;
   }

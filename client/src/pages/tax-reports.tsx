@@ -83,21 +83,22 @@ export default function TaxReportsPage() {
     enabled: !!companyId,
   });
 
-  // Calculations
-  const vatStandard =
-    sales?.reduce((acc: number, inv: any) => {
-      // Simple logic: assume if taxRate > 0 and it's not some other special rate, it's standard.
-      // In a real app, we'd check taxTypeId or zimraCode.
-      // For now, assume anything with 15% is standard.
-      return acc + Number(inv.taxAmount);
-    }, 0) || 0;
+  // Normalize sales rows (guards against empty/non-array payloads)
+  const salesRows: any[] = Array.isArray(sales) ? sales : Array.isArray((sales as any)?.rows) ? (sales as any).rows : [];
 
-  const totalSales =
-    sales?.reduce((acc: number, inv: any) => acc + Number(inv.total), 0) || 0;
+  const vatStandard = salesRows.reduce(
+    (acc: number, inv: any) => acc + Number(inv.taxAmount ?? inv.tax_amount ?? 0),
+    0,
+  );
+
+  const totalSales = salesRows.reduce(
+    (acc: number, inv: any) => acc + Number(inv.total ?? 0),
+    0,
+  );
 
   // Fiscal Status Distribution
   const fiscalStatusData =
-    sales?.reduce((acc: any, inv: any) => {
+    salesRows.reduce((acc: any, inv: any) => {
       const status = inv.validationStatus || "pending";
       acc[status] = (acc[status] || 0) + 1;
       return acc;

@@ -644,11 +644,18 @@ export async function registerRoutes(
       ? { ...quotationData, discountAmount: quotationData.discountAmount }
       : quotationData;
     const company = await storage.getCompany(companyId);
+    const priceExchangeRate = await getInvoicePriceExchangeRate(companyId, quotationData.currency || "USD");
     const computed = await computeInvoiceAmountsServer(companyId, rawItems, {
       taxInclusive: Boolean(quotationData.taxInclusive),
       vatRegistered: Boolean(company?.vatRegistered),
+      // Quotations support editable line prices (including products whose catalogue price is 0).
+      // All totals and tax rates are still strictly recomputed server-side.
+      allowManualPriceOverride: true,
+      preserveSubmittedUnitPrice: true,
+      priceExchangeRate,
       departmentId: quotationData.departmentId,
       customerId: quotationData.customerId,
+      asOf: quotationData.issueDate instanceof Date ? quotationData.issueDate : new Date(),
       declared,
     });
     const items = computed.items.map((item) => insertQuotationItemSchema.parse({

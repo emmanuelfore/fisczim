@@ -204,7 +204,11 @@ export default function Dashboard() {
   ].filter((c): c is string => Boolean(c))));
 
   const totalSalesByCurrency = (operationalMetrics?.totalRevenueByCurrency || {}) as CurrencyAmounts;
-  const vatCollectedByCurrency = invoices.reduce(
+  const excludedDashboardStatuses = new Set(["cancelled", "canceled", "void", "voided", "draft", "quote", "pending_approval", "rejected"]);
+  const activeDashboardInvoices = invoices.filter(
+    (inv) => !excludedDashboardStatuses.has(String(inv.status || "").toLowerCase()),
+  );
+  const vatCollectedByCurrency = activeDashboardInvoices.reduce(
     (acc, inv) => addCurrencyAmount(acc, inv.currency, (inv.transactionType === "CreditNote" ? -1 : 1) * Number(inv.taxAmount || 0)),
     {} as CurrencyAmounts,
   );

@@ -4035,44 +4035,39 @@ export class DatabaseStorage implements IStorage {
     const companyInvoices = await db.select().from(invoices).where(eq(invoices.companyId, companyId));
     const companyCustomers = await db.select().from(customers).where(eq(customers.companyId, companyId));
 
-    const totalRevenue = companyInvoices
-      .filter(i => (i.status === 'paid' || i.status === 'issued') && i.transactionType !== 'CreditNote')
-      .reduce((sum, inv) => {
-        // Normalize to base (USD) using the exchange rate at the time of invoice
-        const amount = Number(inv.total) / Number(inv.exchangeRate || 1);
-        return sum + amount;
-      }, 0);
+    const excludedStatuses = new Set(['cancelled', 'canceled', 'void', 'voided', 'draft', 'quote', 'pending_approval', 'rejected']);
+    const activeInvoices = companyInvoices.filter(
+      (i) => !excludedStatuses.has(String(i.status || '').toLowerCase())
+    );
 
-    const pendingAmount = companyInvoices
-      .filter(i => i.status === 'issued' && i.transactionType !== 'CreditNote')
-      .reduce((sum, inv) => {
-        const amount = Number(inv.total) / Number(inv.exchangeRate || 1);
-        return sum + amount;
-      }, 0);
+    const toBase = (inv: any, rawAmount: number) => {
+      const rate = Number(inv.exchangeRate || 1);
+      return Number.isFinite(rate) && rate > 0 ? rawAmount / rate : rawAmount;
+    };
 
-    // Subtract Credit Notes if any (though usually CNs are separate, let's be safe)
-    const totalCNs = companyInvoices
-      .filter(i => (i.status === 'paid' || i.status === 'issued') && i.transactionType === 'CreditNote')
-      .reduce((sum, inv) => {
-        const amount = Number(inv.total) / Number(inv.exchangeRate || 1);
-        return sum + amount;
-      }, 0);
+    let finalRevenue = 0;
+    let finalPending = 0;
+    let invoicesCount = 0;
 
-    // Calculate Pending Credit Notes (Issued but not paid/cancelled) to subtract from Pending Amount
-    const pendingCNs = companyInvoices
-      .filter(i => i.status === 'issued' && i.transactionType === 'CreditNote')
-      .reduce((sum, inv) => {
-        const amount = Number(inv.total) / Number(inv.exchangeRate || 1);
-        return sum + amount;
-      }, 0);
+    for (const inv of activeInvoices) {
+      const sign = inv.transactionType === 'CreditNote' ? -1 : 1;
+      const total = Math.abs(Number(inv.total || 0));
+      const paid = Math.min(total, Math.max(0, Number((inv as any).amountPaid || 0)));
+      const balance = Math.max(0, total - paid);
 
-    const finalRevenue = totalRevenue - totalCNs;
-    const finalPending = pendingAmount - pendingCNs;
+      finalRevenue += sign * toBase(inv, total);
+      if (String(inv.status || '').toLowerCase() !== 'paid' && balance > 0.005) {
+        finalPending += sign * toBase(inv, balance);
+      }
+      if (inv.transactionType !== 'CreditNote') {
+        invoicesCount++;
+      }
+    }
 
     return {
       totalRevenue: Math.round(finalRevenue * 100) / 100,
-      pendingAmount: Math.round(finalPending * 100) / 100,
-      invoicesCount: companyInvoices.filter(i => i.status !== 'cancelled' && i.status !== 'draft' && i.transactionType !== 'CreditNote').length,
+      pendingAmount: Math.round(Math.max(0, finalPending) * 100) / 100,
+      invoicesCount,
       customersCount: companyCustomers.length
     };
   }
@@ -4085,8 +4080,9 @@ export class DatabaseStorage implements IStorage {
 
     const dailyMap = new Map<string, number>();
 
+    const excludedRevStatuses = new Set(['cancelled', 'canceled', 'void', 'voided', 'draft', 'quote', 'pending_approval', 'rejected']);
     companyInvoices.forEach(inv => {
-      if ((inv.status === 'paid' || inv.status === 'issued') && inv.issueDate && new Date(inv.issueDate) >= cutoff) {
+      if (!excludedRevStatuses.has(String(inv.status || '').toLowerCase()) && inv.issueDate && new Date(inv.issueDate) >= cutoff) {
         const dateKey = new Date(inv.issueDate).toISOString().split('T')[0];
         // Normalize to base (USD)
         const amount = Number(inv.total) / Number(inv.exchangeRate || 1);
@@ -4101,7 +4097,8 @@ export class DatabaseStorage implements IStorage {
     });
 
     const result = Array.from(dailyMap.entries())
-      .map(([date, amount]) => ({ date, amount: Math.round(amount * 100) / 100 }))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, amount]) => ({ date, amount: Math.round(amount * 100) / 100 }));
     return result;
   }
 

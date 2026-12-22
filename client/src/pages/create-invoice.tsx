@@ -1956,7 +1956,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                     </div>
                   </div>
                   <div className="md:overflow-x-auto rounded-2xl border border-slate-200 bg-slate-50 md:bg-white">
-                    <Table aria-label="Invoice line items" className="block md:table md:min-w-[540px] md:table-fixed" data-mobile-cards="false">
+                    <Table aria-label={quotation ? "Quotation line items" : "Invoice line items"} className="block md:table md:min-w-[540px] md:table-fixed" data-mobile-cards="false">
                       <TableHeader className="hidden md:table-header-group bg-slate-50 border-b border-slate-100">
                         <TableRow className="hover:bg-slate-50">
                           <TableHead className="pl-4">
@@ -2570,7 +2570,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                     </div>
                     <div>
                       <h3 className="text-base font-semibold text-[var(--platform-navy,#0F172A)]">
-                        Invoice Summary
+                        {quotation ? "Quotation Summary" : "Invoice Summary"}
                       </h3>
                       <p className=" text-muted-foreground">
                         Live totals and {isQuotation ? "quotation" : "invoice"} readiness.

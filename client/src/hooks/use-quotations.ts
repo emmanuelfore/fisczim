@@ -14,6 +14,8 @@ export function useQuotations(companyId: number) {
             return await res.json();
         },
         enabled: !!companyId,
+        staleTime: 0,
+        refetchOnMount: "always",
     });
 }
 

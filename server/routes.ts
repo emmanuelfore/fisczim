@@ -3282,6 +3282,17 @@ export async function registerRoutes(
   });
 
   // --- Cost Centers ---
+  app.get("/api/companies/:companyId/departments", requireAuthOrApiKey, async (req, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const rows = await db.select().from(departments).where(eq(departments.companyId, companyId));
+      res.json(rows);
+    } catch (err: any) {
+      console.error("List Departments Error:", err);
+      res.status(500).json({ message: err.message || "Failed to list departments" });
+    }
+  });
+
   app.get("/api/companies/:companyId/cost-centers", requireAuthOrApiKey, async (req, res) => {
     const companyId = parseInt(req.params.companyId);
     if (isNaN(companyId)) return res.status(400).json({ message: "Invalid company ID" });

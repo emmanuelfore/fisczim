@@ -79,7 +79,7 @@ export function EditProductDialog({ product, trigger, children }: Props) {
   const { data: departments = [] } = useQuery<any[]>({
     queryKey: ["payroll-departments", product.companyId],
     queryFn: async () => {
-      const res = await apiFetch(`/api/v1/payroll/departments?companyId=${product.companyId}`);
+      const res = await apiFetch(`/api/companies/${product.companyId}/departments`);
       if (!res.ok) throw new Error("Failed to fetch departments");
       return res.json();
     },

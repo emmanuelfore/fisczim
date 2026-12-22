@@ -15,7 +15,7 @@ export function useDepartments(companyId: number) {
     queryKey: ["payroll-departments", companyId],
     queryFn: async () => {
       if (!companyId) return [];
-      const res = await apiFetch(`/api/v1/payroll/departments?companyId=${companyId}`);
+      const res = await apiFetch(`/api/companies/${companyId}/departments`);
       if (!res.ok) throw new Error("Failed to fetch departments");
       return res.json();
     },

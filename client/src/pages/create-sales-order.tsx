@@ -110,7 +110,7 @@ export default function CreateSalesOrderPage() {
   const { data: departments = [] } = useQuery<any[]>({
     queryKey: ["payroll-departments", companyId],
     queryFn: async () => {
-      const res = await apiFetch(`/api/v1/payroll/departments?companyId=${companyId}`);
+      const res = await apiFetch(`/api/companies/${companyId}/departments`);
       if (!res.ok) throw new Error("Failed to fetch departments");
       return res.json();
     },

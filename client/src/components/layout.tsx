@@ -558,27 +558,32 @@ function WorkspaceShell({
   ];
 
   const hrOnlyNavItems: NavItem[] = [
-    { icon: Briefcase, label: "HR Dashboard", href: "/hr" },
+    { icon: Briefcase, label: "Overview", href: "/hr" },
     {
       icon: FileSpreadsheet,
       label: "Payroll",
       children: [
         { icon: FileSpreadsheet, label: "Payroll Processing", href: "/hr/payroll" },
-        { icon: FileText, label: "Statutory Reports", href: "/hr/reports/zimra" },
-        { icon: Coins, label: "Statutory Remittances", href: "/hr/reports/remittances" },
+
       ],
     },
+    { icon: Users, label: "Staff", href: "/hr/employees" },
     {
       icon: Users,
       label: "People",
       children: [
-        { icon: Users, label: "Employees", href: "/hr/employees" },
         { icon: Target, label: "Positions & Vacancies", href: "/hr/positions" },
         { icon: CalendarDays, label: "Leave", href: "/hr/leave" },
         { icon: CreditCard, label: "Loans & Advances", href: "/hr/loans" },
         { icon: ClipboardCheck, label: "Procedures & Sign-offs", href: "/hr/sop" },
       ],
     },
+    { icon: BarChart3, label: "Reports", children: [
+      { icon: BarChart3, label: "Report Library", href: "/hr/reports" },
+      { icon: FileSpreadsheet, label: "Report Builder", href: "/hr/reports/builder" },
+      { icon: FileText, label: "Statutory Returns", href: "/hr/reports/zimra" },
+      { icon: Coins, label: "Remittances", href: "/hr/reports/remittances" },
+    ] },
     { icon: Settings, label: "Payroll Setup", href: "/hr/setup" },
     { icon: UserCog, label: "User Management", href: "/team-settings" },
     ...(can("payroll.approve") ? [{ icon: ClipboardCheck, label: "Activity & Support", href: "/hr/operations" }] : []),
@@ -853,18 +858,18 @@ function WorkspaceShell({
       };
     if (location.startsWith("/hr/setup"))
       return {
-        title: "HR Setup",
-        subtitle: "Configure statutory settings, taxes, and pay grades.",
+        title: isHrOnly ? "Payroll Setup" : "HR Setup",
+        subtitle: isHrOnly ? "Configure pay, statutory rules and delivery." : "Configure statutory settings, taxes, and pay grades.",
       };
     if (location.startsWith("/hr/reports"))
       return {
-        title: "HR Reports",
-        subtitle: `Generate ${fa.authorityShortName} and HR compliance reports.`,
+        title: isHrOnly ? "Payroll Reports" : "HR Reports",
+        subtitle: isHrOnly ? "Salary, deductions, employer costs and statutory returns." : `Generate ${fa.authorityShortName} and HR compliance reports.`,
       };
     if (location.startsWith("/hr"))
       return {
-        title: "HR Dashboard",
-        subtitle: "Overview of your HR & Payroll metrics.",
+        title: isHrOnly ? "Payroll Overview" : "HR Dashboard",
+        subtitle: isHrOnly ? "People, pay runs and reporting." : "Overview of your HR & Payroll metrics.",
       };
     if (location.startsWith("/tax-config"))
       return {
@@ -1028,6 +1033,46 @@ function WorkspaceShell({
         title: "Account Ledger",
         subtitle:
           "Drill into the transaction history for an individual account.",
+      };
+    if (location.startsWith("/manufacturing/production-runs"))
+      return {
+        title: "Production Runs",
+        subtitle: "Plan, execute, and review manufacturing production orders.",
+      };
+    if (location.startsWith("/manufacturing/mrp"))
+      return {
+        title: "Materials Planning (MRP)",
+        subtitle: "Forecast material requirements and manage shortages.",
+      };
+    if (location.startsWith("/manufacturing/bom"))
+      return {
+        title: "Bills of Materials",
+        subtitle: "Manage product recipes and component structures.",
+      };
+    if (location.startsWith("/manufacturing/work-centers"))
+      return {
+        title: "Work Centers",
+        subtitle: "Configure production lines, capacity, and hourly rates.",
+      };
+    if (location.startsWith("/manufacturing/routings"))
+      return {
+        title: "Routings",
+        subtitle: "Define manufacturing operations and sequences.",
+      };
+    if (location.startsWith("/manufacturing/standard-costs"))
+      return {
+        title: "Standard Costs",
+        subtitle: "Track baseline material, labor, and overhead costs.",
+      };
+    if (location.startsWith("/manufacturing/reports"))
+      return {
+        title: "Manufacturing Reports",
+        subtitle: "Analyze production output, cost variances, and WIP.",
+      };
+    if (location.startsWith("/manufacturing"))
+      return {
+        title: "Manufacturing",
+        subtitle: "Monitor production runs, BOMs, MRP, and manufacturing costs.",
       };
     if (location.startsWith("/accounting/cashbook"))
       return {
@@ -1496,6 +1541,11 @@ function WorkspaceShell({
                       Fiscal<span className="text-primary">Zone</span>
                     </span>
                   )}
+                </div>
+              ) : isHrOnly ? (
+                !isSidebarCollapsed && <div className="payroll-sidebar-brand" aria-label="FiscalStack Payroll">
+                  <span className="payroll-sidebar-glyph" aria-hidden="true" />
+                  <span className="payroll-sidebar-wordmark">PAYROLL</span>
                 </div>
               ) : (
                 !isSidebarCollapsed && (
@@ -2215,7 +2265,7 @@ function WorkspaceShell({
               </DropdownMenu>
 
               <div className="hidden md:flex items-center gap-2">
-                {selectedCompany?.id && (
+                {!isHrOnly && selectedCompany?.id && (
                   <DeviceStatusWidget companyId={selectedCompany.id} />
                 )}
               </div>

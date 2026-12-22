@@ -415,8 +415,7 @@ export default function ProductionPage() {
               </div>
             </div>
             <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-3 text-xs leading-relaxed text-indigo-900">
-              <b>Use this when outputs are known.</b> For unknown meat
-              breakdowns, Recipe / BOM at sale is still better.
+              <b>Use this when outputs are known.</b> For variable or yield-based outputs, use Recipe / BOM at sale instead.
             </div>
             {hasInsufficientInput && (
               <Badge className="w-full justify-center rounded-xl bg-rose-100 py-2 text-rose-700 hover:bg-rose-100">

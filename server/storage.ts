@@ -87,8 +87,9 @@ import { baseCurrencyOf, defaultCurrencySeeds } from "../shared/currency.js";
 import { addToBucket, daysOverdue, emptyAgingAmounts, legacyAgingFields, resolveDueDate, type AgingAmounts } from "../shared/aging.js";
 import { throughEndOfDay } from "../shared/report-dates.js";
 import { DRAFT_INVOICE_STATUSES, invoiceFiscalEvidence } from "./lib/invoice-lifecycle.js";
-import { db } from "./db.js";
-import { eq, and, asc, desc, lte, gte, lt, ne, or, isNull, sql, ilike, count, inArray, gt, not, getTableColumns } from "drizzle-orm";
+import { db, numberingDb } from "./db.js";
+import { eq, and, asc, desc, lte, gte, lt, ne, or, isNull, isNotNull, sql, ilike, count, inArray, notInArray, gt, not, getTableColumns } from "drizzle-orm";
+import { hasDedicatedBranchFiscalDevice } from "./lib/fiscal-state.js";
 import { type FiscalDayCounter } from "./zimra.js";
 import { scrypt, randomBytes } from "crypto";
 import { promisify } from "util";
@@ -346,7 +347,7 @@ export interface IStorage {
     totalExpenses: number;
     monthlyData: { month: string; sales: number; expenses: number }[];
   }>;
-  calculateFiscalCounters(companyId: number, fiscalDayNo: number): Promise<FiscalDayCounter[]>;
+  calculateFiscalCounters(companyId: number, fiscalDayNo: number, deviceBranchId?: number): Promise<FiscalDayCounter[]>;
 
   // Locking
   lockInvoice(id: number, userId: string): Promise<boolean>;
@@ -407,7 +408,7 @@ export interface IStorage {
   getApiLogs(companyId: number, limit?: number): Promise<ApiLog[]>;
   // ZIMRA Helpers
   resolveGreyErrors(companyId: number, fiscalDayNo: number, skipInvoiceId?: number): Promise<void>;
-  getInvoicesByFiscalDay(companyId: number, fiscalDayNo: number): Promise<Invoice[]>;
+  getInvoicesByFiscalDay(companyId: number, fiscalDayNo: number, deviceBranchId?: number): Promise<Invoice[]>;
   getAllCompanies(): Promise<Company[]>;
 
   // Job Logs
@@ -2141,7 +2142,7 @@ export class DatabaseStorage implements IStorage {
     agencyDisbursements?: { accountCode: string; amount: number; postingKey: string };
   }, providedTx?: any, draftNoteId?: number): Promise<Invoice> {
     const { applyPartnershipToInvoiceData } = await import("./lib/partnerships.js");
-    const enriched = data.agencyDisbursements ? data : await applyPartnershipToInvoiceData(data);
+    const enriched = data.agencyDisbursements ? data : await applyPartnershipToInvoiceData(data, providedTx ?? db);
     const revenueAccountCodeOverride = (data as any).revenueAccountCode
       ? String((data as any).revenueAccountCode)
       : null;
@@ -2174,13 +2175,7 @@ export class DatabaseStorage implements IStorage {
       let receiptNums = { receiptGlobalNo: 0, receiptCounter: 0 };
 
       if (!orderNumber && (invoiceData.isPos || invoiceData.tableId)) {
-        // We can use the company's daily receipt counter for the short order number
-        // but we need to fetch/claim it here if we're not already doing it in Zimbabwe 
-        // fiscalization (which happens later). 
-        // For now, let's use a simple strategy: fetch current count and increment.
-        const [company] = await tx.select({ dailyReceiptCount: companies.dailyReceiptCount }).from(companies).where(eq(companies.id, invoiceData.companyId));
-        const nextNum = (company?.dailyReceiptCount || 0) + 1;
-        orderNumber = `#${nextNum.toString().padStart(3, '0')}`;
+        orderNumber = await this.getNextOrderNumber(invoiceData.companyId);
       }
 
       const invoiceValues = {
@@ -4113,15 +4108,28 @@ export class DatabaseStorage implements IStorage {
     return result;
   }
 
-  async calculateFiscalCounters(companyId: number, fiscalDayNo: number): Promise<FiscalDayCounter[]> {
+  /**
+   * Limits invoices to the ones issued on a single fiscal device. Each device numbers its own
+   * days, so a branch with its own device can be on the same day number as the company.
+   * Pass that branch's id for its device; leave it out for the company device, which also
+   * serves every branch without one.
+   */
+  private async onFiscalDevice(companyId: number, deviceBranchId?: number) {
+    if (deviceBranchId) return eq(invoices.branchId, deviceBranchId);
+    const companyBranches = await db.select().from(branches).where(eq(branches.companyId, companyId));
+    const ownDevice = companyBranches.filter((branch) => hasDedicatedBranchFiscalDevice(branch)).map((branch) => branch.id);
+    return ownDevice.length ? or(isNull(invoices.branchId), notInArray(invoices.branchId, ownDevice)) : undefined;
+  }
+
+  async calculateFiscalCounters(companyId: number, fiscalDayNo: number, deviceBranchId?: number): Promise<FiscalDayCounter[]> {
     // ZIMRA builds its fiscal day counters from the submitted receipts (per-taxID
     // sales/tax amounts, per-moneyType payment totals). Replay the exact submitted
     // payloads so our counters and signature match ZIMRA's internal state; the
     // item-derived computation below diverges whenever invoice items are edited,
     // re-rounded or mapped differently and causes FiscalDayCloseFailed.
-    const fromReceipts = await this.calculateFiscalCountersFromReceiptLogs(companyId, fiscalDayNo);
+    const fromReceipts = await this.calculateFiscalCountersFromReceiptLogs(companyId, fiscalDayNo, deviceBranchId);
     if (fromReceipts !== null) return fromReceipts;
-    return this.calculateFiscalCountersFromItems(companyId, fiscalDayNo);
+    return this.calculateFiscalCountersFromItems(companyId, fiscalDayNo, deviceBranchId);
   }
 
   private moneyTypeForMethod(method?: string | null): string {
@@ -4140,12 +4148,18 @@ export class DatabaseStorage implements IStorage {
    * receipt tax rows, BalanceByMoneyType per payment moneyType. Returns null
    * when no receipt submissions were logged for the day.
    */
-  private async calculateFiscalCountersFromReceiptLogs(companyId: number, fiscalDayNo: number): Promise<FiscalDayCounter[] | null> {
+  private async calculateFiscalCountersFromReceiptLogs(companyId: number, fiscalDayNo: number, deviceBranchId?: number): Promise<FiscalDayCounter[] | null> {
     const receiptEndpoints = ['Invoice Submission', 'Credit Note Submission', 'Debit Note Submission'];
     const rows = await db
       .select({ endpoint: zimraLogs.endpoint, payload: zimraLogs.requestPayload, createdAt: zimraLogs.createdAt })
       .from(zimraLogs)
-      .where(eq(zimraLogs.companyId, companyId));
+      .leftJoin(invoices, eq(zimraLogs.invoiceId, invoices.id))
+      .where(and(
+        eq(zimraLogs.companyId, companyId),
+        inArray(zimraLogs.endpoint, receiptEndpoints),
+        sql`coalesce(${zimraLogs.requestPayload} #>> '{receipt,fiscalDayNo}', ${zimraLogs.requestPayload} ->> 'fiscalDayNo') = ${String(fiscalDayNo)}`,
+        await this.onFiscalDevice(companyId, deviceBranchId),
+      ));
 
     // Dedupe re-submissions of the same receipt (same receiptCounter); keep the latest.
     const latestByCounter = new Map<number, { at: number; receipt: any }>();
@@ -4216,7 +4230,7 @@ export class DatabaseStorage implements IStorage {
     }));
   }
 
-  async calculateFiscalCountersFromItems(companyId: number, fiscalDayNo: number): Promise<FiscalDayCounter[]> {
+  async calculateFiscalCountersFromItems(companyId: number, fiscalDayNo: number, deviceBranchId?: number): Promise<FiscalDayCounter[]> {
     const dayInvoicesInfo = await db
       .select({
         invoice: invoices,
@@ -4227,7 +4241,8 @@ export class DatabaseStorage implements IStorage {
       .where(and(
         eq(invoices.companyId, companyId),
         eq(invoices.fiscalDayNo, fiscalDayNo),
-        eq(invoices.syncedWithFdms, true) // ONLY COUNT SYNCED INVOICES!
+        eq(invoices.syncedWithFdms, true), // ONLY COUNT SYNCED INVOICES!
+        await this.onFiscalDevice(companyId, deviceBranchId),
       ));
 
     const countersMap = new Map<string, any>();
@@ -4444,7 +4459,11 @@ export class DatabaseStorage implements IStorage {
     const invoicesInDay = await db
       .select()
       .from(invoices)
-      .where(and(eq(invoices.companyId, companyId), eq(invoices.fiscalDayNo, fiscalDayNo)));
+      .where(and(
+        eq(invoices.companyId, companyId),
+        eq(invoices.fiscalDayNo, fiscalDayNo),
+        await this.onFiscalDevice(companyId),
+      ));
 
     const counters = await this.calculateFiscalCounters(companyId, fiscalDayNo);
 
@@ -4510,21 +4529,35 @@ export class DatabaseStorage implements IStorage {
 
   async getNextInvoiceNumber(companyId: number, prefix: string = 'INV'): Promise<string> {
     const normalizedPrefix = String(prefix || 'INV').trim().toUpperCase();
-    const [counter] = await db.transaction(async (tx) => {
-      await tx.execute(sql`
-        CREATE TABLE IF NOT EXISTS document_number_counters (
-          company_id integer NOT NULL,
-          prefix text NOT NULL,
-          last_number bigint NOT NULL DEFAULT 0,
-          updated_at timestamp DEFAULT now() NOT NULL,
-          PRIMARY KEY (company_id, prefix)
-        )
-      `);
+    const format = (value: number) => `${normalizedPrefix}-${value.toString().padStart(3, '0')}`;
+    await this.ensureDocumentNumberCounters();
 
-      // Ensure existing tables are upgraded to bigint to prevent overflow with timestamp-based IDs
-      await tx.execute(sql`ALTER TABLE document_number_counters ALTER COLUMN last_number TYPE bigint`);
-
+    const nextNum = await numberingDb.transaction(async (tx) => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(${companyId}, hashtext(${normalizedPrefix}))`);
+
+      const claim = async () => {
+        const result = await tx.execute(sql`
+          UPDATE document_number_counters
+          SET last_number = last_number + 1,
+              updated_at = now()
+          WHERE company_id = ${companyId}
+            AND prefix = ${normalizedPrefix}
+          RETURNING last_number
+        `);
+        const row = result.rows[0] as { last_number: number | string } | undefined;
+        return row ? Number(row.last_number) : undefined;
+      };
+
+      // The counter is normally enough. A number typed or imported by hand can already hold
+      // the claimed value, and only then is the full history read again.
+      const claimed = await claim();
+      if (claimed !== undefined) {
+        const [taken] = await tx.select({ id: invoices.id }).from(invoices).where(and(
+          eq(invoices.companyId, companyId),
+          inArray(invoices.invoiceNumber, [format(claimed), `${normalizedPrefix}-${claimed}`]),
+        )).limit(1);
+        if (!taken) return claimed;
+      }
 
       await tx.execute(sql`
         WITH historical_numbers AS (
@@ -4558,20 +4591,80 @@ export class DatabaseStorage implements IStorage {
             updated_at = now()
       `);
 
-      const result = await tx.execute(sql`
-        UPDATE document_number_counters
-        SET last_number = last_number + 1,
-            updated_at = now()
-        WHERE company_id = ${companyId}
-          AND prefix = ${normalizedPrefix}
-        RETURNING last_number
-      `);
-
-      return result.rows as Array<{ last_number: number }>;
+      return (await claim()) ?? 1;
     });
 
-    const nextNum = Number(counter?.last_number || 1);
-    return `${normalizedPrefix}-${nextNum.toString().padStart(3, '0')}`;
+    return format(nextNum);
+  }
+
+  private documentNumberCountersReady?: Promise<void>;
+
+  /** Creates the counter table where the migration has not run, once per process. */
+  private ensureDocumentNumberCounters(): Promise<void> {
+    this.documentNumberCountersReady ??= (async () => {
+      const column = await numberingDb.execute(sql`
+        SELECT data_type FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = 'document_number_counters' AND column_name = 'last_number'
+      `);
+      const dataType = (column.rows[0] as { data_type?: string } | undefined)?.data_type;
+      if (dataType === "bigint") return;
+      if (dataType) {
+        // Timestamp-based numbers overflow integer.
+        await numberingDb.execute(sql`ALTER TABLE document_number_counters ALTER COLUMN last_number TYPE bigint`);
+        return;
+      }
+      await numberingDb.execute(sql`
+        CREATE TABLE IF NOT EXISTS document_number_counters (
+          company_id integer NOT NULL,
+          prefix text NOT NULL,
+          last_number bigint NOT NULL DEFAULT 0,
+          updated_at timestamp DEFAULT now() NOT NULL,
+          PRIMARY KEY (company_id, prefix)
+        )
+      `);
+    })().catch((error) => {
+      this.documentNumberCountersReady = undefined;
+      throw error;
+    });
+    return this.documentNumberCountersReady;
+  }
+
+  /**
+   * Short number called out for a till or table order. It restarts at #001 each day (Harare
+   * time) and is counted here because the fiscal receipt counter does not move for sales that
+   * are not fiscalized. Claimed outside the sale's transaction so sales never queue behind
+   * each other for it.
+   */
+  async getNextOrderNumber(companyId: number): Promise<string> {
+    await this.ensureDocumentNumberCounters();
+    const localNow = new Date(Date.now() + 2 * 60 * 60 * 1000);
+    const day = localNow.toISOString().slice(0, 10);
+    const dayStart = new Date(Date.parse(`${day}T00:00:00Z`) - 2 * 60 * 60 * 1000);
+    const prefix = `ORDER-${day}`;
+
+    const increment = await numberingDb.execute(sql`
+      UPDATE document_number_counters SET last_number = last_number + 1, updated_at = now()
+      WHERE company_id = ${companyId} AND prefix = ${prefix}
+      RETURNING last_number
+    `);
+    let row = increment.rows[0] as { last_number: number | string } | undefined;
+    if (!row) {
+      // First order of the day, or the first since this counter was introduced.
+      const [today] = await numberingDb.select({ count: sql<number>`count(*)::int` }).from(invoices).where(and(
+        eq(invoices.companyId, companyId),
+        gte(invoices.createdAt, dayStart),
+        isNotNull(invoices.orderNumber),
+      ));
+      const inserted = await numberingDb.execute(sql`
+        INSERT INTO document_number_counters (company_id, prefix, last_number)
+        VALUES (${companyId}, ${prefix}, ${Number(today?.count || 0) + 1})
+        ON CONFLICT (company_id, prefix) DO UPDATE
+        SET last_number = document_number_counters.last_number + 1, updated_at = now()
+        RETURNING last_number
+      `);
+      row = inserted.rows[0] as { last_number: number | string };
+    }
+    return `#${Number(row.last_number).toString().padStart(3, '0')}`;
   }
 
   // Payments
@@ -5418,8 +5511,12 @@ export class DatabaseStorage implements IStorage {
     }
   }
 
-  async getInvoicesByFiscalDay(companyId: number, fiscalDayNo: number): Promise<Invoice[]> {
-    return await db.select().from(invoices).where(and(eq(invoices.companyId, companyId), eq(invoices.fiscalDayNo, fiscalDayNo)));
+  async getInvoicesByFiscalDay(companyId: number, fiscalDayNo: number, deviceBranchId?: number): Promise<Invoice[]> {
+    return await db.select().from(invoices).where(and(
+      eq(invoices.companyId, companyId),
+      eq(invoices.fiscalDayNo, fiscalDayNo),
+      await this.onFiscalDevice(companyId, deviceBranchId),
+    ));
   }
 
   // Subscriptions implementation

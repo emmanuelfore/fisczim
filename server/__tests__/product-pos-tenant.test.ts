@@ -14,6 +14,9 @@ const state = vi.hoisted(() => ({
   productCompany: 91,
   calls: [] as { name: string; args: any[] }[],
   shiftQueries: [] as any[],
+  role: "manager",
+  shift: undefined as any,
+  shiftWrites: [] as any[],
 }));
 
 vi.mock("../db.js", () => {
@@ -31,7 +34,7 @@ vi.mock("../db.js", () => {
     delete: () => chain(() => []),
     execute: async () => ({ rows: [] }),
     query: {
-      posShifts: { findMany: async (q: any) => { state.shiftQueries.push(q); return []; }, findFirst: async () => undefined },
+      posShifts: { findMany: async (q: any) => { state.shiftQueries.push(q); return []; }, findFirst: async () => state.shift },
     },
   };
   db.transaction = async (fn: any) => fn(db);
@@ -42,6 +45,7 @@ vi.mock("../storage.js", () => {
   const known: Record<string, any> = {
     getCompanies: async () => [{ id: 21, role: "owner" }],
     getCompany: async (id: number) => ({ id, name: `co-${id}`, cfg1: true }),
+    getCompanyUserRole: async () => state.role,
   };
   const storage = new Proxy(known, {
     get: (target, name: string) => target[name] ?? (async (...args: any[]) => {
@@ -51,6 +55,26 @@ vi.mock("../storage.js", () => {
   });
   return { storage };
 });
+
+// The real helper caches each user's permissions for a minute.
+vi.mock("../lib/permissions.js", async (original) => {
+  const { LEGACY_ROLE_PERMISSIONS } = await import("../../shared/permissions.js");
+  return {
+    ...(await original() as object),
+    userHasPermission: async (_user: string, _company: number, permission: string) =>
+      LEGACY_ROLE_PERMISSIONS[state.role].includes(permission),
+  };
+});
+
+vi.mock("../lib/pos-scope.js", async (original) => ({
+  ...(await original() as object),
+  resolveShiftCompanyId: async () => 21,
+}));
+
+vi.mock("../lib/pos.js", async (original) => ({
+  ...(await original() as object),
+  endPosShift: async (...args: any[]) => { state.shiftWrites.push(args); return undefined; },
+}));
 
 vi.mock("../auth.js", () => ({
   setupAuth: (app: any) => app.use((req: any, _res: any, next: any) => {
@@ -79,6 +103,9 @@ beforeEach(() => {
   state.productCompany = 91;
   state.calls = [];
   state.shiftQueries = [];
+  state.role = "manager";
+  state.shift = undefined;
+  state.shiftWrites = [];
 });
 
 const call = (method: string, path: string, body?: any, headers: Record<string, string> = {}) =>
@@ -133,6 +160,30 @@ describe("the caller's own company still works", () => {
       expect((await call("POST", "/api/products/5/adjust-price", { newPrice })).status).toBe(400);
     }
     expect(called("updateProduct")).toHaveLength(0);
+  });
+
+  test("cashiers cannot change prices, but can save a product whose price is unchanged", async () => {
+    state.role = "cashier";
+    expect((await call("POST", "/api/products/5/adjust-price", { newPrice: "1" })).status).toBe(403);
+    expect((await call("POST", "/api/products/bulk-adjust-price", { companyId: 21, adjustments: [{ productId: 5, newPrice: 1 }] })).status).toBe(403);
+    expect((await call("PATCH", "/api/products/5", { price: "1.00" })).status).toBe(403);
+    expect(called("updateProduct")).toHaveLength(0);
+    expect((await call("PATCH", "/api/products/5", { name: "Tea", price: "10" })).status).toBe(200);
+  });
+
+  test("closing a shift signs it off only for someone who may reconcile", async () => {
+    const someoneElse = "22222222-2222-4222-8222-222222222222";
+    for (const role of ["cashier", "admin"]) {
+      state.role = role;
+      await call("POST", "/api/pos/shifts/3/close", { closingBalance: "50", reconciledBy: someoneElse });
+    }
+    expect(state.shiftWrites.map((args) => args[4])).toEqual([undefined, "11111111-1111-4111-8111-111111111111"]);
+  });
+
+  test("a cashier cannot reconcile their own shift", async () => {
+    state.role = "cashier";
+    state.shift = { id: 3, companyId: 21, userId: "11111111-1111-4111-8111-111111111111", startTime: new Date(), openingBalance: "0" };
+    expect((await call("POST", "/api/pos/shifts/3/reconcile", { actualCash: 50 })).status).toBe(403);
   });
 
   test("shift lists load the cashier without credentials", async () => {

@@ -154,6 +154,8 @@ interface CartItem {
 }
 
 import { normalizeAppMode } from "@shared/app-mode";
+import { allocateOrderDiscount } from "@shared/order-discount";
+import { exactAdd2, exactDiv2, exactMul2, exactSub2 } from "@shared/fiscal-money";
 import { RestaurantTableMap } from "@/components/pos/restaurant-table-map";
 
 import { useAuth } from "@/hooks/use-auth";
@@ -957,32 +959,42 @@ export default function POSPage() {
 
   const taxInclusive = company?.vatEnabled ?? false;
 
+  // The order discount lowers the taxable value, so it is spread over the lines. Tax, the
+  // locally signed receipt and the server then all work from the same amounts.
+  const discountedCart = useMemo(() => {
+    const reductions = allocateOrderDiscount(
+      cart.map((item) => ({ amount: item.price * item.quantity - item.discountAmount, taxRate: item.taxRate })),
+      orderDiscount,
+      taxInclusive,
+    );
+    return cart.map((item, i) => reductions[i] > 0
+      ? { ...item, discountAmount: Number((item.discountAmount + reductions[i]).toFixed(2)) }
+      : item);
+  }, [cart, orderDiscount, taxInclusive]);
+
   const { subtotal, taxAmount } = useMemo(() => {
-    let sub = 0;
-    let tax = 0;
-
-    cart.forEach((item) => {
+    // Round the tax once per rate, as the fiscal receipt does.
+    const byRate = new Map<number, number>();
+    discountedCart.forEach((item) => {
+      const rate = Number(item.taxRate) || 0;
       const lineTotal = Number((item.price * item.quantity - item.discountAmount).toFixed(2));
-      const rate = item.taxRate / 100;
-
-      if (taxInclusive) {
-        // Price includes tax: Tax = Total - (Total / (1 + Rate))
-        const taxPortion = Number((lineTotal - lineTotal / (1 + rate)).toFixed(2));
-        const netPortion = Number((lineTotal - taxPortion).toFixed(2));
-        sub += netPortion;
-        tax += taxPortion;
-      } else {
-        // Price excludes tax: Tax = Total * Rate
-        const taxPortion = Number((lineTotal * rate).toFixed(2));
-        sub += lineTotal;
-        tax += taxPortion;
-      }
+      byRate.set(rate, exactAdd2(byRate.get(rate) || 0, lineTotal));
     });
 
-    return { subtotal: Number(sub.toFixed(2)), taxAmount: Number(tax.toFixed(2)) };
-  }, [cart, taxInclusive]);
+    let sub = 0;
+    let tax = 0;
+    byRate.forEach((amount, rate) => {
+      const rateTax = taxInclusive
+        ? exactSub2(amount, exactDiv2(amount, 1 + rate / 100))
+        : exactMul2(amount, rate / 100);
+      sub = exactAdd2(sub, taxInclusive ? exactSub2(amount, rateTax) : amount);
+      tax = exactAdd2(tax, rateTax);
+    });
 
-  const total = Number(Math.max(0, subtotal + taxAmount - orderDiscount).toFixed(2));
+    return { subtotal: sub, taxAmount: tax };
+  }, [discountedCart, taxInclusive]);
+
+  const total = Number((subtotal + taxAmount).toFixed(2));
   const playAddToCartSound = useCallback(() => {
     try {
       const AudioCtx =
@@ -1788,7 +1800,7 @@ export default function POSPage() {
         taxAmount: taxAmount.toString(),
         total: total.toString(),
         currency: selectedCurrencyCode || POS_DEFAULT_CURRENCY,
-        items: cart.map(item => ({
+        items: discountedCart.map(item => ({
           productId: item.productId,
           description: item.name,
           quantity: item.quantity.toString(),
@@ -1830,6 +1842,7 @@ export default function POSPage() {
       toast({ title: "Sent to Kitchen", description: "Order sent successfully." });
       
       setCart([]);
+      setOrderDiscount(0); // saved on the ticket's lines
       setActiveDraftInvoiceId(undefined);
       setSelectedTableId(undefined);
       setActiveView("products");
@@ -1991,13 +2004,13 @@ export default function POSPage() {
         idempotencyKey: checkoutAttemptId,
         isFiscalized: isFiscalized,
         createdBy: user?.id,
-        discountAmount: orderDiscount.toString(),
+        discountAmount: "0", // already on the lines
         transactionType: "FiscalInvoice",
         subtotal: subtotal.toString(),
         taxAmount: taxAmount.toString(),
         total: total.toString(),
         taxInclusive: taxInclusive,
-        items: cart.map((item) => ({
+        items: discountedCart.map((item) => ({
           productId: item.productId,
           description: item.name,
           quantity: item.quantity.toString(),
@@ -2038,7 +2051,7 @@ export default function POSPage() {
             currency: currency.code,
             expiryDate,
             notes: "POS Lay-by",
-            items: cart.map((item) => ({
+            items: discountedCart.map((item) => ({
               productId: item.productId,
               description: item.name,
               quantity: item.quantity.toString(),
@@ -2347,13 +2360,13 @@ export default function POSPage() {
             idempotencyKey: checkoutAttemptId,
             isFiscalized: isFiscalized,
             createdBy: user?.id,
-            discountAmount: orderDiscount.toString(),
+            discountAmount: "0", // already on the lines
             transactionType: "FiscalInvoice",
             subtotal: subtotal.toString(),
             taxAmount: taxAmount.toString(),
             total: total.toString(),
             taxInclusive: taxInclusive,
-            items: cart.map((item) => ({
+            items: discountedCart.map((item) => ({
               productId: item.productId,
               description: item.name,
               quantity: item.quantity.toString(),
@@ -4011,9 +4024,9 @@ export default function POSPage() {
             {orderDiscount > 0 && (
               <div className="flex justify-between text-[10px] font-black text-emerald-600 bg-emerald-50 p-2 rounded-xl border border-emerald-100 items-center">
                 <span className="flex items-center gap-1.5">
-                  <Tag className="h-3.5 w-3.5" /> Discount
+                  <Tag className="h-3.5 w-3.5" /> Discount (included)
                 </span>
-                <span>-{fmt(orderDiscount)}</span>
+                <span>{fmt(orderDiscount)}</span>
               </div>
             )}
 

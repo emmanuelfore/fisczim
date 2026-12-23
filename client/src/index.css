@@ -725,35 +725,76 @@ html {
 /* Christmas decoration (components/festive.tsx) */
 .festive-flake {
   position: absolute;
-  top: -12px;
-  border-radius: 9999px;
-  background: #bfdbfe;
-  opacity: 0.75;
+  top: 0;
+  height: 100%;
   display: none;
+}
+
+.festive-flake > i {
+  display: block;
+  border-radius: 9999px;
+  opacity: 0.9;
+}
+
+.festive-sleigh {
+  transform: translate(55vw, 0);
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .festive-bulb {
-    animation: festive-glow 3.6s ease-in-out infinite;
+    animation: festive-glow 2.4s ease-in-out infinite;
+  }
+
+  .festive-swing {
+    animation: festive-swing 4.4s ease-in-out infinite;
   }
 
   .festive-flake {
     display: block;
     animation: festive-fall linear infinite;
   }
+
+  .festive-sleigh {
+    animation: festive-sleigh 26s linear infinite;
+    animation-delay: -9s;
+  }
 }
 
 @keyframes festive-glow {
   50% {
-    opacity: 0.45;
+    opacity: 0.35;
+  }
+}
+
+@keyframes festive-swing {
+  0%, 100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
   }
 }
 
 @keyframes festive-fall {
+  from {
+    transform: translate3d(0, -5%, 0);
+  }
   50% {
-    transform: translate3d(14px, 52vh, 0);
+    transform: translate3d(18px, 50%, 0);
   }
   to {
-    transform: translate3d(0, 105vh, 0);
+    transform: translate3d(0, 103%, 0);
+  }
+}
+
+@keyframes festive-sleigh {
+  from {
+    transform: translate(-260px, 30px) rotate(-4deg);
+  }
+  50% {
+    transform: translate(50vw, 0) rotate(-2deg);
+  }
+  to {
+    transform: translate(105vw, 24px) rotate(3deg);
   }
 }

@@ -20,7 +20,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
-import { FestiveHolly } from "@/components/festive";
+import { FestiveHolly, FestiveLights, FestiveTree } from "@/components/festive";
+import { useFestiveSeason } from "@/lib/festive";
 import { apiFetch } from "@/lib/api";
 import {
   cacheShift,
@@ -181,6 +182,7 @@ async function refreshCachedFiscalSequence(companyId: number): Promise<any | und
 }
 
 export default function POSPage() {
+  const isFestive = useFestiveSeason();
   const { user, logout } = useAuth();
   const { selectedBranch, selectedBranchId, setSelectedBranchId } = useBranchContext();
   const queryClient = useQueryClient();
@@ -3823,6 +3825,7 @@ export default function POSPage() {
         <ScrollArea className="flex-1 px-3 py-3 overflow-y-auto">
           {cart.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-[300px] text-slate-300">
+              <FestiveTree className="mb-3 h-44" />
               <ShoppingCart className="h-8 w-8 opacity-20 mb-3" />
               <p className="text-xs font-black text-slate-400">Cart is Empty</p>
             </div>
@@ -4241,7 +4244,8 @@ export default function POSPage() {
         )}
 
         {/* High-End Command Center Header */}
-        <div className="bg-white/80 border-b border-slate-200/40 px-3 md:px-6 py-1.5 md:py-2 pt-10 md:pt-2 shrink-0 backdrop-blur-xl sticky top-0 z-30 shadow-[0_1px_3px_0_rgba(0,0,0,0.02)] transition-all overflow-hidden">
+        <div className={cn("bg-white/80 border-b border-slate-200/40 px-3 md:px-6 py-1.5 md:py-2 pt-10 md:pt-2 shrink-0 backdrop-blur-xl sticky top-0 z-30 shadow-[0_1px_3px_0_rgba(0,0,0,0.02)] transition-all overflow-hidden", isFestive && "md:pt-7")}>
+          <FestiveLights size="sm" />
           <div className="flex flex-col md:flex-row gap-1 md:gap-4 items-stretch md:items-center max-w-full overflow-hidden">
             <div className="flex gap-2 items-center">
               {/* Brand & Context - Hyper Compact on Mobile */}

@@ -1,5 +1,6 @@
 import { Table } from "@/components/ui/table";
 import { Layout } from "@/components/layout";
+import { FestiveBanner } from "@/components/festive";
 import { Button } from "@/components/ui/button";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useBranchContext } from "@/lib/branch-context";
@@ -271,6 +272,9 @@ export default function Dashboard() {
   return (
     <Layout>
       <div className="mx-auto max-w-[1600px] space-y-5 sm:space-y-6">
+        <FestiveBanner title={t("Merry Christmas!")}>
+          {t("Thank you for a wonderful year. Wishing you and your team a joyful season.")}
+        </FestiveBanner>
         <section aria-label={t("Key metrics")} className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[
             { label: t("Invoices Issued"), icon: FileText, value: invoicesTotal.toLocaleString() },

@@ -4,6 +4,7 @@ import { useLocation } from "wouter";
 import { motion, AnimatePresence, MotionConfig, useReducedMotion } from "framer-motion";
 import { useBranding } from "@/hooks/use-branding";
 import { cn } from "@/lib/utils";
+import { FestiveBaubles, FestiveLights, FestiveGreetingBand, FestiveSnow, FestiveTree, FestiveWish } from "@/components/festive";
 import { ProductShowcase } from "./ProductShowcase";
 import { PRODUCT_ROUTES, ProductNavigation } from "./ProductNavigation";
 import { getWhatsAppUrl, WhatsAppContact } from "./WhatsAppContact";
@@ -359,6 +360,7 @@ export default function LandingPage() {
           >
             Skip to main content
           </a>
+          <FestiveLights className="top-full" />
           <div className="landing-sticky-surface bg-white">
             <div className={cn(
               "mx-auto flex h-14 w-full max-w-[1776px] items-center justify-between px-5 sm:h-16 sm:px-8 lg:h-[4.5rem]",
@@ -501,6 +503,9 @@ export default function LandingPage() {
                 aria-hidden="true"
               />
             )}
+            <FestiveSnow tone="blue" />
+            <FestiveBaubles className="left-[43%] hidden w-36 lg:block" />
+            <FestiveTree className="absolute bottom-0 left-[50%] hidden w-[13%] lg:block" />
 
             <div className={cn(
               "relative mx-auto grid w-full max-w-[1776px] items-center px-5 sm:px-8 lg:grid-cols-12",
@@ -512,6 +517,7 @@ export default function LandingPage() {
                 transition={{ duration: 0.45 }}
                 className={cn("relative z-10 lg:col-span-6", !GATEWAY && "lg:self-start lg:pb-9 lg:pt-[clamp(1.75rem,3vw,3.25rem)]")}
               >
+                <FestiveWish className="mb-5 mt-5 lg:mt-0" />
                 {GATEWAY && <div className="mb-6 inline-flex items-center gap-2 rounded-full border-2 border-fs-navy bg-white px-4 py-1 text-xs font-extrabold uppercase tracking-wider text-fs-navy">
                   <span className="relative flex h-2 w-2" aria-hidden="true">
                     <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-fs-cobalt opacity-75" />
@@ -872,6 +878,7 @@ export default function LandingPage() {
           )}
         </div>
       </section>
+          <FestiveGreetingBand name={brand.name} />
 
       <section id="features" className="landing-platform relative scroll-mt-24 overflow-hidden pt-12 pb-20 sm:pt-16 lg:pb-24">
         <div className="relative mx-auto w-full max-w-[1760px] px-5 sm:px-8 lg:px-[2.25%]">

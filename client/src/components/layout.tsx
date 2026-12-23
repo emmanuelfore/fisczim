@@ -79,6 +79,7 @@ import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { PageSearch } from "@/components/page-search";
 import { FestiveLights } from "@/components/festive";
+import { useFestiveSeason } from "@/lib/festive";
 import { resolveMediaUrl } from "@/lib/media";
 import { useI18n } from "@/lib/i18n";
 import { BranchSwitcher } from "./branch-switcher";
@@ -207,6 +208,7 @@ function WorkspaceShell({
   const [navOverride, setNavOverride] = useState<{ path: string; label: string | null }>();
   const [subNavOverrides, setSubNavOverrides] = useState<Record<string, boolean>>({});
   const seenPendingGdnCountRef = useRef<number | null>(null);
+  const isFestive = useFestiveSeason();
 
   // Close mobile menu on location change
   useEffect(() => {
@@ -1524,10 +1526,11 @@ function WorkspaceShell({
           <div
             className={cn(
               "relative h-[68px] flex items-center overflow-hidden bg-[var(--dashboard-sidebar-surface,#0f172a)]",
+              isFestive && "h-[88px] pt-5",
               isSidebarCollapsed ? "px-3 justify-center" : "px-4",
             )}
           >
-            <FestiveLights id="festive-lights-sidebar" />
+            <FestiveLights size="sm" />
             <div
               className={cn(
                 "flex items-center gap-2 transition-all w-full",
@@ -2091,7 +2094,11 @@ function WorkspaceShell({
           )}
         >
           {/* Top Header */}
-          <header className="admin-header h-[80px] bg-[#F8FAFC]/90 backdrop-blur-md flex items-center justify-between gap-3 px-4 sm:px-6 z-40 sticky top-0 border-b border-slate-200 lg:border-b-0 lg:bg-[var(--platform-canvas,#F8FAFC)] lg:relative lg:backdrop-blur-none">
+          <header className={cn(
+            "admin-header h-[80px] bg-[#F8FAFC]/90 backdrop-blur-md flex items-center justify-between gap-3 px-4 sm:px-6 z-40 sticky top-0 border-b border-slate-200 lg:border-b-0 lg:bg-[var(--platform-canvas,#F8FAFC)] lg:relative lg:backdrop-blur-none",
+            isFestive && "h-[100px] pt-5",
+          )}>
+            <FestiveLights size="sm" />
             {/* Mobile Menu Toggle */}
             <Button
               variant="ghost"

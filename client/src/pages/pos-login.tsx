@@ -1,3 +1,4 @@
+import { FestiveLights, FestiveScene } from "@/components/festive";
 import { useAuth } from "@/hooks/use-auth";
 import { useCompanies } from "@/hooks/use-companies";
 import { Button } from "@/components/ui/button";
@@ -152,9 +153,10 @@ export default function PosLoginPage() {
       )}
       <div className="flex-1 flex items-center justify-center relative overflow-hidden p-6">
         {/* Background Effects */}
-        <div className="absolute inset-0 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-20 pointer-events-none" />
         <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-primary/20 rounded-full blur-[120px] -translate-y-1/2 translate-x-1/2" />
         <div className="absolute bottom-0 left-0 w-[600px] h-[600px] bg-indigo-600/20 rounded-full blur-[120px] translate-y-1/2 -translate-x-1/2" />
+        <FestiveScene />
+        <FestiveLights />
 
         <div className="w-full max-w-md relative z-10">
           <div className="text-center mb-8">

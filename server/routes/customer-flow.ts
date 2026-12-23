@@ -912,6 +912,8 @@ export function createCustomerFlowRouter(requireAuth: any) {
           .set({ status: "dispatched" })
           .where(and(eq(salesOrders.id, orderId), eq(salesOrders.companyId, companyId)));
 
+        const { lockProducts } = await import("../lib/location-stock.js");
+        await lockProducts(tx, companyId, data.items.map((item) => item.productId));
         for (const item of data.items) {
           const quantity = Number(item.pickedQuantity || 0);
           if (quantity <= 0 || !item.productId) continue;
@@ -1438,12 +1440,7 @@ export function createCustomerFlowRouter(requireAuth: any) {
       const { id } = req.params;
       const { dateFrom, dateTo } = req.query as any;
 
-      // Get base data
-      const result = await db.execute(sql`
-        SELECT * FROM customer_statements_view
-        WHERE customer_id = ${id} AND company_id = ${companyId}
-      `);
-      const stmt = result.rows && result.rows.length > 0 ? result.rows[0] as any : {};
+      if (!/^\d+$/.test(id)) return res.status(400).json({ error: "Invalid customer ID" });
 
       // Get full customer record, scoped to the acting company
       const custResult = await db.execute(sql`
@@ -1455,10 +1452,12 @@ export function createCustomerFlowRouter(requireAuth: any) {
       const customer = custResult.rows[0] as any;
 
       const compResult = await db.execute(sql`
-        SELECT id, name, trading_name, address, city, country, phone, email, tin, vat_number
+        SELECT id, name, trading_name, address, city, country, phone, email, tin, vat_number, currency
         FROM companies WHERE id = ${companyId} LIMIT 1
       `);
-      const company = compResult.rows?.[0] ?? {};
+      const company: any = compResult.rows?.[0] ?? {};
+      // Amounts below are brought to the company's currency so invoices in several can be added up.
+      customer.currency = company.currency || "USD";
 
       // Date range for the ledger (default: full history starting 2020)
       const from = dateFrom || "2020-01-01";
@@ -1472,17 +1471,17 @@ export function createCustomerFlowRouter(requireAuth: any) {
           COALESCE(c.opening_balance, 0) +
           COALESCE((
             SELECT SUM(
-              CASE WHEN i.transaction_type = 'CreditNote' THEN -i.total
-                   ELSE i.total END
+              CASE WHEN i.transaction_type = 'CreditNote' THEN -abs(round(i.total / coalesce(nullif(greatest(i.exchange_rate, 0), 0), 1), 2))
+                   ELSE round(i.total / coalesce(nullif(greatest(i.exchange_rate, 0), 0), 1), 2) END
             )
             FROM invoices i
             WHERE i.customer_id = ${id}
               AND i.company_id = ${companyId}
               AND i.issue_date < ${fromStart}
-              AND i.status NOT IN ('cancelled','quote')
+              AND i.status NOT IN ('cancelled','quote','draft')
           ), 0) -
           COALESCE((
-            SELECT SUM(p.amount)
+            SELECT SUM(round(p.amount / coalesce(nullif(greatest(p.exchange_rate, 0), 0), 1), 2))
             FROM payments p
             JOIN invoices i ON i.id = p.invoice_id
             WHERE i.customer_id = ${id}
@@ -1503,22 +1502,22 @@ export function createCustomerFlowRouter(requireAuth: any) {
             WHEN i.transaction_type = 'DebitNote' THEN 'Debit Note Issued'
             ELSE 'Invoice Issued'
           END AS description,
-          CASE WHEN i.transaction_type = 'CreditNote' THEN 0 ELSE COALESCE(i.total, 0) END AS debit,
-          CASE WHEN i.transaction_type = 'CreditNote' THEN COALESCE(i.total, 0) ELSE 0 END AS credit,
+          CASE WHEN i.transaction_type = 'CreditNote' THEN 0 ELSE COALESCE(round(i.total / coalesce(nullif(greatest(i.exchange_rate, 0), 0), 1), 2), 0) END AS debit,
+          CASE WHEN i.transaction_type = 'CreditNote' THEN COALESCE(abs(round(i.total / coalesce(nullif(greatest(i.exchange_rate, 0), 0), 1), 2)), 0) ELSE 0 END AS credit,
           'invoice' AS entry_type
         FROM invoices i
         WHERE i.customer_id = ${id}
           AND i.company_id = ${companyId}
           AND i.issue_date >= ${fromStart}
           AND i.issue_date <= ${toEnd}
-          AND i.status NOT IN ('cancelled','quote')
+          AND i.status NOT IN ('cancelled','quote','draft')
         UNION ALL
         SELECT
           p.payment_date AS date,
           COALESCE(p.reference, 'PAY-' || p.id::text) AS reference,
           'Payment Received' AS description,
           0 AS debit,
-          COALESCE(p.amount, 0) AS credit,
+          COALESCE(round(p.amount / coalesce(nullif(greatest(p.exchange_rate, 0), 0), 1), 2), 0) AS credit,
           'payment' AS entry_type
         FROM payments p
         JOIN invoices i ON i.id = p.invoice_id
@@ -1612,35 +1611,11 @@ export function createCustomerFlowRouter(requireAuth: any) {
           AND p.company_id = ${companyId}
           AND i.issue_date >= ${fromStart}
           AND i.issue_date <= ${toEnd}
-          AND i.status NOT IN ('cancelled','quote')
-
-        UNION ALL
-
-        SELECT
-          cst.created_at::date AS date,
-          cst.reference_id AS reference,
-          p.sku,
-          p.name AS product_name,
-          p.unit_of_measure AS uom,
-          cst.quantity AS qty_in,
-          0 AS qty_out,
-          0 AS unit_price,
-          0 AS total_value,
-          'receipt' AS type
-        FROM inventory_transactions cst
-        JOIN products p ON p.id = cst.product_id
-        WHERE cst.customer_id = ${id}
-          AND cst.company_id = ${companyId}
-          AND p.company_id = ${companyId}
-          AND cst.type = 'STOCK_IN'
-          AND cst.created_at >= ${fromStart}
-          AND cst.created_at <= ${toEnd}
-
+          AND i.status NOT IN ('cancelled','quote','draft')
         ORDER BY date ASC, reference ASC
       `);
 
       res.json({
-        ...stmt,
         company,
         customer,
         date_from: from,
@@ -2328,9 +2303,10 @@ export function createCustomerFlowRouter(requireAuth: any) {
       const { id } = req.params;
       const { amount, scheduleId, paymentMethod = 'Cash', paymentReference } = req.body;
 
-      const order = await db.query.salesOrders.findFirst({
-        where: and(eq(salesOrders.id, parseInt(id)), eq(salesOrders.companyId, companyId))
-      });
+      await db.transaction(async (tx) => {
+      // Two instalments arriving together must each see what the other paid.
+      const [order] = await tx.select().from(salesOrders)
+        .where(and(eq(salesOrders.id, parseInt(id)), eq(salesOrders.companyId, companyId))).for("update");
       if (!order) return res.status(404).json({ error: "Order not found" });
       if ((order as any).orderType !== 'lay_by') {
         return res.status(400).json({ error: "Only lay-by orders support payment recording" });
@@ -2343,10 +2319,14 @@ export function createCustomerFlowRouter(requireAuth: any) {
       const newDepositPaid = parseFloat((order as any).depositPaid || '0') + paidAmount;
       const total = parseFloat(order.total);
       const newBalance = total - newDepositPaid;
+      if (newBalance < -0.005) {
+        const outstanding = Math.max(0, newBalance + paidAmount);
+        return res.status(409).json({ error: `Only ${outstanding.toFixed(2)} is outstanding on ${order.orderNumber}. Enter that amount or less.` });
+      }
 
       // Update the schedule instalment if scheduleId provided
       if (scheduleId) {
-        const [scheduleItem] = await db
+        const [scheduleItem] = await tx
           .select({
             id: layBySchedules.id,
             amountPaid: layBySchedules.amountPaid,
@@ -2362,7 +2342,7 @@ export function createCustomerFlowRouter(requireAuth: any) {
           const due = parseFloat(scheduleItem.amountDue);
           const newScheduleStatus = newSchedulePaid >= due ? 'paid' : 'pending';
 
-          await db.update(layBySchedules)
+          await tx.update(layBySchedules)
             .set({
               amountPaid: newSchedulePaid.toString(),
               status: newScheduleStatus,
@@ -2383,7 +2363,7 @@ export function createCustomerFlowRouter(requireAuth: any) {
       }
 
       // Record payment in payments table for statement & accounting integration
-      await db.insert(payments).values({
+      await tx.insert(payments).values({
         companyId,
         branchId: order.branchId || undefined,
         salesOrderId: order.id,
@@ -2404,15 +2384,16 @@ export function createCustomerFlowRouter(requireAuth: any) {
         newStatus = 'active';
       }
 
-      await db.update(salesOrders)
+      await tx.update(salesOrders)
         .set({
-          depositPaid: newDepositPaid.toString(),
-          remainingBalance: Math.max(0, newBalance).toString(),
+          depositPaid: newDepositPaid.toFixed(2),
+          remainingBalance: Math.max(0, newBalance).toFixed(2),
           status: newStatus,
         } as any)
         .where(and(eq(salesOrders.id, order.id), eq(salesOrders.companyId, companyId)));
 
-      res.json({ message: "Payment recorded", depositPaid: newDepositPaid, remainingBalance: Math.max(0, newBalance) });
+      return { message: "Payment recorded", depositPaid: newDepositPaid, remainingBalance: Math.max(0, newBalance) };
+      }).then((saved) => { if (!res.headersSent) res.json(saved); });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }

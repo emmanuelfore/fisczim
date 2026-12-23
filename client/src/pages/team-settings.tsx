@@ -619,7 +619,12 @@ export default function TeamSettingsPage() {
                         <p className="break-all text-sm text-slate-500">{sysUser.email}</p>
                       </div>
                       <div className="flex gap-2">
-                        <Button variant="outline" onClick={() => openUserAccess(sysUser)}>
+                        <Button
+                          variant="outline"
+                          disabled={!users.some((member: any) => member.id === sysUser.id)}
+                          title={users.some((member: any) => member.id === sysUser.id) ? undefined : "Switch to a company this person belongs to first"}
+                          onClick={() => openUserAccess(users.find((member: any) => member.id === sysUser.id))}
+                        >
                           <UserCog className="h-4 w-4" />
                           Edit Profile & Password
                         </Button>

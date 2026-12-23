@@ -87,7 +87,7 @@ import { baseCurrencyOf, defaultCurrencySeeds } from "../shared/currency.js";
 import { addToBucket, daysOverdue, emptyAgingAmounts, legacyAgingFields, resolveDueDate, type AgingAmounts } from "../shared/aging.js";
 import { throughEndOfDay } from "../shared/report-dates.js";
 import { DRAFT_INVOICE_STATUSES, invoiceFiscalEvidence } from "./lib/invoice-lifecycle.js";
-import { db, numberingDb } from "./db.js";
+import { db, numberingDb, transactionWithRetry } from "./db.js";
 import { eq, and, asc, desc, lte, gte, lt, ne, or, isNull, isNotNull, sql, ilike, count, inArray, notInArray, gt, not, getTableColumns } from "drizzle-orm";
 import { hasDedicatedBranchFiscalDevice } from "./lib/fiscal-state.js";
 import { type FiscalDayCounter } from "./zimra.js";
@@ -1569,8 +1569,10 @@ export class DatabaseStorage implements IStorage {
           laybyId: layby.id,
         })) as any);
 
+        const { lockProducts } = await import("./lib/location-stock.js");
+        await lockProducts(tx, companyId, data.items.map((item: any) => item.productId));
         for (const item of data.items as any[]) {
-          const [product] = await tx.select().from(products).where(eq(products.id, item.productId));
+          const [product] = await tx.select().from(products).where(and(eq(products.id, item.productId), eq(products.companyId, companyId)));
           if (!product?.isTracked) continue;
           const quantity = Number(item.quantity || 0);
           if (quantity <= 0) continue;
@@ -1617,9 +1619,15 @@ export class DatabaseStorage implements IStorage {
 
   async addLaybyPayment(laybyId: number, companyId: number, data: InsertLaybyPayment & { createdBy?: string | null; branchId?: number | null }): Promise<LaybyPayment> {
     return await db.transaction(async (tx) => {
-      const [layby] = await tx.select().from(laybys).where(and(eq(laybys.id, laybyId), eq(laybys.companyId, companyId)));
+      const [layby] = await tx.select().from(laybys).where(and(eq(laybys.id, laybyId), eq(laybys.companyId, companyId))).for("update");
       if (!layby) throw new Error("Lay-by not found");
       if (layby.status !== "ACTIVE") throw new Error("Only active lay-bys can receive payments");
+      const amount = Number(data.amount);
+      const outstanding = Math.max(0, Number(layby.total || 0) - Number(layby.paidAmount || 0));
+      if (!Number.isFinite(amount) || amount <= 0) throw new Error("Enter a payment amount greater than zero");
+      if (amount > outstanding + 0.005) {
+        throw new Error(`Only ${outstanding.toFixed(2)} is outstanding on ${layby.laybyNumber}. Enter that amount or less.`);
+      }
 
       const [payment] = await tx.insert(laybyPayments).values({
         ...data,
@@ -2156,6 +2164,9 @@ export class DatabaseStorage implements IStorage {
         const reasonError = getAdjustmentNoteReasonError(invoiceData.transactionType, invoiceData.notes);
         if (reasonError) throw Object.assign(new Error(reasonError), { statusCode: 422 });
       }
+      if (invoiceData.exchangeRate != null && !(Number(invoiceData.exchangeRate) > 0 && Number.isFinite(Number(invoiceData.exchangeRate)))) {
+        throw Object.assign(new Error("Enter an exchange rate greater than zero."), { statusCode: 400 });
+      }
       // Ledger-only hint; it is not a column on the invoices table.
       delete invoiceData.revenueAccountCode;
       delete invoiceData.agencyDisbursements;
@@ -2196,9 +2207,12 @@ export class DatabaseStorage implements IStorage {
           eq(journalEntries.referenceId, String(draftNoteId)),
           ne(journalEntries.status, "VOID"),
         )).limit(1);
-        if ((!isNote && !fromDelivery) || invoiceData.status !== "issued" || draft?.status !== "draft" ||
+        // Only a till ticket is paid at the moment it is issued.
+        const issuable = invoiceData.status === "issued" ||
+          (invoiceData.status === "paid" && invoiceData.isPos && draft?.isPos);
+        if (!issuable || draft?.status !== "draft" ||
           (draft.sourcePickListId ?? null) !== (invoiceData.sourcePickListId ?? null) ||
-          draft.transactionType !== invoiceData.transactionType || posted || invoiceFiscalEvidence(draft).length) {
+          ((isNote || fromDelivery) && draft.transactionType !== invoiceData.transactionType) || posted || invoiceFiscalEvidence(draft).length) {
           throw Object.assign(new Error("This document can no longer be issued from draft."), { statusCode: 409 });
         }
         if (fromDelivery) {
@@ -2245,13 +2259,15 @@ export class DatabaseStorage implements IStorage {
         }
         [invoice] = await tx.update(invoices).set({
           ...invoiceValues,
-          invoiceNumber: fromDelivery ? invoiceData.invoiceNumber : draft.invoiceNumber,
-          createdAt: undefined,
+          invoiceNumber: isNote ? draft.invoiceNumber : invoiceData.invoiceNumber || draft.invoiceNumber,
+          // Till reports and shift totals go by when the sale was made, not when the table sat down.
+          createdAt: invoiceData.isPos ? new Date() : undefined,
           lockedAt: undefined,
           lastValidationAttempt: undefined,
         })
           .where(eq(invoices.id, draftNoteId)).returning();
         await tx.delete(invoiceItems).where(eq(invoiceItems.invoiceId, draftNoteId));
+        items = items.map(({ id: _id, invoiceId: _invoiceId, product: _product, cogsAmount: _cogsAmount, ...item }: any) => item);
       } else {
         [invoice] = await tx.insert(invoices).values({
           ...invoiceValues,
@@ -2264,50 +2280,16 @@ export class DatabaseStorage implements IStorage {
         return { ...invoice, items: savedItems };
       }
 
+      // Every product this sale can touch, recipe ingredients included, is held up front.
+      const { ensureCompanyInventoryLocations, lockProducts } = await import("./lib/location-stock.js");
+      const soldIds = items.map((item) => Number(item.productId)).filter((id) => id > 0);
+      const ingredients = soldIds.length
+        ? await tx.select({ id: recipeItems.ingredientProductId }).from(recipeItems).where(inArray(recipeItems.parentProductId, soldIds))
+        : [];
+      await lockProducts(tx, invoiceData.companyId, [...soldIds, ...ingredients.map((row: { id: number }) => row.id)]);
+
       // Enterprise Inventory Isolation:
       // Resolve the branch warehouse location and adjust stock through inventory_location_stocks.
-      const ensureCompanyInventoryLocations = async (tempTx: any, compId: number) => {
-        const existing = await tempTx
-          .select()
-          .from(inventoryLocations)
-          .where(eq(inventoryLocations.companyId, compId));
-
-        const existingWarehouse = existing.find((l: any) => l.type === "WAREHOUSE" && !l.branchId);
-        if (!existingWarehouse) {
-          const [wh] = await tempTx.insert(inventoryLocations).values({
-            companyId: compId,
-            type: "WAREHOUSE",
-            name: "Main Warehouse",
-            code: "MAIN-WAREHOUSE",
-            isDefaultReceiving: true,
-            isDefaultDispatch: true,
-            isActive: true,
-          }).returning();
-          existing.push(wh);
-        }
-
-        const companyBranches = await tempTx.select().from(branches).where(eq(branches.companyId, compId));
-        const existingBranchLocationIds = new Set(
-          existing
-            .filter((l: any) => l.branchId)
-            .map((l: any) => Number(l.branchId)),
-        );
-        for (const b of companyBranches) {
-          if (existingBranchLocationIds.has(b.id)) continue;
-          const [bl] = await tempTx.insert(inventoryLocations).values({
-            companyId: compId,
-            type: "BRANCH",
-            name: b.name,
-            code: b.code || `BRANCH-${b.id}`,
-            address: b.address || null,
-            branchId: b.id,
-            isActive: b.isActive ?? true,
-          }).returning();
-          existing.push(bl);
-        }
-        return existing;
-      };
-
       const resolveInventoryLocation = async (
         tempTx: any,
         compId: number,
@@ -2469,7 +2451,7 @@ export class DatabaseStorage implements IStorage {
             const [product] = await tx.select().from(products).where(and(
               eq(products.id, item.productId),
               eq(products.companyId, invoiceData.companyId),
-            )).for("update");
+            )).for("no key update");
 
             let actualQuantity = parseFloat(item.quantity.toString());
             let baseUnitMultiplier = 1;
@@ -2518,7 +2500,7 @@ export class DatabaseStorage implements IStorage {
                 const [ingredient] = await tx.select().from(products).where(and(
                   eq(products.id, recipe.ingredientProductId),
                   eq(products.companyId, invoiceData.companyId),
-                )).for("update");
+                )).for("no key update");
 
                 if (ingredient && ingredient.isTracked) {
                   if (invoiceData.transactionType !== 'CreditNote') {
@@ -2843,7 +2825,7 @@ export class DatabaseStorage implements IStorage {
         relatedReceiptCounter
       } as Invoice;
     };
-    return providedTx ? await execute(providedTx) : await db.transaction(execute);
+    return providedTx ? await execute(providedTx) : await transactionWithRetry(execute);
   }
 
   async updateInvoice(id: number, data: Partial<InsertInvoice> & { items?: any[] }): Promise<Invoice> {
@@ -3964,10 +3946,12 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deactivateCompanyPartner(partnerId: number, companyId: number): Promise<void> {
-    await db
+    const [row] = await db
       .update(companyPartners)
       .set({ isActive: false })
-      .where(and(eq(companyPartners.id, partnerId), eq(companyPartners.companyId, companyId)));
+      .where(and(eq(companyPartners.id, partnerId), eq(companyPartners.companyId, companyId)))
+      .returning({ id: companyPartners.id });
+    if (!row) throw new Error("Partner not found");
   }
 
   async getReportPartnershipSales(companyId: number, startDate: Date, endDate: Date, partnerId?: number) {
@@ -4027,51 +4011,38 @@ export class DatabaseStorage implements IStorage {
 
   // Analytics
   async getCompanyStats(companyId: number) {
-    const companyInvoices = await db.select().from(invoices).where(eq(invoices.companyId, companyId));
-    const companyCustomers = await db.select().from(customers).where(eq(customers.companyId, companyId));
-
-    const excludedStatuses = new Set(['cancelled', 'canceled', 'void', 'voided', 'draft', 'quote', 'pending_approval', 'rejected']);
-    const activeInvoices = companyInvoices.filter(
-      (i) => !excludedStatuses.has(String(i.status || '').toLowerCase())
-    );
-
-    const toBase = (inv: any, rawAmount: number) => {
-      const rate = Number(inv.exchangeRate || 1);
-      return Number.isFinite(rate) && rate > 0 ? rawAmount / rate : rawAmount;
-    };
-
-    let finalRevenue = 0;
-    let finalPending = 0;
-    let invoicesCount = 0;
-
-    for (const inv of activeInvoices) {
-      const sign = inv.transactionType === 'CreditNote' ? -1 : 1;
-      const total = Math.abs(Number(inv.total || 0));
-      const paid = Math.min(total, Math.max(0, Number((inv as any).amountPaid || 0)));
-      const balance = Math.max(0, total - paid);
-
-      finalRevenue += sign * toBase(inv, total);
-      if (String(inv.status || '').toLowerCase() !== 'paid' && balance > 0.005) {
-        finalPending += sign * toBase(inv, balance);
-      }
-      if (inv.transactionType !== 'CreditNote') {
-        invoicesCount++;
-      }
-    }
+    // Added up by the database: this runs on every dashboard visit, over every invoice there is.
+    const rate = sql`case when ${invoices.exchangeRate} > 0 then ${invoices.exchangeRate} else 1 end`;
+    const sign = sql`case when ${invoices.transactionType} = 'CreditNote' then -1 else 1 end`;
+    const total = sql`abs(coalesce(${invoices.total}, 0))`;
+    const balance = sql`(${total} - least(${total}, greatest(0, coalesce(${invoices.paidAmount}, 0))))`;
+    const [[totals], [people]] = await Promise.all([
+      db.select({
+        revenue: sql<string>`coalesce(sum(${sign} * ${total} / ${rate}), 0)`,
+        pending: sql<string>`coalesce(sum(${sign} * ${balance} / ${rate}) filter (where lower(coalesce(${invoices.status}, '')) <> 'paid'), 0)`,
+        invoicesCount: sql<number>`(count(*) filter (where ${invoices.transactionType} is distinct from 'CreditNote'))::int`,
+      }).from(invoices).where(and(
+        eq(invoices.companyId, companyId),
+        sql`lower(coalesce(${invoices.status}, '')) not in ('cancelled', 'canceled', 'void', 'voided', 'draft', 'quote', 'pending_approval', 'rejected')`,
+      )),
+      db.select({ count: count(customers.id) }).from(customers).where(eq(customers.companyId, companyId)),
+    ]);
 
     return {
-      totalRevenue: Math.round(finalRevenue * 100) / 100,
-      pendingAmount: Math.round(Math.max(0, finalPending) * 100) / 100,
-      invoicesCount,
-      customersCount: companyCustomers.length
+      totalRevenue: Math.round(Number(totals.revenue) * 100) / 100,
+      pendingAmount: Math.round(Math.max(0, Number(totals.pending)) * 100) / 100,
+      invoicesCount: totals.invoicesCount,
+      customersCount: Number(people.count),
     };
   }
 
   async getRevenueOverTime(companyId: number, days: number = 30) {
-    const companyInvoices = await db.select().from(invoices).where(eq(invoices.companyId, companyId));
-
     const cutoff = new Date();
     cutoff.setDate(cutoff.getDate() - days);
+    const companyInvoices = await db.select({
+      status: invoices.status, issueDate: invoices.issueDate, total: invoices.total,
+      exchangeRate: invoices.exchangeRate, transactionType: invoices.transactionType,
+    }).from(invoices).where(and(eq(invoices.companyId, companyId), gte(invoices.issueDate, cutoff)));
 
     const dailyMap = new Map<string, number>();
 
@@ -4080,7 +4051,8 @@ export class DatabaseStorage implements IStorage {
       if (!excludedRevStatuses.has(String(inv.status || '').toLowerCase()) && inv.issueDate && new Date(inv.issueDate) >= cutoff) {
         const dateKey = new Date(inv.issueDate).toISOString().split('T')[0];
         // Normalize to base (USD)
-        const amount = Number(inv.total) / Number(inv.exchangeRate || 1);
+        const rate = Number(inv.exchangeRate);
+        const amount = Number(inv.total) / (rate > 0 ? rate : 1);
         const current = dailyMap.get(dateKey) || 0;
 
         if (inv.transactionType === 'CreditNote') {
@@ -5623,8 +5595,19 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createPosShift(data: InsertPosShift): Promise<PosShift> {
-    const [shift] = await db.insert(posShifts).values(data).returning();
-    return shift;
+    return db.transaction(async (tx) => {
+      // Two taps on "Open shift", or two first sales, must end up on one shift.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`pos-shift:${data.companyId}:${data.userId}`}, 0))`);
+      if ((data.status ?? "open") === "open") {
+        const [open] = await tx.select().from(posShifts).where(and(
+          eq(posShifts.companyId, data.companyId), eq(posShifts.userId, data.userId), eq(posShifts.status, "open"),
+          data.branchId ? eq(posShifts.branchId, data.branchId) : undefined,
+        )).limit(1);
+        if (open) return open;
+      }
+      const [shift] = await tx.insert(posShifts).values(data).returning();
+      return shift;
+    });
   }
 
   async updatePosShift(id: number, userId: string, data: Partial<PosShift>): Promise<PosShift> {
@@ -5634,6 +5617,22 @@ export class DatabaseStorage implements IStorage {
       .where(and(eq(posShifts.id, id), eq(posShifts.userId, userId)))
       .returning();
     return updated;
+  }
+
+  /**
+   * One document saved with an unusable exchange rate must not take every report down.
+   * Such a document is converted at the rate set up for its currency, as a new one would be.
+   */
+  private async reportRates(companyId: number): Promise<(rate: unknown, currency?: string | null) => number> {
+    const configured = await db.select({ code: currencies.code, rate: currencies.exchangeRate })
+      .from(currencies).where(eq(currencies.companyId, companyId));
+    const byCode = new Map(configured.map((row) => [row.code.toUpperCase(), Number(row.rate)]));
+    return (rate, currency) => {
+      const own = Number(rate);
+      if (Number.isFinite(own) && own > 0) return own;
+      const fallback = Number(byCode.get((currency || "USD").toUpperCase()));
+      return Number.isFinite(fallback) && fallback > 0 ? fallback : 1;
+    };
   }
 
   async getARAgingReport(companyId: number, asOfDate: Date = new Date(), originalCurrency?: string): Promise<any[]> {
@@ -5651,6 +5650,7 @@ export class DatabaseStorage implements IStorage {
         inArray(invoices.transactionType, ['FiscalInvoice', 'OpeningBalance', 'DebitNote', 'CreditNote'])
       ));
     
+    const rateOf = await this.reportRates(companyId);
     const byCustomer = new Map<number, { customerName: string; amounts: AgingAmounts; total: number }>();
 
     rows.forEach(r => {
@@ -5663,8 +5663,7 @@ export class DatabaseStorage implements IStorage {
       };
 
       const dueDate = resolveDueDate(r.invoice.dueDate, r.invoice.issueDate, asOfDate);
-      const rate = originalCurrency ? 1 : Number(r.invoice.exchangeRate);
-      if (!Number.isFinite(rate) || rate <= 0) throw new Error("Missing rate for " + r.invoice.invoiceNumber);
+      const rate = originalCurrency ? 1 : rateOf(r.invoice.exchangeRate, r.invoice.currency);
       const sign = r.invoice.transactionType === 'CreditNote' ? -1 : 1;
       const balance = sign * (Math.round(Math.abs(Number(r.invoice.total)) * 100 / rate) - Math.round(Number(r.paidAt) * 100 / rate)) / 100;
 
@@ -5843,6 +5842,7 @@ export class DatabaseStorage implements IStorage {
         lte(supplierInvoices.date, cutoff),
       ));
       
+    const rateOf = await this.reportRates(companyId);
     const bySupplier = new Map<number, { supplierName: string; amounts: AgingAmounts; total: number }>();
 
     rows.forEach(r => {
@@ -5855,8 +5855,7 @@ export class DatabaseStorage implements IStorage {
       };
 
       const dueDate = resolveDueDate(r.invoice.dueDate, r.invoice.date, asOfDate);
-      const rate = originalCurrency ? 1 : Number(r.invoice.exchangeRate);
-      if (!Number.isFinite(rate) || rate <= 0) throw new Error("Missing rate for " + r.invoice.invoiceNumber);
+      const rate = originalCurrency ? 1 : rateOf(r.invoice.exchangeRate, r.invoice.currency);
       const sign = r.invoice.transactionType === "CreditNote" ? -1 : 1;
       const balance = sign * (Math.round(Math.abs(Number(r.invoice.totalAmount)) * 100 / rate) - Math.round(Number(r.paidAt) * 100 / rate)) / 100;
       if (balance===0) return;
@@ -6567,6 +6566,7 @@ export class DatabaseStorage implements IStorage {
       ))
       .orderBy(sql`date_trunc('day', ${invoices.issueDate})`);
 
+    const rateOf = await this.reportRates(companyId);
     const baseTotals = new Map<string, number>();
     const dailyTotals = new Map<string, Record<string, number>>();
     for (const row of result) {
@@ -6575,8 +6575,7 @@ export class DatabaseStorage implements IStorage {
       const totals = dailyTotals.get(key) || {};
       const sign = row.transactionType === "CreditNote" ? -1 : 1;
       totals[currency] = (totals[currency] || 0) + sign * Math.abs(Number(row.total || 0));
-      const rate = Number(row.exchangeRate);
-      if (!(rate > 0)) throw new Error("Invalid historical sales rate");
+      const rate = rateOf(row.exchangeRate, row.currency);
       baseTotals.set(key, (baseTotals.get(key) || 0) + sign * Math.round(Math.abs(Number(row.total)) * 100 / rate));
       dailyTotals.set(key, totals);
     }
@@ -6609,6 +6608,7 @@ export class DatabaseStorage implements IStorage {
         sql`lower(${invoices.status}) not in ('draft','void','voided','quote','rejected','pending_approval','canceled')`
       ));
 
+    const rateOf = await this.reportRates(companyId);
     const byMethod = new Map<string, { method: string; total: number; count: number; byCurrency: Record<string, number> }>();
     for (const row of result) {
       const method = row.method || "CASH";
@@ -6616,8 +6616,7 @@ export class DatabaseStorage implements IStorage {
       const existing = byMethod.get(method) || { method, total: 0, count: 0, byCurrency: {} };
       const sign = row.transactionType === "CreditNote" ? -1 : 1;
       const amount = sign * Math.abs(Number(row.total || 0));
-      const rate = Number(row.exchangeRate);
-      if (!(rate > 0)) throw new Error("Invalid historical payment method rate");
+      const rate = rateOf(row.exchangeRate, row.currency);
       existing.total += sign * Math.round(Math.abs(amount) * 100 / rate) / 100;
       existing.byCurrency[currency] = (existing.byCurrency[currency] || 0) + amount;
       existing.count += 1;
@@ -6649,58 +6648,48 @@ export class DatabaseStorage implements IStorage {
 
     const ownerGroups = parseOwnerGroups(ownerGroup).map((group) => group.toLowerCase());
 
-    const rows = await db
-      .select({
+    // One row per invoice. Repeating the whole invoice for every one of its lines made this
+    // report use many times the memory for a busy company.
+    const [invoiceRows, segmentRows] = await Promise.all([
+      db.select({
         invoice: invoices,
         customerName: customers.name,
         cashierName: users.name,
         cashierUsername: users.username,
         cashierEmail: users.email,
-        itemId: invoiceItems.id,
-        itemLineTotal: invoiceItems.lineTotal,
-        itemProductId: invoiceItems.productId,
-        itemOwnerGroup: products.ownerGroup,
       })
-      .from(invoices)
-      .leftJoin(customers, eq(invoices.customerId, customers.id))
-      .leftJoin(users, eq(invoices.createdBy, users.id))
-      .leftJoin(invoiceItems, eq(invoiceItems.invoiceId, invoices.id))
-      .leftJoin(products, eq(invoiceItems.productId, products.id))
-      .where(and(...filters))
-      .orderBy(desc(invoices.createdAt));
+        .from(invoices)
+        .leftJoin(customers, eq(invoices.customerId, customers.id))
+        .leftJoin(users, eq(invoices.createdBy, users.id))
+        .where(and(...filters))
+        .orderBy(desc(invoices.createdAt)),
+      db.select({
+        invoiceId: invoiceItems.invoiceId,
+        ownerGroup: products.ownerGroup,
+        lineTotal: sql<string>`sum(${invoiceItems.lineTotal})`,
+      })
+        .from(invoiceItems)
+        .innerJoin(invoices, eq(invoiceItems.invoiceId, invoices.id))
+        .leftJoin(products, eq(invoiceItems.productId, products.id))
+        .where(and(...filters))
+        .groupBy(invoiceItems.invoiceId, products.ownerGroup)
+        .orderBy(sql`min(${invoiceItems.id})`),
+    ]);
 
-    const byInvoice = new Map<number, {
-      invoice: Invoice;
-      customerName: string | null;
-      cashierName: string | null;
-      cashierUsername: string | null;
-      cashierEmail: string | null;
-      segments: Map<string, { costCenter: string; lineTotal: number }>;
-      invoiceLineTotal: number;
-    }>();
-
-    for (const row of rows) {
-      const existing = byInvoice.get(row.invoice.id) ?? {
-        invoice: row.invoice,
-        customerName: row.customerName,
-        cashierName: row.cashierName,
-        cashierUsername: row.cashierUsername,
-        cashierEmail: row.cashierEmail,
-        segments: new Map<string, { costCenter: string; lineTotal: number }>(),
-        invoiceLineTotal: 0,
-      };
-
-      if (row.itemId) {
-        const costCenter = (row.itemOwnerGroup || "Unassigned").trim() || "Unassigned";
-        const key = costCenter.toLowerCase();
-        const lineTotal = Number(row.itemLineTotal || 0);
-        const segment = existing.segments.get(key) ?? { costCenter, lineTotal: 0 };
-        segment.lineTotal += lineTotal;
-        existing.segments.set(key, segment);
-        existing.invoiceLineTotal += lineTotal;
-      }
-
-      byInvoice.set(row.invoice.id, existing);
+    const byInvoice = new Map(invoiceRows.map((row) => [row.invoice.id, {
+      ...row,
+      segments: new Map<string, { costCenter: string; lineTotal: number }>(),
+      invoiceLineTotal: 0,
+    }]));
+    for (const row of segmentRows) {
+      const entry = byInvoice.get(row.invoiceId);
+      if (!entry) continue;
+      const costCenter = (row.ownerGroup || "Unassigned").trim() || "Unassigned";
+      const key = costCenter.toLowerCase();
+      const segment = entry.segments.get(key) ?? { costCenter, lineTotal: 0 };
+      segment.lineTotal += Number(row.lineTotal || 0);
+      entry.segments.set(key, segment);
+      entry.invoiceLineTotal += Number(row.lineTotal || 0);
     }
 
     const reportRows: any[] = [];
@@ -6943,6 +6932,7 @@ export class DatabaseStorage implements IStorage {
     const conditions = [
       eq(invoices.companyId, companyId),
       eq(invoices.isPos, true),
+      ne(invoices.status, "draft"), // open table tickets are not sales yet
       gte(invoices.issueDate, startDate),
       lte(invoices.issueDate, endDate)
     ] as any[];
@@ -8113,10 +8103,13 @@ export class DatabaseStorage implements IStorage {
     if (dateTo) invoiceFilters.push(lte(invoices.issueDate, throughEndOfDay(dateTo)));
     if (cashierId) invoiceFilters.push(eq(invoices.createdBy, cashierId));
 
-    const companyInvoices = await db
-      .select()
-      .from(invoices)
-      .where(and(...invoiceFilters));
+    // Whole rows only when the reader asked to see the documents behind the figure.
+    const companyInvoices: any[] = drillDown
+      ? await db.select().from(invoices).where(and(...invoiceFilters))
+      : await db.select({
+          exchangeRate: invoices.exchangeRate, subtotal: invoices.subtotal, total: invoices.total,
+          taxAmount: invoices.taxAmount, transactionType: invoices.transactionType,
+        }).from(invoices).where(and(...invoiceFilters));
 
     let revenue = 0;
     const revenueItems: any[] = [];
@@ -8143,7 +8136,7 @@ export class DatabaseStorage implements IStorage {
     if (dateFrom) txFilters.push(gte(inventoryTransactions.createdAt, dateFrom));
     if (dateTo) txFilters.push(lte(inventoryTransactions.createdAt, throughEndOfDay(dateTo)));
 
-    let salesTransactions;
+    let salesTransactions: any[];
     if (cashierId) {
       salesTransactions = await db
         .select({ tx: inventoryTransactions })
@@ -8156,10 +8149,10 @@ export class DatabaseStorage implements IStorage {
         ));
       salesTransactions = salesTransactions.map(r => r.tx);
     } else {
-      salesTransactions = await db
-        .select()
-        .from(inventoryTransactions)
-        .where(and(...txFilters));
+      salesTransactions = drillDown
+        ? await db.select().from(inventoryTransactions).where(and(...txFilters))
+        : await db.select({ totalCost: sql<string>`sum(${inventoryTransactions.totalCost})` })
+            .from(inventoryTransactions).where(and(...txFilters));
     }
 
     const cogs = this.roundMoney(salesTransactions.reduce((acc, curr) => acc + Number(curr.totalCost || 0), 0));
@@ -9154,9 +9147,12 @@ export class DatabaseStorage implements IStorage {
 
   async getReportProfitMargins(companyId: number, start: Date, end: Date, branchId?: number): Promise<any[]> {
     const rows = await db.select({
-      item: invoiceItems,
-      invoice: invoices,
-      product: products,
+      item: {
+        productId: invoiceItems.productId, description: invoiceItems.description, quantity: invoiceItems.quantity,
+        lineTotal: invoiceItems.lineTotal, cogsAmount: invoiceItems.cogsAmount,
+      },
+      invoice: { exchangeRate: invoices.exchangeRate, currency: invoices.currency },
+      product: { name: products.name, category: products.category, brandName: products.brandName, costPrice: products.costPrice },
       userName: users.name,
       username: users.username,
       userEmail: users.email,
@@ -9175,15 +9171,14 @@ export class DatabaseStorage implements IStorage {
         ne(invoices.status, "draft")
       ));
 
-    const latestSuppliers = await db.select({
+    const latestSuppliers = await db.selectDistinctOn([inventoryTransactions.productId], {
       productId: inventoryTransactions.productId,
       supplierName: suppliers.name,
-      createdAt: inventoryTransactions.createdAt,
     })
       .from(inventoryTransactions)
-      .leftJoin(suppliers, eq(inventoryTransactions.supplierId, suppliers.id))
+      .innerJoin(suppliers, eq(inventoryTransactions.supplierId, suppliers.id))
       .where(and(eq(inventoryTransactions.companyId, companyId), eq(inventoryTransactions.type, "STOCK_IN")))
-      .orderBy(desc(inventoryTransactions.createdAt));
+      .orderBy(inventoryTransactions.productId, desc(inventoryTransactions.createdAt));
 
     const supplierByProduct = new Map<number, string>();
     for (const row of latestSuppliers) {
@@ -9192,6 +9187,7 @@ export class DatabaseStorage implements IStorage {
       }
     }
 
+    const rateOf = await this.reportRates(companyId);
     const buckets = new Map<string, any>();
     const addBucket = (dimensionType: string, dimension: string, revenue: number, cogs: number, quantity: number) => {
       const key = `${dimensionType}:${dimension}`;
@@ -9206,8 +9202,7 @@ export class DatabaseStorage implements IStorage {
 
     for (const row of rows) {
       const quantity = Number(row.item.quantity || 0);
-      const rate = Number(row.invoice.exchangeRate);
-      if (!Number.isFinite(rate) || rate <= 0) throw new Error("Invalid invoice rate for " + row.invoice.invoiceNumber);
+      const rate = rateOf(row.invoice.exchangeRate, row.invoice.currency);
       const revenue = this.roundMoney(Number(row.item.lineTotal || 0) / rate);
       const cogs = Number(row.item.cogsAmount ?? (Number(row.product?.costPrice || 0) * quantity));
       const salesperson = row.userName || row.username || row.userEmail || "System";
@@ -10650,6 +10645,9 @@ export class DatabaseStorage implements IStorage {
           sql`${inventoryLocations.code} IS DISTINCT FROM 'IN-TRANSIT'`))
         .orderBy(desc(inventoryLocations.isDefaultReceiving),asc(inventoryLocations.id))
         .limit(1);
+
+      const { lockProducts } = await import("./lib/location-stock.js");
+      await lockProducts(tx, wo.companyId, [bom?.productId, ...lines.map(({ line }) => line.componentProductId)]);
 
       const adjustProductStock = async (productId: number, qtyDelta: number) => {
         if (!defaultLocation) {

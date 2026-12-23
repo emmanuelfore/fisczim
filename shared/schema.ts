@@ -2222,7 +2222,10 @@ export const laybyPaymentsRelations = relations(laybyPayments, ({ one }) => ({
 }));
 
 
-export const insertPaymentSchema = createInsertSchema(payments).omit({ id: true, companyId: true, createdAt: true, createdBy: true });
+export const insertPaymentSchema = createInsertSchema(payments, {
+  // Arrives as text from a form, and from a payment that waited for approval.
+  paymentDate: z.coerce.date().optional(),
+}).omit({ id: true, companyId: true, createdAt: true, createdBy: true });
 export type InsertPayment = z.infer<typeof insertPaymentSchema>;
 export type Payment = typeof payments.$inferSelect;
 export const insertPaymentAllocationSchema = createInsertSchema(paymentAllocations).omit({ id: true, allocatedAt: true, reversedAt: true, reversalReason: true });

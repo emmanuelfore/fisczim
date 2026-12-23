@@ -69,6 +69,9 @@ export function RestaurantTableMap({
       return res.json();
     },
     enabled: !!activeSectionId,
+    // Other tills open and close tables too.
+    staleTime: 0,
+    refetchInterval: 15_000,
   });
 
   // Set first section as active by default

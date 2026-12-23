@@ -392,7 +392,8 @@ export async function createInvoiceFromApproval(
   }
 
   const issuingDeliveryDraft = Boolean(data.sourcePickListId && payload.draftNoteId);
-  if (!issuingDeliveryDraft && data.salesOrderId !== undefined && data.salesOrderId !== null && data.salesOrderId !== "") {
+  // A saved draft already holds its place on the sales order; only a new invoice has to claim one.
+  if (!payload.draftNoteId && data.salesOrderId !== undefined && data.salesOrderId !== null && data.salesOrderId !== "") {
     const salesOrderId = Number(data.salesOrderId);
     if (!Number.isInteger(salesOrderId) || salesOrderId <= 0) {
       throw new Error("The approval payload has an invalid sales order reference");

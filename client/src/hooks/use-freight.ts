@@ -52,7 +52,7 @@ export function useCreateConsignment() {
         method: "POST",
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error("Failed to create consignment");
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Failed to create consignment");
       return res.json();
     },
     onSuccess: (_, { companyId }) => {
@@ -69,7 +69,7 @@ export function useUpdateConsignment() {
         method: "PATCH",
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error("Failed to update consignment");
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Failed to update consignment");
       return res.json();
     },
     onSuccess: (_, { companyId }) => {
@@ -86,7 +86,7 @@ export function useReceiveConsignment() {
         method: "POST",
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error("Failed to receive consignment");
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Failed to receive consignment");
       return res.json();
     },
     onSuccess: (_, { companyId }) => {

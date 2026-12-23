@@ -9,7 +9,7 @@ import {
   posShifts,
   posShiftTransactions,
 } from "../../shared/schema.js";
-import { and, eq, gte, lte, ne } from "drizzle-orm";
+import { and, eq, gte, lt, lte, ne, sql } from "drizzle-orm";
 import {
   eachDayOfInterval,
   endOfDay,
@@ -133,6 +133,9 @@ function isProductionTransaction(row: {
   );
 }
 
+type ReportProduct = { id: number; name: string; sku: string | null };
+type StockTxn = { productId: number; type: string; quantity: string; createdAt: Date | null; referenceType: string | null; notes: string | null };
+
 type StockDelta = { production: number; purchases: number; sales: number; adjustments: number };
 
 function emptyStockDelta(): StockDelta {
@@ -148,7 +151,11 @@ async function loadOperationalData(companyId: number, start: Date, end: Date) {
   const [saleRows, paymentRows, expenseRows, shiftRows, dropRows, productRows, txnRows, itemRows] =
     await Promise.all([
       db
-        .select()
+        .select({
+          issueDate: invoices.issueDate, total: invoices.total, paidAmount: invoices.paidAmount,
+          paymentMethod: invoices.paymentMethod, isPos: invoices.isPos,
+          transactionType: invoices.transactionType, status: invoices.status,
+        })
         .from(invoices)
         .where(
           and(
@@ -160,7 +167,7 @@ async function loadOperationalData(companyId: number, start: Date, end: Date) {
           ),
         ),
       db
-        .select()
+        .select({ paymentDate: payments.paymentDate, amount: payments.amount })
         .from(payments)
         .where(
           and(
@@ -170,7 +177,7 @@ async function loadOperationalData(companyId: number, start: Date, end: Date) {
           ),
         ),
       db
-        .select()
+        .select({ expenseDate: expenses.expenseDate, amount: expenses.amount })
         .from(expenses)
         .where(
           and(
@@ -180,7 +187,7 @@ async function loadOperationalData(companyId: number, start: Date, end: Date) {
           ),
         ),
       db
-        .select()
+        .select({ startTime: posShifts.startTime, openingBalance: posShifts.openingBalance })
         .from(posShifts)
         .where(
           and(
@@ -204,21 +211,29 @@ async function loadOperationalData(companyId: number, start: Date, end: Date) {
             lte(posShiftTransactions.createdAt, rangeEnd),
           ),
         ),
-      db.select().from(products).where(and(eq(products.companyId, companyId), eq(products.isTracked, true))),
+      db.select({ id: products.id, name: products.name, sku: products.sku }).from(products).where(and(eq(products.companyId, companyId), eq(products.isTracked, true))),
       db
-        .select()
+        .select({
+          productId: inventoryTransactions.productId, type: inventoryTransactions.type,
+          quantity: inventoryTransactions.quantity, createdAt: inventoryTransactions.createdAt,
+          referenceType: inventoryTransactions.referenceType, notes: inventoryTransactions.notes,
+        })
         .from(inventoryTransactions)
         .where(
           and(
             eq(inventoryTransactions.companyId, companyId),
+            gte(inventoryTransactions.createdAt, rangeStart),
             lte(inventoryTransactions.createdAt, rangeEnd),
           ),
         ),
       db
         .select({
-          item: invoiceItems,
-          product: products,
-          invoice: invoices,
+          item: {
+            productId: invoiceItems.productId, description: invoiceItems.description,
+            quantity: invoiceItems.quantity, lineTotal: invoiceItems.lineTotal,
+          },
+          product: { name: products.name, sku: products.sku },
+          invoice: { issueDate: invoices.issueDate },
         })
         .from(invoiceItems)
         .innerJoin(invoices, eq(invoiceItems.invoiceId, invoices.id))
@@ -235,8 +250,20 @@ async function loadOperationalData(companyId: number, start: Date, end: Date) {
         ),
     ]);
 
-  // Opening stock: transactions strictly before range start
-  const openingTxnRows = txnRows.filter((t) => t.createdAt && new Date(t.createdAt) < rangeStart);
+  // Opening stock: everything strictly before range start, added up by the database. The
+  // full movement history of a busy company does not fit in memory report after report.
+  const quantity = sql`${inventoryTransactions.quantity}::numeric`;
+  const openingRows = await db
+    .select({
+      productId: inventoryTransactions.productId,
+      quantity: sql<string>`coalesce(sum(case
+        when ${inventoryTransactions.type} = 'STOCK_OUT' then -abs(${quantity})
+        when ${inventoryTransactions.type} = 'STOCK_IN' then abs(${quantity})
+        else ${quantity} end), 0)`,
+    })
+    .from(inventoryTransactions)
+    .where(and(eq(inventoryTransactions.companyId, companyId), lt(inventoryTransactions.createdAt, rangeStart)))
+    .groupBy(inventoryTransactions.productId);
 
   // Production from manufacturing module (optional tables)
   let manufacturingProduction: { date: string; productId: number; productName: string; quantity: number }[] = [];
@@ -280,16 +307,16 @@ async function loadOperationalData(companyId: number, start: Date, end: Date) {
     dropRows,
     productRows,
     txnRows,
-    openingTxnRows,
+    openingRows,
     itemRows,
     manufacturingProduction,
   };
 }
 
 function buildStockMaps(
-  productRows: (typeof products.$inferSelect)[],
-  openingTxnRows: (typeof inventoryTransactions.$inferSelect)[],
-  txnRows: (typeof inventoryTransactions.$inferSelect)[],
+  productRows: ReportProduct[],
+  openingRows: { productId: number; quantity: string }[],
+  txnRows: StockTxn[],
   rangeStart: Date,
   rangeEnd: Date,
 ) {
@@ -302,15 +329,8 @@ function buildStockMaps(
     openingBalances.set(p.id, 0);
   }
 
-  const applyTxn = (map: Map<number, number>, txn: typeof inventoryTransactions.$inferSelect) => {
-    let qty = Number(txn.quantity || 0);
-    if (txn.type === "STOCK_OUT" && qty > 0) qty = -qty;
-    else if (txn.type === "STOCK_IN" && qty < 0) qty = Math.abs(qty);
-    map.set(txn.productId, (map.get(txn.productId) || 0) + qty);
-  };
-
-  for (const txn of openingTxnRows) {
-    applyTxn(openingBalances, txn);
+  for (const row of openingRows) {
+    openingBalances.set(row.productId, Number(row.quantity));
   }
 
   // Per-day deltas
@@ -358,7 +378,7 @@ function buildStockMaps(
 }
 
 function buildProductStockRows(
-  productRows: (typeof products.$inferSelect)[],
+  productRows: ReportProduct[],
   openingBalances: Map<number, number>,
   deltas: Map<number, StockDelta>,
   closingOverrides?: Map<number, number>,
@@ -420,13 +440,13 @@ function buildDailyRows(data: Awaited<ReturnType<typeof loadOperationalData>>): 
     productRows,
     itemRows,
     manufacturingProduction,
-    openingTxnRows,
+    openingRows,
     txnRows,
   } = data;
 
   const { productMeta, openingBalances, dailyDeltas } = buildStockMaps(
     productRows,
-    openingTxnRows,
+    openingRows,
     txnRows,
     rangeStart,
     rangeEnd,
@@ -434,6 +454,25 @@ function buildDailyRows(data: Awaited<ReturnType<typeof loadOperationalData>>): 
 
   const days = eachDayOfInterval({ start: rangeStart, end: rangeEnd });
   const runningStock = new Map(openingBalances);
+
+  // Sorted into days once, instead of reading every row again for each day of the range.
+  const byDay = <T,>(rows: T[], dateOf: (row: T) => Date | string | null) => {
+    const days = new Map<string, T[]>();
+    for (const row of rows) {
+      const date = dateOf(row);
+      if (!date) continue;
+      const key = dateKey(new Date(date));
+      const list = days.get(key);
+      if (list) list.push(row);
+      else days.set(key, [row]);
+    }
+    return days;
+  };
+  const salesByDay = byDay(saleRows, (row) => row.issueDate);
+  const itemsByDay = byDay(itemRows, (row) => row.invoice.issueDate);
+  const paymentsByDay = byDay(paymentRows, (row) => row.paymentDate);
+  const expensesByDay = byDay(expenseRows, (row) => row.expenseDate);
+  const dropsByDay = byDay(dropRows, (row) => row.createdAt);
 
   return days.map((day) => {
     const key = dateKey(day);
@@ -446,29 +485,24 @@ function buildDailyRows(data: Awaited<ReturnType<typeof loadOperationalData>>): 
 
     let cashSales = 0;
     let creditSales = 0;
-    for (const inv of saleRows) {
-      if (!inv.issueDate || !isSaleInvoice(inv)) continue;
-      if (dateKey(new Date(inv.issueDate)) !== key) continue;
+    for (const inv of salesByDay.get(key) || []) {
+      if (!isSaleInvoice(inv)) continue;
       const total = Number(inv.total || 0);
       if (isCreditSale(inv)) creditSales += total;
       else cashSales += total;
     }
 
-    const collections = paymentRows
-      .filter((p) => p.paymentDate && dateKey(new Date(p.paymentDate)) === key)
+    const collections = (paymentsByDay.get(key) || [])
       .reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
-    const dayExpenses = expenseRows
-      .filter((e) => e.expenseDate && dateKey(new Date(e.expenseDate)) === key)
+    const dayExpenses = (expensesByDay.get(key) || [])
       .reduce((sum, e) => sum + Number(e.amount || 0), 0);
 
-    const moneyBanked = dropRows
-      .filter((d) => d.createdAt && dateKey(new Date(d.createdAt)) === key)
+    const moneyBanked = (dropsByDay.get(key) || [])
       .reduce((sum, d) => sum + Number(d.amount || 0), 0);
 
     const salesByProductMap = new Map<string, ProductSalesRow>();
-    for (const row of itemRows) {
-      if (!row.invoice.issueDate || dateKey(new Date(row.invoice.issueDate)) !== key) continue;
+    for (const row of itemsByDay.get(key) || []) {
       const mapKey = row.item.productId ? `p:${row.item.productId}` : `d:${row.item.description}`;
       const existing = salesByProductMap.get(mapKey) || {
         productId: row.item.productId,
@@ -715,10 +749,10 @@ export async function getStockMovementReport(
   end: Date,
 ): Promise<StockMovementReport> {
   const data = await loadOperationalData(companyId, start, end);
-  const { productRows, openingTxnRows, txnRows, rangeStart, rangeEnd } = data;
+  const { productRows, openingRows, txnRows, rangeStart, rangeEnd } = data;
   const { openingBalances, periodDeltas } = buildStockMaps(
     productRows,
-    openingTxnRows,
+    openingRows,
     txnRows,
     rangeStart,
     rangeEnd,

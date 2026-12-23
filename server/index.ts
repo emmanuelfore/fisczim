@@ -15,6 +15,7 @@ import cors from "cors";
 import compression from "compression";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
+import { explainClientFaults, forwardAsyncErrors } from "./lib/http-errors.js";
 
 // ... imports
 
@@ -25,6 +26,7 @@ process.on('uncaughtException', (err) => {
   console.error('[FATAL] Uncaught Exception:', err);
 });
 
+forwardAsyncErrors();
 const app = express();
 
 // We run behind nginx in production. Trust exactly one proxy hop so
@@ -225,6 +227,8 @@ function summarizeResponseForLog(payload: unknown): string | undefined {
   return JSON.stringify(summary);
 }
 
+app.use("/api", explainClientFaults);
+
 app.use((req, res, next) => {
   const start = Date.now();
   const path = req.path;
@@ -318,14 +322,19 @@ async function initializeApp() {
     });
   }
 
-  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  // Anything under /api that no route answered. Without this the web page itself was sent
+  // back with "200 OK", and screens failed on it with no useful message.
+  app.use("/api", (req: Request, res: Response) => {
+    res.status(404).json({ message: `No such endpoint: ${req.method} ${req.baseUrl}${req.path}` });
+  });
+
+  app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) return next(err);
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";
 
+    console.error("[HTTP] Unhandled request error:", err);
     res.status(status).json({ message });
-    if (process.env.NODE_ENV !== "production") {
-      console.error(err);
-    }
   });
 
   // Setup static files

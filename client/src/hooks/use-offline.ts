@@ -79,7 +79,7 @@ export function useOffline(companyId: number): UseOfflineReturn {
         try {
             const result = await syncPendingSales(companyId, (synced, total) => {
                 setSyncProgress({ synced, total });
-            });
+            }, !skipIfRecent);
 
             setLastSyncResult(result);
 
@@ -96,7 +96,7 @@ export function useOffline(companyId: number): UseOfflineReturn {
                     title: isAuthError ? '🔐 Session Expired' : '⚠️ Sync Failed',
                     description: isAuthError
                         ? 'Your session expired. Please log out and log back in to sync offline sales.'
-                        : `${result.failed} sale(s) failed to sync. Will retry automatically.`,
+                        : `${result.failed} sale(s) not accepted yet${result.errors.at(-1)?.error ? `: ${result.errors.at(-1)!.error}` : ''}. They stay on this till and will be retried.`,
                     variant: 'destructive',
                 });
             }

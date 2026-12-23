@@ -1,9 +1,9 @@
-import { db } from "../db";
-import { journalEntries, suppliers, inventoryLocationStocks, financialPeriods, inventoryTransactions, products, companies, stockTakes, stockTakeItems, branchStocks, inventoryCostComponents, purchaseOrderItems, purchaseOrders, goodsDeliveryNotes, accounts, productSerialNumbers, productVariations, productBatches } from "@shared/schema";
+import { db, transactionWithRetry } from "../db";
+import { journalEntries, suppliers, inventoryLocations, inventoryLocationStocks, financialPeriods, inventoryTransactions, products, companies, stockTakes, stockTakeItems, branchStocks, inventoryCostComponents, purchaseOrderItems, purchaseOrders, goodsDeliveryNotes, accounts, productSerialNumbers, productVariations, productBatches } from "@shared/schema";
 import { eq, and, asc, desc, sql } from "drizzle-orm";
 import { createCostLayer, consumeInventory, recalculateBranchAVCO, recalculateCompanyAVCO, type CostComponentType } from "./costing";
 import { stockAccounts } from "./stock-accounts.js";
-import { adjustLocationStock, resolveReceivingLocation } from "./location-stock";
+import { adjustLocationStock, lockProducts, resolveReceivingLocation } from "./location-stock";
 
 export function generateGrvReference() {
     const stamp = new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14);
@@ -166,6 +166,7 @@ export async function recordStockIn(
     const grvReference = grvNumber?.trim() || generateGrvReference();
 
     const executeInTx = async (tx: any) => {
+        await lockProducts(tx, companyId, [productId]);
         const receivingLocation = await resolveReceivingLocation(tx, companyId, branchId);
         const effectiveUnitCost = quantity !== 0 ? unitCost + landedCost / quantity : unitCost;
         const totalCost = quantity * unitCost + landedCost;
@@ -229,7 +230,7 @@ export async function recordStockIn(
         return { grvNumber: grvReference, transactionId: transaction.id };
     };
 
-    return externalTx ? executeInTx(externalTx) : db.transaction(executeInTx);
+    return externalTx ? executeInTx(externalTx) : transactionWithRetry(executeInTx);
 }
 
 export function validateReceipt(items: StockInItemInput[], landedCosts: number) {
@@ -255,7 +256,9 @@ export async function recordBatchStockIn(
     purchaseOrderId?: number,
     gdnId?: number,
     customerId?: number,
-    externalTx?: any
+    externalTx?: any,
+    // Must already be known to belong to the company; default receiving store otherwise.
+    receivingLocationId?: number
 ) {
     // When called from an approval's transaction, every read and write uses
     // that transaction. Never open a nested transaction or the GL journal
@@ -385,11 +388,14 @@ export async function recordBatchStockIn(
             const [supplier]=await tx.select({id:suppliers.id}).from(suppliers).where(and(eq(suppliers.id,supplierId),eq(suppliers.companyId,companyId))).for("share");
             if(!supplier) throw Object.assign(new Error("Receipt requires a supplier belonging to this company"),{statusCode:400});
         }
+        const owned = new Set(await lockProducts(tx, companyId, stockItemsInput.map(item => item.productId)));
         for (const item of stockItemsInput) {
-            const [owned]=await tx.select({id:products.id}).from(products).where(and(eq(products.id,item.productId!),eq(products.companyId,companyId))).for("share");
-            if(!owned) throw Object.assign(new Error("Receipt requires products belonging to this company"),{statusCode:400});
+            if(!owned.has(Number(item.productId))) throw Object.assign(new Error("Receipt requires products belonging to this company"),{statusCode:400});
         }
-        const receivingLocation = await resolveReceivingLocation(tx, companyId, null);
+        const [chosenLocation] = receivingLocationId
+            ? await tx.select().from(inventoryLocations).where(and(eq(inventoryLocations.id, receivingLocationId), eq(inventoryLocations.companyId, companyId))).limit(1)
+            : [];
+        const receivingLocation = chosenLocation ?? await resolveReceivingLocation(tx, companyId, null);
         const [purchaseOrder] = purchaseOrderId
             ? await tx
                 .select({
@@ -605,7 +611,7 @@ export async function recordBatchStockIn(
     if (externalTx) {
         await executeInTx(externalTx);
     } else {
-        await db.transaction(executeInTx);
+        await transactionWithRetry(executeInTx);
     }
 
     return {
@@ -623,6 +629,7 @@ export async function recordAdjustment(
 ) {
     const executeInTx = async (t: any) => {
         let qty = data.quantity;
+        await lockProducts(t, companyId, [data.productId]);
         
         if (data.variationId) {
             const [variation] = await t.select().from(productVariations).where(eq(productVariations.id, data.variationId));
@@ -667,7 +674,7 @@ export async function recordAdjustment(
     if (tx) {
         await executeInTx(tx);
     } else {
-        await db.transaction(executeInTx);
+        await transactionWithRetry(executeInTx);
     }
 }
 
@@ -694,12 +701,13 @@ export async function processStockTake(stockTakeId: number, companyId: number, u
         })) throw new Error("Cannot complete stock count: financial period is locked or closed");
         const journalLines: {accountCode:string,type:"DEBIT"|"CREDIT",amount:number}[] = [];
         const mapping = items.length ? await stockAccounts(tx, companyId, "count") : null;
+        await lockProducts(tx, companyId, items.map(({ item }) => item.productId));
         for (const joined of items) {
             const item = joined.item;
             const physical = parseFloat(item.physicalCount?.toString() || "0");
             const system = parseFloat(item.systemCount?.toString() || "0");
             if (!Number.isFinite(physical) || !Number.isFinite(system) || physical < 0) throw new Error("Invalid stock count quantity");
-            const [product] = await tx.select().from(products).where(and(eq(products.id,item.productId),eq(products.companyId,companyId))).for("update");
+            const [product] = await tx.select().from(products).where(and(eq(products.id,item.productId),eq(products.companyId,companyId))).for("no key update");
             const location = await resolveReceivingLocation(tx, companyId, stockTake.branchId);
             const [locationStock] = await tx.select().from(inventoryLocationStocks).where(and(eq(inventoryLocationStocks.locationId,location.id),eq(inventoryLocationStocks.productId,item.productId))).for("update");
             if (!product || Math.abs(Number(locationStock?.stockLevel || 0)-system)>0.000001) throw new Error("Stock changed since counting; refresh and recount before approval");
@@ -772,6 +780,7 @@ export async function recordTransfer(
     tx?: any
 ) {
     const activeDb = tx || db;
+    if (tx) await lockProducts(tx, companyId, items.map((item) => item.productId));
     const referenceId = `TRF-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 
     for (const item of items) {

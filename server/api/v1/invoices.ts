@@ -7,6 +7,8 @@ import { db } from "../../db.js";
 import { products, customers, invoices } from "../../../shared/schema.js";
 import { baseCurrencyOf } from "../../../shared/currency.js";
 import { eq, and, ne, isNotNull } from "drizzle-orm";
+import { invoiceEditLevel, mayEditField, sameInvoiceValue } from "../../lib/invoice-lifecycle.js";
+import { hasInvoiceJournal } from "../../lib/invoice-journal.js";
 import { logAction } from "../../audit.js";
 import {
   assertEditableDraft,
@@ -553,6 +555,19 @@ router.put("/:id", async (req, res) => {
           statusCode: 400,
         });
       }
+    }
+
+    const posted = await hasInvoiceJournal(context.companyId, id);
+    const editLevel = invoiceEditLevel(invoice, posted);
+    const fixedFields = Object.keys(body).filter((key) => (body as any)[key] !== undefined &&
+      !mayEditField(editLevel, key) && !sameInvoiceValue(key, (body as any)[key], (invoice as any)[key]));
+    if (editLevel !== "open" && fixedFields.length) {
+      return res.status(409).json({
+        error: "INVOICE_LOCKED",
+        message: "This invoice is already in the accounts, paid or fiscalised. Issue a credit note to correct it.",
+        statusCode: 409,
+        fields: fixedFields,
+      });
     }
 
     const updated = await storage.updateInvoice(id, {

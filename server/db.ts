@@ -89,3 +89,24 @@ export async function withDbRetry<T>(
     }
   }
 }
+
+/** Postgres stopped one of several transactions that were waiting for each other. */
+export function isLockConflict(err: unknown): boolean {
+  const code = (err as any)?.code ?? (err as any)?.cause?.code;
+  return code === "40P01" || code === "40001";
+}
+
+/**
+ * Runs a transaction again when Postgres picked it to break a deadlock. The failed attempt
+ * was rolled back whole, so nothing is counted twice.
+ */
+export async function transactionWithRetry<T>(work: (tx: any) => Promise<T>, attempts = 4): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await db.transaction(work);
+    } catch (err) {
+      if (attempt >= attempts || !isLockConflict(err)) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 25 * 2 ** attempt + Math.random() * 50));
+    }
+  }
+}

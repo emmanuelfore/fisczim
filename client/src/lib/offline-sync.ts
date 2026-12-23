@@ -142,7 +142,9 @@ async function syncPendingShiftsWithToken(
  */
 export async function syncPendingSales(
     companyId: number,
-    onProgress?: (synced: number, total: number) => void
+    onProgress?: (synced: number, total: number) => void,
+    /** The cashier pressed Sync: also send sales that are waiting for a later retry. */
+    everything = false
 ): Promise<SyncResult> {
     // Get a fresh token upfront — avoids mid-refresh race conditions
     const token = await getFreshToken();
@@ -171,7 +173,7 @@ export async function syncPendingSales(
 
     // 2. Sync sales
     const pending = await getPendingSales(companyId);
-    const toSync = pending.filter(s => isDueForSync(s));
+    const toSync = pending.filter(s => isDueForSync(s) || (everything && s.status === 'failed'));
 
     if (toSync.length === 0) {
         return {
@@ -191,6 +193,7 @@ export async function syncPendingSales(
 
     // Process sequentially to preserve fiscal sequence ordering
     for (const sale of toSync) {
+        let refused = false;
         try {
             await updatePendingSaleStatus(sale.id, 'syncing');
 
@@ -212,6 +215,8 @@ export async function syncPendingSales(
 
             if (!res.ok) {
                 const err = await res.json().catch(() => ({ message: 'Unknown error' }));
+                // Signed out, busy or timed out says nothing about the sale itself.
+                refused = res.status >= 400 && res.status < 500 && ![401, 403, 408, 425, 429].includes(res.status);
                 throw new Error(err.message || `HTTP ${res.status}`);
             }
 
@@ -236,7 +241,7 @@ export async function syncPendingSales(
             }
         } catch (error: any) {
             const errorMsg = error.message || 'Sync failed';
-            await updatePendingSaleStatus(sale.id, 'failed', errorMsg);
+            await updatePendingSaleStatus(sale.id, 'failed', errorMsg, refused);
             result.failed++;
             result.errors.push({ saleId: sale.id, error: errorMsg });
             onProgress?.(result.synced, result.total);

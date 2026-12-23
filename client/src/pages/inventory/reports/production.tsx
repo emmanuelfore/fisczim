@@ -13,16 +13,20 @@ export default function ProductionReportPage() {
   const [search, setSearch] = useState("");
 
   const { data: runs, isLoading } = useQuery<any[]>({
-    queryKey: [`/api/companies/${companyId}/inventory/production-runs`],
+    queryKey: [`/api/companies/${companyId}/manufacturing/production-runs`],
     enabled: !!companyId,
   });
 
   const filtered = useMemo(() => {
     if (!runs) return [];
-    return runs.filter((row: any) => {
-      if (search && !row.notes?.toLowerCase().includes(search.toLowerCase()) && !row.batchNumber?.toLowerCase().includes(search.toLowerCase())) return false;
-      return true;
-    });
+    const wanted = search.trim().toLowerCase();
+    return runs
+      .map((run: any) => ({
+        ...run,
+        batchNumber: [`Run #${run.id}`, run.product?.name].filter(Boolean).join(" · "),
+        yieldQuantity: run.goodQuantity ?? run.completedQuantity,
+      }))
+      .filter((run: any) => !wanted || `${run.batchNumber} ${run.notes ?? ""}`.toLowerCase().includes(wanted));
   }, [runs, search]);
 
   const totalRuns = filtered.length;

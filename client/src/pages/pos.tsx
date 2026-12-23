@@ -1797,6 +1797,8 @@ export default function POSPage() {
         taxAmount: taxAmount.toString(),
         total: total.toString(),
         currency: selectedCurrencyCode || POS_DEFAULT_CURRENCY,
+        exchangeRate: resolvedCurrencies?.find((c: any) => c.code === selectedCurrencyCode)?.exchangeRate ?? "1",
+        taxInclusive,
         items: discountedCart.map(item => ({
           productId: item.productId,
           description: item.name,
@@ -1819,23 +1821,26 @@ export default function POSPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(updatePayload),
         });
-        if (!res.ok) throw new Error("Failed to update ticket");
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || "Failed to update ticket");
       } else {
         const res = await apiFetch(`/api/companies/${companyId}/invoices`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
         });
-        if (!res.ok) throw new Error("Failed to create ticket");
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || "Failed to create ticket");
         const newInvoice = await res.json();
         invoiceId = newInvoice.id;
       }
       
-      await apiFetch(`/api/restaurant/tables/${selectedTableId}`, {
+      setActiveDraftInvoiceId(invoiceId); // so a retry updates this order
+      const seated = await apiFetch(`/api/restaurant/tables/${selectedTableId}`, {
         method: "PATCH",
         body: JSON.stringify({ status: "occupied", currentInvoiceId: invoiceId })
       });
-      
+      if (!seated.ok) throw new Error("The order was saved, but the table could not be marked as occupied. Please send it again.");
+      queryClient.invalidateQueries({ queryKey: ["restaurant-tables"] });
+
       toast({ title: "Sent to Kitchen", description: "Order sent successfully." });
       
       setCart([]);
@@ -2036,15 +2041,17 @@ export default function POSPage() {
         }
         const expiryDate = new Date();
         expiryDate.setDate(expiryDate.getDate() + 90);
+        // The lay-by is kept in the currency being paid, so its lines and balance are too.
+        const laybyMoney = (amount: number) => Math.round(amount * exchangeRate * 100) / 100;
         const laybyRes = await apiFetch(`/api/companies/${companyId}/laybys`, {
           method: "POST",
           body: JSON.stringify({
             customerId: !isNaN(parsedCustomerId) && parsedCustomerId ? parsedCustomerId : (settings?.defaultCustomerId || undefined),
             branchId: selectedBranchId,
-            subtotal: subtotal.toString(),
-            taxAmount: taxAmount.toString(),
-            total: total.toString(),
-            depositRequired: sumTenders.toString(),
+            subtotal: laybyMoney(subtotal).toFixed(2),
+            taxAmount: laybyMoney(taxAmount).toFixed(2),
+            total: laybyMoney(total).toFixed(2),
+            depositRequired: Math.min(sumTenders, laybyMoney(total)).toFixed(2),
             currency: currency.code,
             expiryDate,
             notes: "POS Lay-by",
@@ -2052,9 +2059,9 @@ export default function POSPage() {
               productId: item.productId,
               description: item.name,
               quantity: item.quantity.toString(),
-              unitPrice: item.price.toString(),
+              unitPrice: laybyMoney(item.price).toFixed(2),
               taxRate: item.taxRate.toString(),
-              lineTotal: (
+              lineTotal: laybyMoney(
                 item.price * item.quantity -
                 item.discountAmount
               ).toFixed(2),
@@ -2075,7 +2082,7 @@ export default function POSPage() {
             {
               method: "POST",
               body: JSON.stringify({
-                amount: sumTenders.toString(),
+                amount: Math.min(sumTenders, laybyMoney(total)).toFixed(2),
                 currency: currency.code,
                 paymentMethod: splitPayments.length > 0 ? "SPLIT" : "CASH",
                 notes: "POS lay-by deposit",
@@ -2269,7 +2276,7 @@ export default function POSPage() {
 
       let result;
       if (activeDraftInvoiceId) {
-        const { companyId: _cid, shiftId: _sid, orderStatus: _os, isPos: _ip, tableId: _tid, waiterId: _wid, isFiscalized: _if, ...updateDraftPayload } = invoiceData as any;
+        const { companyId: _cid, shiftId: _sid, orderStatus: _os, isPos: _ip, tableId: _tid, waiterId: _wid, createdBy: _cb, ...updateDraftPayload } = invoiceData as any;
         const res = await apiFetch(`/api/invoices/${activeDraftInvoiceId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -2284,6 +2291,7 @@ export default function POSPage() {
           await apiFetch(`/api/restaurant/tables/${selectedTableId}`, {
             method: "PATCH", body: JSON.stringify({ status: "available", currentInvoiceId: null })
           }).catch(e => console.error("Failed to release table", e));
+          queryClient.invalidateQueries({ queryKey: ["restaurant-tables"] });
         }
       } else {
         result = await createInvoice.mutateAsync(invoiceData as any);

@@ -172,7 +172,7 @@ export default function FreightReceivingPage() {
                     return (
                       <div key={po.id} className="border rounded-md p-4">
                         <div className="font-bold text-lg mb-4 pb-2 border-b">
-                          PO #{po.orderNumber} - {currencyLabel(po.currency)} {po.totalAmount}
+                          PO #{po.poNumber} - {currencyLabel(po.currency)}
                         </div>
                         <div className="space-y-3">
                           {po.items?.map((item: any) => {
@@ -180,7 +180,7 @@ export default function FreightReceivingPage() {
                             const receivedAlready = parseFloat(item.quantityReceived || "0");
                             return (
                               <div key={item.id} className="grid grid-cols-12 gap-4 items-center">
-                                <div className="col-span-4 font-medium">{item.description}</div>
+                                <div className="col-span-4 font-medium">{item.description || item.product?.name}</div>
                                 <div className="col-span-2 text-sm text-slate-500 text-center">
                                   Ordered: {ordered}
                                 </div>

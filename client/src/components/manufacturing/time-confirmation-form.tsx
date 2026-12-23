@@ -30,8 +30,10 @@ export function TimeConfirmationForm({ productionRunId, onSuccess }: { productio
   });
 
   const { data: employees } = useQuery({
-    queryKey: [`/api/companies/${companyId}/employees`],
+    queryKey: [`/api/companies/${companyId}/payroll/employees`],
     enabled: !!companyId,
+    // Staff records may be closed to this role; the employee is optional here.
+    retry: false,
   });
 
   const form = useForm<z.infer<typeof timeConfirmationSchema>>({
@@ -86,7 +88,7 @@ export function TimeConfirmationForm({ productionRunId, onSuccess }: { productio
               <FormControl><SelectTrigger><SelectValue placeholder="Select employee..." /></SelectTrigger></FormControl>
               <SelectContent>
                 <SelectItem value="none">None (Generic Center Time)</SelectItem>
-                {(employees as any[])?.map((emp: any) => (
+                {(Array.isArray(employees) ? employees : []).map((emp: any) => (
                   <SelectItem key={emp.id} value={emp.id.toString()}>{emp.firstName} {emp.lastName}</SelectItem>
                 ))}
               </SelectContent>

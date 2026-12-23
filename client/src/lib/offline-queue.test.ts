@@ -5,6 +5,7 @@ const queue = { sales: [] as any[], shifts: [] as any[] };
 vi.mock("idb", () => ({ openDB: vi.fn() }));
 vi.mock("./offline-db", async (importOriginal) => ({
   isDueForSync: (await importOriginal<typeof import("./offline-db")>()).isDueForSync,
+  refusedSaleDelayMs: (await importOriginal<typeof import("./offline-db")>()).refusedSaleDelayMs,
   getPendingSales: vi.fn(async () => queue.sales),
   updatePendingSaleStatus: vi.fn(async () => {}),
   removePendingSale: vi.fn(async (id: string) => {
@@ -23,7 +24,7 @@ vi.mock("./auth", () => ({
 vi.mock("./api", () => ({ apiFetch: vi.fn() }));
 vi.mock("./online-state", () => ({ getIsOnline: () => true }));
 
-import { isDueForSync } from "./offline-db";
+import { isDueForSync, refusedSaleDelayMs, updatePendingSaleStatus } from "./offline-db";
 import { syncPendingSales } from "./offline-sync";
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
@@ -35,6 +36,15 @@ describe("isDueForSync", () => {
   test("waiting and failed entries are due", () => {
     expect(isDueForSync({ status: "pending" })).toBe(true);
     expect(isDueForSync({ status: "failed" })).toBe(true);
+  });
+
+  test("a refused entry waits for its next try", () => {
+    expect(isDueForSync({ status: "failed", retryAt: minutesAgo(-5) })).toBe(false);
+    expect(isDueForSync({ status: "failed", retryAt: minutesAgo(1) })).toBe(true);
+  });
+
+  test("the wait grows and stops at an hour", () => {
+    expect([1, 2, 3, 7, 50].map((n) => refusedSaleDelayMs(n) / 60_000)).toEqual([1, 2, 4, 60, 60]);
   });
 
   test("an entry being sent right now is left alone", () => {
@@ -72,6 +82,22 @@ describe("syncPendingSales", () => {
     queue.sales = [sale({ branchId: null })];
     await syncPendingSales(1);
     expect((fetchMock.mock.calls[0][1].headers as Headers).has("X-Branch-ID")).toBe(false);
+  });
+
+  test.each([[409, true], [400, true], [500, false], [401, false], [429, false]])("a %i answer counts as a refusal: %s", async (status, refused) => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ message: "No" }), { status }));
+    queue.sales = [sale()];
+    expect(await syncPendingSales(1)).toMatchObject({ synced: 0, failed: 1 });
+    expect(updatePendingSaleStatus).toHaveBeenLastCalledWith("pos-1-1", "failed", "No", refused);
+    expect(queue.sales).toHaveLength(1);
+  });
+
+  test("a sale waiting for its next try goes only when the cashier asks", async () => {
+    queue.sales = [sale({ status: "failed", retryAt: minutesAgo(-30) })];
+    await syncPendingSales(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await syncPendingSales(1, undefined, true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   test("a sale stranded mid-sync is sent, one in flight is not", async () => {

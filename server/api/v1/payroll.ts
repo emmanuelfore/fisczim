@@ -1575,7 +1575,7 @@ router.get("/nec-sectors", async (req, res) => {
     const companyId = getTargetCompanyId(req);
     const results = await db.select()
       .from(necSectorsConfig)
-      .where(sql`${necSectorsConfig.companyId} = ${companyId} OR ${necSectorsConfig.companyId} IS NULL`)
+      .where(sql`(${necSectorsConfig.companyId} = ${companyId} OR ${necSectorsConfig.companyId} IS NULL)`)
       .orderBy(asc(necSectorsConfig.name));
     res.json(results);
   } catch (err: any) {
@@ -3861,7 +3861,7 @@ router.get("/statutory-rules", async (req, res) => {
     const companyId = getTargetCompanyId(req);
     const rules = await db.select()
       .from(payrollStatutoryRules)
-      .where(sql`${payrollStatutoryRules.companyId} = ${companyId} OR ${payrollStatutoryRules.companyId} IS NULL`)
+      .where(sql`(${payrollStatutoryRules.companyId} = ${companyId} OR ${payrollStatutoryRules.companyId} IS NULL)`)
       .orderBy(asc(payrollStatutoryRules.ruleCode), desc(payrollStatutoryRules.effectiveFrom));
     res.json(rules);
   } catch (err: any) {
@@ -3952,7 +3952,7 @@ router.patch("/statutory-rules/:id", requirePayrollApproval, async (req, res) =>
     const companyId = getTargetCompanyId(req);
 
     const [existing] = await db.select().from(payrollStatutoryRules)
-      .where(and(eq(payrollStatutoryRules.id, id), sql`${payrollStatutoryRules.companyId} = ${companyId} OR ${payrollStatutoryRules.companyId} IS NULL`));
+      .where(and(eq(payrollStatutoryRules.id, id), sql`(${payrollStatutoryRules.companyId} = ${companyId} OR ${payrollStatutoryRules.companyId} IS NULL)`));
     
     if (!existing) return res.status(404).json({ error: "NOT_FOUND" });
 
@@ -3961,9 +3961,12 @@ router.patch("/statutory-rules/:id", requirePayrollApproval, async (req, res) =>
       return res.status(403).json({ error: "FORBIDDEN", message: "Cannot change the ruleCode of a system-locked statutory rule." });
     }
 
+    const isShared = existing.companyId !== companyId;
+
     // Immutability: rules already used by a finalized payroll run must not be
     // mutated in place. Government rate changes become a new version.
-    if (await isStatutoryRuleReferenced(db, existing)) {
+    // A shared rule is never mutated at all (see below).
+    if (!isShared && await isStatutoryRuleReferenced(db, existing)) {
       return res.status(409).json({
         error: "IMMUTABLE",
         message: "This statutory rule has already been used by a finalized payroll run and cannot be edited. Create a new rule version covering the new period instead.",
@@ -3997,13 +4000,47 @@ router.patch("/statutory-rules/:id", requirePayrollApproval, async (req, res) =>
       updates.employerRate = raw.employerRate ?? (party === "EMPLOYEE" ? "0.000000" : rate);
     }
 
+    // A rule without a company is what every account calculates payroll from.
+    // Changing it here gives this company its own version, which the engine
+    // prefers, and leaves everyone else on the shared one.
+    if (isShared) {
+      if (updates.isActive === false) {
+        return res.status(422).json({
+          error: "SHARED_RULE",
+          message: `"${existing.name}" is a built-in rule shared by every account and cannot be switched off. Edit its rate to create your own version instead.`,
+        });
+      }
+      const { id: _id, createdAt: _createdAt, ...base } = existing;
+      const own = { ...base, ...updates, companyId, isSystemLocked: false, isActive: true };
+      const [duplicate] = await db.select({ id: payrollStatutoryRules.id }).from(payrollStatutoryRules)
+        .where(and(
+          eq(payrollStatutoryRules.companyId, companyId),
+          eq(payrollStatutoryRules.ruleCode, own.ruleCode),
+          eq(payrollStatutoryRules.currency, own.currency),
+          eq(payrollStatutoryRules.payFrequency, own.payFrequency),
+          eq(payrollStatutoryRules.effectiveFrom, own.effectiveFrom),
+          eq(payrollStatutoryRules.isActive, true),
+        )).limit(1);
+      if (duplicate) {
+        return res.status(409).json({
+          error: "OWN_VERSION_EXISTS",
+          message: `Your company already has its own version of "${existing.name}" from ${own.effectiveFrom}. Edit that one instead.`,
+        });
+      }
+      const [created] = await db.insert(payrollStatutoryRules).values(own).returning();
+      await auditPayroll(req, "PAYROLL_STATUTORY_RULE_CREATED", "payroll_statutory_rules", created.id, {
+        ruleCode: created.ruleCode, basedOnSharedRule: id, updatedFields: Object.keys(updates),
+      });
+      return res.json(created);
+    }
+
     const [updated] = await db.update(payrollStatutoryRules)
       .set({
         ...updates,
-        companyId: existing.companyId, // ensure it doesn't change
+        companyId, // ensure it doesn't change
         isSystemLocked: existing.isSystemLocked, // ensure it cannot be unlocked via API
       })
-      .where(eq(payrollStatutoryRules.id, id))
+      .where(and(eq(payrollStatutoryRules.id, id), eq(payrollStatutoryRules.companyId, companyId)))
       .returning();
 
     await auditPayroll(req, "PAYROLL_STATUTORY_RULE_UPDATED", "payroll_statutory_rules", id, { updatedFields: Object.keys(updates) });
@@ -4019,9 +4056,15 @@ router.delete("/statutory-rules/:id", requirePayrollApproval, async (req, res) =
     const companyId = getTargetCompanyId(req);
 
     const [existing] = await db.select().from(payrollStatutoryRules)
-      .where(and(eq(payrollStatutoryRules.id, id), sql`${payrollStatutoryRules.companyId} = ${companyId} OR ${payrollStatutoryRules.companyId} IS NULL`));
+      .where(and(eq(payrollStatutoryRules.id, id), sql`(${payrollStatutoryRules.companyId} = ${companyId} OR ${payrollStatutoryRules.companyId} IS NULL)`));
     
     if (!existing) return res.status(404).json({ error: "NOT_FOUND" });
+    if (existing.companyId !== companyId) {
+      return res.status(422).json({
+        error: "SHARED_RULE",
+        message: `"${existing.name}" is a built-in rule shared by every account and cannot be deleted.`,
+      });
+    }
     if (existing.isSystemLocked) {
       return res.status(403).json({ error: "FORBIDDEN", message: "Cannot delete a system-locked statutory rule." });
     }
@@ -4032,7 +4075,8 @@ router.delete("/statutory-rules/:id", requirePayrollApproval, async (req, res) =
       });
     }
 
-    await db.delete(payrollStatutoryRules).where(eq(payrollStatutoryRules.id, id));
+    await db.delete(payrollStatutoryRules)
+      .where(and(eq(payrollStatutoryRules.id, id), eq(payrollStatutoryRules.companyId, companyId)));
     await auditPayroll(req, "PAYROLL_STATUTORY_RULE_DELETED", "payroll_statutory_rules", id, { ruleCode: existing.ruleCode });
     res.json({ success: true });
   } catch (err: any) {
@@ -4493,7 +4537,7 @@ async function findPayrollTypeByCode(table: typeof payrollEarningTypes | typeof 
   const [existing] = await db.select({ id: table.id, companyId: table.companyId })
     .from(table)
     .where(and(
-      sql`${table.companyId} = ${companyId} OR ${table.companyId} IS NULL`,
+      sql`(${table.companyId} = ${companyId} OR ${table.companyId} IS NULL)`,
       sql`lower(${table.code}) = lower(${code.trim()})`,
     ))
     .limit(1);
@@ -4513,7 +4557,7 @@ router.get("/earning-types", async (req, res) => {
     const companyId = getTargetCompanyId(req);
     const rows = await db.select()
       .from(payrollEarningTypes)
-      .where(sql`${payrollEarningTypes.companyId} = ${companyId} OR ${payrollEarningTypes.companyId} IS NULL`)
+      .where(sql`(${payrollEarningTypes.companyId} = ${companyId} OR ${payrollEarningTypes.companyId} IS NULL)`)
       .orderBy(asc(payrollEarningTypes.code));
     res.json(rows);
   } catch (err: any) {
@@ -4586,7 +4630,7 @@ router.patch("/earning-types/:id", requirePayrollApproval, async (req, res) => {
       .from(payrollEarningTypes)
       .where(and(
         eq(payrollEarningTypes.id, id),
-        sql`${payrollEarningTypes.companyId} = ${companyId} OR ${payrollEarningTypes.companyId} IS NULL`
+        sql`(${payrollEarningTypes.companyId} = ${companyId} OR ${payrollEarningTypes.companyId} IS NULL)`
       ))
       .limit(1);
     if (!existing) return res.status(404).json({ message: "Earning type not found" });
@@ -4625,7 +4669,7 @@ router.get("/deduction-types", async (req, res) => {
     const companyId = getTargetCompanyId(req);
     const rows = await db.select()
       .from(payrollDeductionTypes)
-      .where(sql`${payrollDeductionTypes.companyId} = ${companyId} OR ${payrollDeductionTypes.companyId} IS NULL`)
+      .where(sql`(${payrollDeductionTypes.companyId} = ${companyId} OR ${payrollDeductionTypes.companyId} IS NULL)`)
       .orderBy(asc(payrollDeductionTypes.priorityOrder), asc(payrollDeductionTypes.code));
     res.json(rows);
   } catch (err: any) {

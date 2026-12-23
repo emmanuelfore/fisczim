@@ -1,4 +1,5 @@
 import { db } from "../db";
+import { lockProducts } from "./location-stock";
 import { 
     inventoryTransactions, 
     inventoryCostComponents, 
@@ -35,7 +36,10 @@ export function assertSaleStockAvailability(
     productName: string,
 ): void {
     if (allowNegativeStock || requested <= available + 0.000001) return;
-    throw new Error(`Insufficient stock for ${productName}. Available: ${available}; requested: ${requested}. Enable negative stock sales in Settings > Inventory to allow this sale.`);
+    throw Object.assign(
+        new Error(`Insufficient stock for ${productName}. Available: ${available}; requested: ${requested}. Enable negative stock sales in Settings > Inventory to allow this sale.`),
+        { statusCode: 409 },
+    );
 }
 
 /**
@@ -127,6 +131,8 @@ export async function consumeInventory(
 ) {
     const activeDb = tx || db;
     const order = method === 'LIFO' ? desc : asc;
+    // Two sales must not both draw on the same remaining layer.
+    if (tx) await lockProducts(tx, companyId, [productId]);
 
     // For AVCO, we still consume units from layers, but the COST used for COGS 
     // is the current average cost at the time of sale.

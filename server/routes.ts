@@ -38,7 +38,12 @@ import { buildCompanyTaxMapping } from "./lib/tax-mapping.js";
 import {
   DRAFT_INVOICE_STATUSES,
   invoiceFiscalEvidence,
+  invoiceEditLevel,
+  mayEditField,
+  sameInvoiceLines,
+  sameInvoiceValue,
 } from "./lib/invoice-lifecycle.js";
+import { hasInvoiceJournal } from "./lib/invoice-journal.js";
 import sageWebhookRouter from "./lib/sage-webhook.js";
 import sageOAuthRouter from "./lib/sage-oauth.js";
 import zohoWebhookRouter from "./lib/zoho-webhook.js";
@@ -62,8 +67,10 @@ import publicPayrollRouter from "./api/public-payroll.js";
 import manufacturingRouter from "./api/v1/manufacturing.js";
 import { createRolesPermissionsRouter } from "./routes/roles-permissions.js";
 import { createPartnershipsRouter } from "./routes/partnerships.js";
+import { createRoutePermissions, PERMISSION_SETS } from "./lib/route-permissions.js";
+import { listWithoutSecrets, roleMayHoldSigningKey, secretAccessFor, keepHiddenEmailSecrets, withoutSecrets } from "./lib/company-secrets.js";
 import { quotations } from "../shared/schema.js";
-import { createCustomerFlowRouter, isApprovedQuotationStatus } from "./routes/customer-flow.js";
+import { createCustomerFlowRouter, isApprovedQuotationStatus, resolveCustomerFlowCompany } from "./routes/customer-flow.js";
 import { salesOrders, salesPickLists } from "@shared/schema";
 import { LekukaDevice, LekukaApiError, generateLekukaKeypair } from "./lekuka.js";
 import { LEKUKA_DEFAULT_GATEWAY, getLekukaGatewayUrl } from "../shared/lekuka.js";
@@ -84,8 +91,8 @@ import { createVehiclesRouter } from "./routes/vehicles.js";
 import { createBudgetsRouter } from "./routes/budgets.js";
 import { createPriceListsRouter } from "./routes/price-lists.js";
 import { createProcurementRouter } from "./routes/procurement.js";
-import rateLimit from "express-rate-limit";
-import { userHasPermission } from "./lib/permissions.js";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import { userHasAnyPermission, userHasPermission } from "./lib/permissions.js";
 import { assertCanApproveType, assertNotSelfApproval, deriveApprovalAmount, resolveActionAccess } from "./lib/approval-policies.js";
 import { createApprovalRequest } from "./lib/approvals.js";
 import { requireApprovalOrContinue } from "./lib/approval-gate.js";
@@ -100,8 +107,8 @@ import {
   REQUEST_ACTION_PERMISSION,
   type ApprovalType,
 } from "../shared/permissions.js";
-import { db, withDbRetry } from "./db";
-import { eq, and, gt, gte, lte, ne, desc, asc, sql, or, ilike, isNull, isNotNull, inArray, like } from "drizzle-orm";
+import { db, transactionWithRetry, withDbRetry } from "./db";
+import { eq, and, gt, gte, lte, ne, desc, asc, sql, or, ilike, isNull, isNotNull, inArray, like, notInArray } from "drizzle-orm";
 import { format } from "date-fns";
 import {
   invoices,
@@ -233,6 +240,7 @@ export async function registerRoutes(
   const vWarn = (...args: any[]) => { if (POS_VERBOSE_LOGS) console.warn(...args); };
   const IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
   const idempotencyCache = new Map<string, { status: number; payload: any; expiresAt: number }>();
+  const idempotencyInFlight = new Map<string, Promise<void>>();
 
   const getIdempotencyKey = (req: any) => {
     const key = req.header?.("Idempotency-Key") || req.header?.("X-Idempotency-Key");
@@ -243,15 +251,23 @@ export async function registerRoutes(
   const sendIdempotentHit = async (req: any, res: any) => {
     const key = getIdempotencyKey(req);
     if (!key) return null;
-    const cached = idempotencyCache.get(key);
-    if (cached) {
-      if (cached.expiresAt < Date.now()) {
-        idempotencyCache.delete(key);
-        return key;
+    // A repeat that arrives while the first attempt is still working waits for its answer.
+    for (;;) {
+      const cached = idempotencyCache.get(key);
+      if (cached && cached.expiresAt >= Date.now()) {
+        res.status(cached.status).json({ ...cached.payload, idempotentReplay: true });
+        return false;
       }
-      res.status(cached.status).json({ ...cached.payload, idempotentReplay: true });
-      return false;
+      if (cached) idempotencyCache.delete(key);
+      const running = idempotencyInFlight.get(key);
+      if (!running) break;
+      await running;
     }
+    idempotencyInFlight.set(key, new Promise<void>((resolve) => {
+      const release = () => { idempotencyInFlight.delete(key); resolve(); };
+      res.once("finish", release);
+      res.once("close", release);
+    }));
 
     let stored: any;
     try {
@@ -313,7 +329,7 @@ export async function registerRoutes(
     batchId: item.batchId ?? null,
   });
 
-  const findDuplicatePosInvoice = async (input: any, companyId: number, userId: string, shiftId?: number | null, branchId?: number | null, hasIdempotencyKey = false) => {
+  const findDuplicatePosInvoice = async (input: any, companyId: number, userId: string, shiftId?: number | null, branchId?: number | null, hasIdempotencyKey = false, reader: any = db) => {
     if (!input.isPos || !input.issueDate || !input.items?.length) return null;
     const issueDate = input.issueDate instanceof Date ? input.issueDate : new Date(input.issueDate);
     // A till that sends an Idempotency-Key replays a queued sale with the exact checkout
@@ -344,7 +360,7 @@ export async function registerRoutes(
       );
     }
 
-    const candidates = await db
+    const candidates = await reader
       .select()
       .from(invoices)
       .where(and(...conditions))
@@ -353,7 +369,7 @@ export async function registerRoutes(
 
     const requestedFingerprint = JSON.stringify(input.items.map(normalizeInvoiceLine));
     for (const candidate of candidates) {
-      const existingItems = await db
+      const existingItems = await reader
         .select()
         .from(invoiceItems)
         .where(eq(invoiceItems.invoiceId, candidate.id))
@@ -523,6 +539,11 @@ export async function registerRoutes(
       if (raw?.productId != null && !product) {
         throw validationFailure(`Product ${raw.productId} does not belong to this company`);
       }
+      // Returns go through a credit note, which checks the original sale. Only a freetext
+      // line may be negative, as the discount line the invoice form offers.
+      if (product && (quantity <= 0 || Number(raw.unitPrice) < 0)) {
+        throw validationFailure("Product lines need a quantity above zero and a price that is not negative. Use a credit note for returns.");
+      }
 
       // Store the price resolved from the department or customer price list.
       let unitPrice = roundMoney(Number(raw.unitPrice));
@@ -619,6 +640,7 @@ export async function registerRoutes(
     subtotal = roundMoney(subtotal);
     taxAmount = roundMoney(taxAmount);
     const grossTotal = roundMoney(subtotal + taxAmount);
+    if (grossTotal < 0) throw validationFailure("The discounts are larger than the items being sold.");
     const declared = options.declared || {};
     let headerDiscountAmount = 0;
     if (declared.discountAmount !== undefined && declared.discountAmount !== null && declared.discountAmount !== "") {
@@ -846,50 +868,6 @@ export async function registerRoutes(
     return 0;
   };
 
-  const ensureCompanyInventoryLocations = async (tx: any, companyId: number) => {
-    const existing = await tx
-      .select()
-      .from(inventoryLocations)
-      .where(eq(inventoryLocations.companyId, companyId));
-
-    const existingWarehouse = existing.find((location: any) => location.type === "WAREHOUSE" && !location.branchId);
-    if (!existingWarehouse) {
-      await tx.insert(inventoryLocations).values({
-        companyId,
-        type: "WAREHOUSE",
-        name: "Main Warehouse",
-        code: "MAIN-WAREHOUSE",
-        isDefaultReceiving: true,
-        isDefaultDispatch: true,
-        isActive: true,
-      });
-    }
-
-    const companyBranches = await tx.select().from(branches).where(eq(branches.companyId, companyId));
-    const existingBranchLocationIds = new Set(
-      existing
-        .filter((location: any) => location.branchId)
-        .map((location: any) => Number(location.branchId)),
-    );
-    for (const branch of companyBranches) {
-      if (existingBranchLocationIds.has(branch.id)) continue;
-      await tx.insert(inventoryLocations).values({
-        companyId,
-        type: "BRANCH",
-        name: branch.name,
-        code: branch.code || `BRANCH-${branch.id}`,
-        address: branch.address || null,
-        branchId: branch.id,
-        isActive: branch.isActive ?? true,
-      });
-    }
-
-    return tx
-      .select()
-      .from(inventoryLocations)
-      .where(eq(inventoryLocations.companyId, companyId));
-  };
-
   const resolveInventoryLocation = async (
     tx: any,
     companyId: number,
@@ -928,7 +906,7 @@ export async function registerRoutes(
     return Number(stock?.stockLevel || 0);
   };
 
-  const adjustStockAtInventoryLocation = (await import("./lib/location-stock.js")).adjustLocationStock;
+  const { adjustLocationStock: adjustStockAtInventoryLocation, lockProducts, ensureCompanyInventoryLocations } = await import("./lib/location-stock.js");
 
   const ensureTransitLocation = async (tx: any, companyId: number) => {
     let [location] = await tx
@@ -962,12 +940,19 @@ export async function registerRoutes(
       ? req.user.id
       : undefined;
 
+  /** A shift belongs to whoever opened it; a supervisor may act on it for them. */
+  const mayActOnShift = async (req: any, shiftId: number, companyId: number): Promise<boolean> => {
+    const shift = await db.query.posShifts.findFirst({ where: shiftInCompany(shiftId, companyId), columns: { userId: true } });
+    if (!shift || shift.userId === req.user?.id) return true;
+    return userHasAnyPermission(req.user?.id, companyId, ["pos.void", "pos.reconcile"], !!req.user?.isSuperAdmin);
+  };
+
   const buildShiftSummary = async (shiftId: number, companyId: number) => {
     const shift = await db.query.posShifts.findFirst({ where: shiftInCompany(shiftId, companyId) });
     if (!shift) return null;
 
     const shiftInvoices = await db.select().from(invoices)
-      .where(and(eq(invoices.shiftId, shiftId), eq(invoices.companyId, companyId)));
+      .where(and(eq(invoices.shiftId, shiftId), eq(invoices.companyId, companyId), ne(invoices.status, "draft")));
     const transactions = await getShiftTransactions(shiftId, companyId);
     const companyBaseCurrency = await db.query.currencies.findFirst({
       where: and(eq(currencies.companyId, shift.companyId), eq(currencies.isBase, true))
@@ -1377,6 +1362,11 @@ export async function registerRoutes(
     }
     next();
   });
+
+  // Role permissions for endpoints that only check company membership themselves.
+  // After the aliases above, so a rewritten path is checked as what it became.
+  app.use("/api", createRoutePermissions((req) => resolveCustomerFlowCompany(req)));
+
   const requireSuperAdmin = async (req: any, res: any, next: any) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
     if (!req.user.isSuperAdmin) return res.status(403).json({ message: "SuperAdmin access required" });
@@ -1665,12 +1655,7 @@ export async function registerRoutes(
 
       const userCompaniesForCtx = req.user?.id ? await storage.getCompanies(req.user.id) : [];
       const userRoleForCtx = userCompaniesForCtx.find((c: any) => c.id === companyId)?.role;
-      const canAccessSigningKey = Boolean(
-        req.user?.isSuperAdmin ||
-        userRoleForCtx === "owner" ||
-        userRoleForCtx === "admin" ||
-        userRoleForCtx === "manager"
-      );
+      const canAccessSigningKey = roleMayHoldSigningKey(req.user, userRoleForCtx);
 
       let applicableTaxes: Array<{ taxID: number; taxName: string; taxPercent: number }> = [];
       try {
@@ -2798,7 +2783,7 @@ export async function registerRoutes(
       const companies = await withDbRetry(() => req.query.view === "summary"
         ? storage.getCompanies(user?.id, user, "summary")
         : storage.getCompanies(user?.id, user));
-      res.json(companies);
+      res.json(req.query.view === "summary" ? companies : await listWithoutSecrets(companies as any[], user, (company) => company.id));
     } catch (err: any) {
       console.error("List Companies Error:", err);
       if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", details: err.errors.map(e => `${e.path.join('.')}: ${e.message}`) });
@@ -2955,7 +2940,7 @@ export async function registerRoutes(
       // We don't await this to keep response fast, but logging errors inside
       seedCompanyDefaults(company.id).catch(err => console.error("Seeding Failed:", err));
 
-      res.status(201).json(company);
+      res.status(201).json(withoutSecrets(company, { organization: true, fiscal: true }));
     } catch (err: any) {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.errors[0].message });
@@ -3010,7 +2995,7 @@ export async function registerRoutes(
         }
       }
 
-      res.json(company);
+      res.json(withoutSecrets(company, await secretAccessFor(req.user, companyId)));
     } catch (err: any) {
       console.error("Get Company Error:", err);
       if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", details: err.errors.map(e => `${e.path.join('.')}: ${e.message}`) });
@@ -3095,8 +3080,12 @@ export async function registerRoutes(
       }
       delete safeData.bankBranch;
 
+      const access = await secretAccessFor(req.user, companyId);
+      if (safeData.emailSettings && !access.organization) {
+        safeData.emailSettings = keepHiddenEmailSecrets(safeData.emailSettings, (await storage.getCompany(companyId))?.emailSettings);
+      }
       const updated = await storage.updateCompany(companyId, safeData);
-      res.json(updated);
+      res.json(withoutSecrets(updated, access));
     } catch (err: any) {
       console.error("Update Company Error:", err);
       if (err.code === "23505" && err.constraint === "companies_tin_unique") {
@@ -3114,7 +3103,8 @@ export async function registerRoutes(
       const companyId = Number(req.query.companyId);
       const companyBranches = await storage.getBranches(companyId);
       const allowed = await getCatalogCashierBranchIds(req.user, companyId, companyBranches);
-      res.json(allowed ? companyBranches.filter(branch => allowed.has(branch.id)) : companyBranches);
+      const visible = allowed ? companyBranches.filter(branch => allowed.has(branch.id)) : companyBranches;
+      res.json(await listWithoutSecrets(visible, req.user, () => companyId));
     } catch (err: any) {
       res.status(500).json({ message: err.message || "Failed to list branches" });
     }
@@ -3126,7 +3116,8 @@ export async function registerRoutes(
     try {
       const branches = await storage.getBranches(companyId);
       const allowed = await getCatalogCashierBranchIds(req.user, companyId, branches);
-      res.json(allowed ? branches.filter(branch => allowed.has(branch.id)) : branches);
+      const visible = allowed ? branches.filter(branch => allowed.has(branch.id)) : branches;
+      res.json(await listWithoutSecrets(visible, req.user, () => companyId));
     } catch (error: any) {
       res.status(500).json({ message: error.message });
     }
@@ -3138,7 +3129,7 @@ export async function registerRoutes(
     try {
       const branchData = insertBranchSchema.omit({ companyId: true }).parse(req.body);
       const branch = await storage.createBranch({ ...branchData, companyId });
-      res.status(201).json(branch);
+      res.status(201).json(withoutSecrets(branch, await secretAccessFor(req.user, companyId)));
     } catch (error: any) {
       res.status(400).json({ message: error.message });
     }
@@ -3179,7 +3170,7 @@ export async function registerRoutes(
       }
       const branchData = insertBranchSchema.omit({ companyId: true }).partial().parse(req.body);
       const updated = await storage.updateBranch(id, branchData);
-      res.json(updated);
+      res.json(withoutSecrets(updated, await secretAccessFor(req.user, branch.companyId)));
     } catch (error: any) {
       res.status(400).json({ message: error.message });
     }
@@ -3222,7 +3213,7 @@ export async function registerRoutes(
       }
       const branchData = insertBranchSchema.omit({ companyId: true }).partial().parse(req.body);
       const branch = await storage.updateBranch(id, branchData);
-      res.json(branch);
+      res.json(withoutSecrets(branch, await secretAccessFor(req.user, companyId)));
     } catch (error: any) {
       res.status(400).json({ message: error.message });
     }
@@ -4211,7 +4202,16 @@ export async function registerRoutes(
         .limit(1);
       if (!tableRow) return res.status(404).json({ message: "Table not found" });
       if (!(await checkCompanyAccess(storage, req.user, tableRow.companyId))) return res.status(403).json({ message: "Forbidden" });
-      const table = await storage.updateRestaurantTable(id, req.body);
+      const changes: Record<string, any> = {};
+      for (const field of ["tableName", "capacity", "status", "posX", "posY", "width", "height", "shape", "currentInvoiceId"]) {
+        if (req.body?.[field] !== undefined) changes[field] = req.body[field];
+      }
+      if (!Object.keys(changes).length) return res.status(400).json({ message: "There is nothing to update." });
+      if (changes.currentInvoiceId != null) {
+        const ticket = await storage.getInvoice(Number(changes.currentInvoiceId));
+        if (!ticket || ticket.companyId !== tableRow.companyId) return res.status(404).json({ message: "Order not found" });
+      }
+      const table = await storage.updateRestaurantTable(id, changes);
       res.json(table);
     } catch (error: any) {
       res.status(500).json({ message: error.message });
@@ -4582,6 +4582,7 @@ export async function registerRoutes(
       const shiftId = parseInt(req.params.id);
       const companyId = await resolveShiftCompanyId(req, shiftId);
       if (!companyId) return shiftNotFound(res);
+      if (!(await mayActOnShift(req, shiftId, companyId))) return res.status(403).json({ message: "Only a supervisor can close another person's shift." });
       const { actualCash, closingBalance, notes } = req.body;
 
       // Support both naming conventions for compatibility
@@ -4602,6 +4603,7 @@ export async function registerRoutes(
       const shiftId = parseInt(req.params.id);
       const companyId = await resolveShiftCompanyId(req, shiftId);
       if (!companyId) return shiftNotFound(res);
+      if (!(await mayActOnShift(req, shiftId, companyId))) return res.status(403).json({ message: "Only a supervisor can record cash on another person's shift." });
       const { type, amount, reason, items } = req.body;
       const userId = (req.user as any).id;
 
@@ -4845,6 +4847,19 @@ export async function registerRoutes(
       }
 
       await db.transaction(async (tx) => {
+        // Stock may have been sold since it was checked above, so look again once it is held.
+        await lockProducts(tx, companyId, productIds);
+        for (const product of await tx.select().from(products).where(and(eq(products.companyId, companyId), inArray(products.id, productIds)))) {
+          productMap.set(product.id, product);
+        }
+        if (branchId) {
+          for (const stock of await tx.select().from(branchStocks).where(and(eq(branchStocks.branchId, branchId), inArray(branchStocks.productId, productIds)))) {
+            branchStockMap.set(stock.productId, stock);
+          }
+        }
+        const short = inputLines.find((line) => line.quantity > getAvailableStock(line.productId));
+        if (short) throw new Error(`Insufficient input stock for ${productMap.get(short.productId)?.name || "selected product"}. Available: ${getAvailableStock(short.productId)}`);
+
         const updateStock = async (productId: number, delta: number) => {
           const product = productMap.get(productId)!;
           const currentGlobal = Number(product.stockLevel || 0);
@@ -5524,6 +5539,15 @@ export async function registerRoutes(
   });
 
   // 3. Update User Role
+  // Superadmin list behind the "All System Users" tab.
+  app.get("/api/system/users", requireAuth, requireSuperAdmin, async (_req, res) => {
+    const rows = await db
+      .select({ id: users.id, name: users.name, email: users.email, username: users.username, isSuperAdmin: users.isSuperAdmin })
+      .from(users)
+      .orderBy(users.email);
+    res.json(rows);
+  });
+
   app.patch("/api/companies/:companyId/users/:userId", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
@@ -6640,6 +6664,14 @@ export async function registerRoutes(
       const company = await storage.getCompany(companyId);
       if (!company || !company.fdmsDeviceId || !company.zimraPrivateKey) {
         return res.status(404).json({ message: "Device not found or missing private key" });
+      }
+      // The device integration authenticates with the company's API key. A signed-in
+      // person needs a role that is trusted with the signing key.
+      if (!(req as any).apiKeyCompanyId) {
+        const role = req.user?.id ? await storage.getCompanyUserRole(req.user.id, companyId) : undefined;
+        if (!roleMayHoldSigningKey(req.user, role)) {
+          return res.status(403).json({ message: "Your role cannot read the fiscal signing key" });
+        }
       }
 
       // Offline signing needs the same authorities the server uses when it
@@ -8035,9 +8067,20 @@ export async function registerRoutes(
     }
   });
 
+  // Any till may add or correct a customer. How much they may owe is a separate decision,
+  // and the form always sends these fields, so only a changed value needs the permission.
+  const requireCreditTermsAccess = async (req: any, res: any, companyId: number, input: any, current: any = {}) => {
+    const changed = ["creditLimit", "creditDays", "openingBalance"].some((field) =>
+      input[field] !== undefined && Number(input[field] || 0) !== Number(current[field] || 0));
+    if (!changed || await userHasAnyPermission(req.user.id, companyId, PERMISSION_SETS.customerCredit, !!req.user.isSuperAdmin)) return true;
+    res.status(403).json({ message: "Changing credit limits, terms or opening balances needs the Customers permission." });
+    return false;
+  };
+
   app.post(api.customers.create.path, requireCompanyAuth, async (req, res) => {
     try {
       const input = api.customers.create.input.parse(req.body);
+      if (!(await requireCreditTermsAccess(req, res, Number(req.params.companyId), input))) return;
       const customer = await storage.createCustomer({
         ...input,
         companyId: Number(req.params.companyId)
@@ -8056,11 +8099,15 @@ export async function registerRoutes(
   app.patch(api.customers.update.path, requireAuth, async (req, res) => {
     try {
       const id = Number(req.params.id);
-      const [existing] = await db.select({ companyId: customers.companyId }).from(customers).where(eq(customers.id, id)).limit(1);
+      const [existing] = await db.select({
+        companyId: customers.companyId, creditLimit: customers.creditLimit,
+        creditDays: customers.creditDays, openingBalance: customers.openingBalance,
+      }).from(customers).where(eq(customers.id, id)).limit(1);
       if (!existing) return res.status(404).json({ message: "Customer not found" });
       if (!(await checkCompanyAccess(storage, req.user, existing.companyId))) return res.status(403).json({ message: "Forbidden" });
       const input = api.customers.update.input.parse(req.body);
       const { companyId: _ignoreCompanyId, ...safeInput } = input as any;
+      if (!(await requireCreditTermsAccess(req, res, existing.companyId, safeInput, existing))) return;
       const updated = await storage.updateCustomer(id, safeInput);
       if (!updated) return res.status(404).json({ message: "Customer not found" });
       res.json(updated);
@@ -10674,6 +10721,7 @@ export async function registerRoutes(
           .where(eq(stockTransferItems.transferId, transferId));
 
         let totalTransferCost = 0;
+        await lockProducts(tx, companyId, items.map((item) => item.productId));
         const transitLoc = await ensureTransitLocation(tx, companyId);
         for (const item of items) {
           const quantity = Number(item.quantity);
@@ -10816,6 +10864,7 @@ export async function registerRoutes(
             : [],
         );
 
+        await lockProducts(tx, companyId, transferItems.map((item) => item.productId));
         let totalDispatchedGoodsCost = 0;
         let totalReceivedGoodsCost = 0;
         let totalVarianceGoodsCost = 0;
@@ -12432,10 +12481,12 @@ export async function registerRoutes(
     }
   });
 
-  app.patch(api.tax.updateType.path, requireCompanyAuth, async (req, res) => {
+  // Not requireCompanyAuth: it would read the tax type's id in the path as the company.
+  app.patch(api.tax.updateType.path, requireAuth, async (req, res) => {
     try {
       const companyId = req.query.companyId ? Number(req.query.companyId) : (req as any).user?.companyId;
       if (!companyId) return res.status(400).json({ message: "Company ID is required" });
+      if (!(await checkCompanyAccess(storage, req.user, Number(companyId)))) return res.status(403).json({ message: "Forbidden" });
 
       const id = Number(req.params.id);
       const input = api.tax.updateType.input.parse(req.body);
@@ -13173,7 +13224,11 @@ export async function registerRoutes(
     res.json(result);
   });
 
-  app.post(api.invoices.create.path, requireAuth, async (req, res) => {
+  /**
+   * Creates an invoice or rings up a till sale. `ticketId` is the open table ticket this
+   * sale settles: the ticket itself becomes the sale instead of a second invoice.
+   */
+  const createInvoiceFromRequest = async (req: any, res: any, ticketId?: number) => {
     try {
       const idempotencyKey = await sendIdempotentHit(req, res);
       if (idempotencyKey === false) return;
@@ -13199,7 +13254,8 @@ export async function registerRoutes(
       const body = {
         ...req.body,
         issueDate: req.body.issueDate ? new Date(req.body.issueDate) : undefined,
-        dueDate: req.body.dueDate ? new Date(req.body.dueDate) : undefined,
+        // The till leaves this out when it sends an order to the kitchen. Till sales are due at once.
+        dueDate: req.body.dueDate ? new Date(req.body.dueDate) : req.body.isPos ? new Date() : undefined,
       };
       markPerf("body_preprocessed");
 
@@ -13336,6 +13392,10 @@ export async function registerRoutes(
       if (posAmountsInInvoiceCurrency && (!Number.isFinite(capturedRate) || capturedRate <= 0)) {
         throw validationFailure("POS sales require a valid exchange rate");
       }
+      // A till sale must not be refused, or saved unusable, over a missing rate.
+      if (effectiveIsPos && !(Number.isFinite(capturedRate) && capturedRate > 0)) {
+        input.exchangeRate = (await getInvoicePriceExchangeRate(companyId, input.currency || (company as any)?.currency || "USD")).toFixed(6);
+      }
       const priceExchangeRate = posAmountsInInvoiceCurrency
         ? capturedRate
         : effectiveIsPos ? undefined : await getInvoicePriceExchangeRate(companyId, input.currency || "USD");
@@ -13360,21 +13420,38 @@ export async function registerRoutes(
 
       // POS sales are paid upfront, so set status immediately.
       // Exception: CREDIT sales create an AR — invoice stays "issued" and no payment is recorded.
+      // Exception: an order sent to the kitchen for a table is an open ticket. Nothing has been
+      // sold yet, so it stays a draft until the table pays.
+      const isTableTicket = effectiveIsPos && ticketId === undefined && input.status === "draft" && !!input.tableId;
       const isCreditSale = input.isPos && input.paymentMethod === "CREDIT";
-      const initialStatus = input.isPos
+      const initialStatus = isTableTicket ? "draft" : input.isPos
         ? (isCreditSale ? "issued" : "paid")
         : (input.status || "issued");
+      if (input.tableId) {
+        const [table] = await db.select({ id: restaurantTables.id, currentInvoiceId: restaurantTables.currentInvoiceId }).from(restaurantTables)
+          .innerJoin(restaurantSections, eq(restaurantTables.sectionId, restaurantSections.id))
+          .where(and(eq(restaurantTables.id, Number(input.tableId)), eq(restaurantSections.companyId, companyId)));
+        if (!table) throw validationFailure("The selected table was not found");
+        // Another till may have opened this table since the map was drawn.
+        if (isTableTicket && table.currentInvoiceId) {
+          const open = await storage.getInvoice(table.currentInvoiceId);
+          if (open?.status === "draft") {
+            throw Object.assign(new Error("This table already has an open order. Open it from the table map to add items."), { status: 409, statusCode: 409 });
+          }
+        }
+      }
 
-      const duplicatePosInvoice = await findDuplicatePosInvoice(input, companyId, userId, activeShift?.id, requestBranchId, !!idempotencyKey);
-      if (duplicatePosInvoice) {
+      const duplicatePosInvoice = isTableTicket || ticketId !== undefined ? null : await findDuplicatePosInvoice(input, companyId, userId, activeShift?.id, requestBranchId, !!idempotencyKey);
+      const answerDuplicate = (original: any) => {
         markPerf("duplicate_replay_detected");
-        flushPerf("ok", { invoiceId: duplicatePosInvoice.id, duplicateReplay: true });
+        flushPerf("ok", { invoiceId: original.id, duplicateReplay: true });
         return sendIdempotent(req, res, idempotencyKey, 200, {
-          ...duplicatePosInvoice,
+          ...original,
           duplicateReplay: true,
           message: "Duplicate POS sale replay ignored; returning the original invoice.",
         });
-      }
+      };
+      if (duplicatePosInvoice) return answerDuplicate(duplicatePosInvoice);
 
       // Credit exposure applies to issued/credit documents, including sales
       // orders. A verified POS cash sale is paid immediately and is the only
@@ -13439,7 +13516,7 @@ export async function registerRoutes(
               type: APPROVAL_TYPES.INVOICE_ISSUE,
               title: `Invoice issuance${input.invoiceNumber ? `: ${input.invoiceNumber}` : ""}`,
               description: input.notes || undefined,
-              payload: { invoiceData: approvalInvoiceData, items: computed.items, pricing: computed.pricing },
+              payload: { invoiceData: approvalInvoiceData, items: computed.items, pricing: computed.pricing, draftNoteId: ticketId },
               referenceType: "invoice_draft",
               requestedBy: userId,
             });
@@ -13454,7 +13531,7 @@ export async function registerRoutes(
 
       // Discount overrides are a separate control from invoice issuance. The
       // amount comes from server-validated lines, never the client header.
-      if (computed.discountAmount > 0) {
+      if (computed.discountAmount > 0 && !isTableTicket) {
         const discountGate = await requireApprovalOrContinue({
           userId,
           companyId,
@@ -13467,6 +13544,7 @@ export async function registerRoutes(
             invoiceData: approvalInvoiceData,
             items: computed.items,
             pricing: computed.pricing,
+            draftNoteId: ticketId,
           },
           referenceType: "discount",
         });
@@ -13479,7 +13557,15 @@ export async function registerRoutes(
         }
       }
 
-      let invoice = await db.transaction(async (tx) => {
+      let replayed: any = null;
+      let invoice: any = await transactionWithRetry(async (tx) => {
+        if (effectiveIsPos && !isTableTicket && ticketId === undefined) {
+          // One cashier's sales are saved one after another, so a copy sent at the same
+          // moment finds the first one here.
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`pos-sale:${companyId}:${userId}`}, 0))`);
+          replayed = await findDuplicatePosInvoice(input, companyId, userId, activeShift?.id, requestBranchId, !!idempotencyKey, tx);
+          if (replayed) return null;
+        }
         const inv = await storage.createInvoice({
           ...input,
           status: initialStatus,
@@ -13490,8 +13576,9 @@ export async function registerRoutes(
           branchId: requestBranchId,
           partnerId: input.partnerId ?? undefined,
           revenueSharePercent: input.revenueSharePercent != null ? String(input.revenueSharePercent) : undefined,
-        } as any, tx);
+        } as any, tx, ticketId);
         markPerf("invoice_created");
+        if (isTableTicket) return inv;
 
         // 2. POS Payment Recording
         // CREDIT sales skip payment recording — the invoice stays "issued" as an open AR.
@@ -13526,9 +13613,10 @@ export async function registerRoutes(
         
         return inv;
       });
+      if (replayed) return answerDuplicate(replayed);
 
       // 4. ZIMRA Fiscalization Trigger Logic (Sync Budget Attempt)
-      const fiscalRequested = input.isPos && input.isFiscalized !== false;
+      const fiscalRequested = input.isPos && !isTableTicket && input.isFiscalized !== false;
       const shouldFiscalize = input.isPos && fiscalRequested;
 
       if (shouldFiscalize) {
@@ -13662,7 +13750,9 @@ export async function registerRoutes(
       }
       return res.status(500).json({ message: err instanceof Error ? err.message : "Failed to create invoice", error: String(err) });
     }
-  });
+  };
+
+  app.post(api.invoices.create.path, requireAuth, (req, res) => createInvoiceFromRequest(req, res));
 
   app.post("/api/companies/:companyId/zimra/sample-documents", requireAuthOrApiKey, async (req, res) => {
     try {
@@ -13905,6 +13995,51 @@ export async function registerRoutes(
       if (!(await checkCompanyAccess(storage, req.user, existingInvoice.companyId))) {
         return res.status(403).json({ message: "Forbidden" });
       }
+      const tillTicket = Boolean(existingInvoice.isPos && (existingInvoice.status === "draft" || existingInvoice.tableId));
+      const openTicket = tillTicket && existingInvoice.status === "draft";
+      if (!(await userHasAnyPermission(
+        (req as any).user?.id, existingInvoice.companyId,
+        tillTicket ? ["pos.sell", "invoices.create", "invoices.issue"] : ["invoices.create", "invoices.issue"],
+        !!(req as any).user?.isSuperAdmin,
+      ))) {
+        return res.status(403).json({ message: "You do not have permission to edit invoices." });
+      }
+
+      // Paying for a table: the open ticket goes through the same checkout as any till sale.
+      if (openTicket && String(req.body?.status || "").toLowerCase() === "issued") {
+        req.params.companyId = String(existingInvoice.companyId);
+        req.body = {
+          ...req.body,
+          items: req.body.items || existingInvoice.items.map(({ product: _product, ...item }: any) => item),
+          customerId: req.body.customerId || existingInvoice.customerId || undefined,
+          companyId: existingInvoice.companyId,
+          invoiceNumber: existingInvoice.invoiceNumber,
+          transactionType: "FiscalInvoice",
+          isPos: true,
+          isFiscalized: req.body.isFiscalized ?? existingInvoice.isFiscalized ?? undefined,
+          tableId: existingInvoice.tableId ?? undefined,
+          waiterId: existingInvoice.waiterId ?? undefined,
+          covers: req.body.covers ?? existingInvoice.covers ?? undefined,
+          orderNumber: existingInvoice.orderNumber ?? undefined,
+          orderStatus: existingInvoice.orderStatus ?? undefined,
+          subtotal: String(req.body.subtotal ?? existingInvoice.subtotal),
+          taxAmount: String(req.body.taxAmount ?? existingInvoice.taxAmount),
+          total: String(req.body.total ?? existingInvoice.total),
+        };
+        return createInvoiceFromRequest(req, res, invoiceId);
+      }
+      // Tickets opened before open tickets existed were recorded as paid when they were sent
+      // to the kitchen. Settling one must not take the money a second time.
+      if (existingInvoice.isPos && existingInvoice.tableId && existingInvoice.status === "paid") {
+        const submitted = (req.body?.items || []).reduce((sum: number, item: any) =>
+          sum + Number(item.quantity) * Number(item.unitPrice) - Number(item.discountAmount || 0), 0);
+        const recorded = (existingInvoice.items || []).reduce((sum: number, item: any) =>
+          sum + Number(item.quantity) * Number(item.unitPrice) - Number(item.discountAmount || 0), 0);
+        if (!req.body?.items || Math.abs(submitted - recorded) < 0.01) return res.json(existingInvoice);
+        return res.status(409).json({
+          message: `This table's ticket ${existingInvoice.invoiceNumber} is already recorded as paid. Close the table, then ring up the added items as a new sale.`,
+        });
+      }
 
       const attemptedServerFields = Object.keys(req.body || {}).filter((key) =>
         INVOICE_SERVER_OWNED_FIELDS.has(key) && key !== "items",
@@ -13944,17 +14079,12 @@ export async function registerRoutes(
       if (deliveryInvoice && Object.keys(req.body).some(key => !["status", "invoiceNumber"].includes(key))) {
         return res.status(409).json({ message: "This invoice uses the customer and quantities from its delivery." });
       }
+      const posted = await hasInvoiceJournal(existingInvoice.companyId, invoiceId);
+      const editLevel = invoiceEditLevel(existingInvoice, posted);
       let draftNoteId: number | undefined = deliveryInvoice && isIssueTransition ? invoiceId : undefined;
-      if (isIssueTransition && currentStatus === "draft" &&
-        (existingInvoice.transactionType === "CreditNote" || existingInvoice.transactionType === "DebitNote")) {
-        const [journal] = await db.select({ id: journalEntries.id }).from(journalEntries).where(and(
-          eq(journalEntries.companyId, existingInvoice.companyId),
-          eq(journalEntries.referenceType, "INVOICE"),
-          eq(journalEntries.referenceId, String(invoiceId)),
-          ne(journalEntries.status, "VOID"),
-        )).limit(1);
-        if (!journal && !invoiceFiscalEvidence(existingInvoice).length) draftNoteId = invoiceId;
-      }
+      // Issuing is what records a sale: the draft goes through the same stock and ledger
+      // posting as an invoice issued straight away.
+      if (isIssueTransition && currentStatus === "draft" && editLevel === "open") draftNoteId = invoiceId;
       if (requestedStatus !== currentStatus && !isIssueTransition &&
         !(DRAFT_INVOICE_STATUSES.has(currentStatus) && DRAFT_INVOICE_STATUSES.has(requestedStatus)) &&
         requestedStatus !== "issued") {
@@ -14012,6 +14142,48 @@ export async function registerRoutes(
       for (const key of editableFields) {
         if ((input as any)[key] !== undefined) updateData[key] = (input as any)[key];
       }
+
+      if (editLevel !== "open" && !isIssueTransition) {
+        const savedItems: any[] = existingInvoice.items || [];
+        const fixed = Object.keys(updateData).filter(key =>
+          // The saved rate is kept while the currency stays the same, so a sent rate is not a change.
+          key !== "status" && key !== "exchangeRate" && !mayEditField(editLevel, key) &&
+          !sameInvoiceValue(key, updateData[key], existingInvoice[key]));
+        const amountsChanged = input.items !== undefined && (
+          !sameInvoiceLines(computed.items, savedItems, editLevel) ||
+          Math.abs(computed.subtotal - Number(existingInvoice.subtotal)) > 0.01 ||
+          Math.abs(computed.taxAmount - Number(existingInvoice.taxAmount)) > 0.01 ||
+          Math.abs(computed.total - Number(existingInvoice.total)) > 0.01);
+        if (fixed.length || amountsChanged) {
+          await logAction(existingInvoice.companyId, (req as any).user?.id || "system", "INVOICE_UPDATE_BLOCKED", "invoice", String(invoiceId), {
+            reasons: [`invoice is ${editLevel}`], fields: amountsChanged ? [...fixed, "items"] : fixed,
+          });
+          return res.status(409).json({
+            message: editLevel === "final"
+              ? `${existingInvoice.invoiceNumber} is already paid or fiscalised, so its customer, date, items and amounts cannot change. Issue a credit note to correct it.`
+              : `${existingInvoice.invoiceNumber} is already in the accounts, so its date, currency, quantities and amounts cannot change. Issue a credit note and a new invoice instead.`,
+            fields: amountsChanged ? [...fixed, "items"] : fixed,
+          });
+        }
+        const harmless = Object.fromEntries(Object.entries(updateData).filter(([key]) => mayEditField(editLevel, key)));
+        const saved = await db.transaction(async (tx) => {
+          // Corrected in place so each line keeps its cost and warranty.
+          if (editLevel === "posted" && input.items) {
+            for (const [index, line] of computed.items.entries()) {
+              await tx.update(invoiceItems)
+                .set({ description: line.description ?? savedItems[index].description, taxTypeId: line.taxTypeId })
+                .where(and(eq(invoiceItems.id, savedItems[index].id), eq(invoiceItems.invoiceId, invoiceId)));
+            }
+          }
+          return harmless;
+        });
+        const unchanged = Object.keys(saved).length ? await storage.updateInvoice(invoiceId, saved as any) : existingInvoice;
+        await logAction(existingInvoice.companyId, (req as any).user?.id || "system", "INVOICE_UPDATED", "invoice", String(invoiceId), {
+          status: unchanged?.status, total: unchanged?.total, fields: Object.keys(saved),
+        });
+        return res.json(unchanged);
+      }
+
       if (requestedStatus === "issued" && !isIssueTransition) updateData.status = existingInvoice.status;
       updateData.subtotal = computed.subtotal.toFixed(2);
       updateData.taxAmount = computed.taxAmount.toFixed(2);
@@ -14122,7 +14294,7 @@ export async function registerRoutes(
         return res.status(400).json({ message: err.errors[0].message });
       }
       const statusCode = (err as any)?.statusCode;
-      if (statusCode === 400 || statusCode === 409) {
+      if (statusCode === 400 || statusCode === 409 || statusCode === 422) {
         return res.status(statusCode).json({ message: err instanceof Error ? err.message : "Invalid invoice update" });
       }
       console.error("[Invoice Update Error]", err);
@@ -14367,6 +14539,9 @@ export async function registerRoutes(
 
       if (isQuotationDocument(invoice)) {
         return res.status(400).json({ message: "Convert the quotation to an invoice before fiscalising." });
+      }
+      if (invoice.status === "draft" && !(await hasInvoiceJournal(invoice.companyId, invoiceId))) {
+        return res.status(409).json({ message: "Issue this draft before fiscalising it." });
       }
       console.log(`[Fiscalize] Processing Invoice ${invoiceId} for Company ${invoice.companyId}`);
 
@@ -15569,7 +15744,7 @@ export async function registerRoutes(
         .where(and(
           eq(invoices.companyId, companyId),
           eq(invoices.isPos, true),
-          ne(invoices.status, 'cancelled')
+          notInArray(invoices.status, ['cancelled', 'draft'])
         ));
 
       const collectionRows = await db
@@ -15929,7 +16104,7 @@ export async function registerRoutes(
     limit: 10,
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: (req: any) => `${req.user?.id || req.ip}:${req.params.companyId || ""}`,
+    keyGenerator: (req: any) => `${req.user?.id || ipKeyGenerator(req.ip || "")}:${req.params.companyId || ""}`,
     message: { authorized: false, message: "Too many PIN verification attempts. Please try again later." },
   });
 
@@ -16461,32 +16636,13 @@ export async function registerRoutes(
 
 
 
-  // Reconcile / Close POS Shift
-  app.post("/api/pos/shifts/:id/close", requireAuth, async (req, res) => {
-    try {
-      const idempotencyKey = await sendIdempotentHit(req, res);
-      if (idempotencyKey === false) return;
-      const shiftId = Number(req.params.id);
-      const companyId = await resolveShiftCompanyId(req, shiftId);
-      if (!companyId) return shiftNotFound(res);
-      const { actualCash, closingBalance, notes } = req.body;
-      const cashAmount = actualCash !== undefined ? actualCash : closingBalance;
-      const parsedCash = cashAmount === undefined || cashAmount === null ? Number.NaN : Number(cashAmount);
-      const shift = await endPosShift(shiftId, companyId, parsedCash, notes, await shiftApprover(req, companyId));
-      if (!shift) return shiftNotFound(res);
-      const summary = await buildShiftSummary(shiftId, companyId);
-      sendIdempotent(req, res, idempotencyKey, 200, { shift, summary });
-    } catch (err: any) {
-      res.status(500).json({ message: err.message });
-    }
-  });
-
-  // Reconcile POS Shift
+  // Record cash taken out of the till
   app.post("/api/pos/shifts/:id/transaction", requireAuth, async (req, res) => {
     try {
       const shiftId = Number(req.params.id);
       const companyId = await resolveShiftCompanyId(req, shiftId);
       if (!companyId) return shiftNotFound(res);
+      if (!(await mayActOnShift(req, shiftId, companyId))) return res.status(403).json({ message: "Only a supervisor can record cash on another person's shift." });
       const { type, amount, reason, items, authorizedBy } = req.body;
       const userId = (req.user as any).id;
 
@@ -16542,7 +16698,7 @@ export async function registerRoutes(
           eq(invoices.companyId, companyId),
           eq(invoices.createdBy, user.id),
           eq(invoices.isPos, true),
-          ne(invoices.status, 'cancelled'),
+          notInArray(invoices.status, ['cancelled', 'draft']),
           gte(invoices.createdAt, todayStart)
         ),
         orderBy: [desc(invoices.createdAt)],
@@ -16720,7 +16876,7 @@ export async function registerRoutes(
             eq(invoices.createdBy, shift.userId),
             eq(invoices.isPos, true),
             gte(invoices.createdAt, sinceDate),
-            ne(invoices.status, 'cancelled')
+            notInArray(invoices.status, ['cancelled', 'draft'])
           )
         });
 
@@ -16796,7 +16952,7 @@ export async function registerRoutes(
             eq(invoices.isPos, true),
             gte(invoices.createdAt, shiftStart),
             lte(invoices.createdAt, shiftEnd),
-            ne(invoices.status, 'cancelled')
+            notInArray(invoices.status, ['cancelled', 'draft'])
           )
         });
 
@@ -16895,8 +17051,12 @@ export async function registerRoutes(
         return res.status(404).json({ message: "Shift not found" });
       }
 
-      if (shift.userId === user.id && !(await userHasPermission(user.id, companyId, "pos.reconcile", !!user.isSuperAdmin))) {
-        return res.status(403).json({ message: "Another person must reconcile your shift." });
+      if (!(await userHasPermission(user.id, companyId, "pos.reconcile", !!user.isSuperAdmin))) {
+        return res.status(403).json({
+          message: shift.userId === user.id
+            ? "Another person must reconcile your shift."
+            : "You do not have permission to reconcile shifts.",
+        });
       }
 
       // Only owner/admin can do explicit final decisions
@@ -16927,15 +17087,22 @@ export async function registerRoutes(
           eq(invoices.isPos, true),
           gte(invoices.createdAt, shiftStart),
           lte(invoices.createdAt, shiftEnd),
-          ne(invoices.status, 'cancelled')
+          notInArray(invoices.status, ['cancelled', 'draft'])
         )
       });
 
       const shiftTransactions = await getShiftTransactions(shiftId, companyId);
 
-      const cashSales = shiftInvoices
-        .filter(inv => inv.paymentMethod?.toUpperCase() === 'CASH')
-        .reduce((sum, inv) => sum + Number(inv.total), 0);
+      // Same rule as the shift report: refunds reduce the drawer and split sales add only their cash part.
+      const cashSales = shiftInvoices.reduce((sum, inv) => {
+        const sign = inv.transactionType === "CreditNote" ? -1 : 1;
+        const method = inv.paymentMethod?.toUpperCase();
+        if (method === 'CASH') return sum + sign * Number(inv.total);
+        if (method !== 'SPLIT' || !Array.isArray(inv.splitPayments)) return sum;
+        return sum + sign * (inv.splitPayments as any[])
+          .filter(part => String(part?.method).toUpperCase() === 'CASH')
+          .reduce((cash, part) => cash + Number(part.amount || 0), 0);
+      }, 0);
 
       const cashDrops = shiftTransactions
         .filter(t => t.type === 'DROP')
@@ -20256,14 +20423,14 @@ export async function registerRoutes(
 
   app.use('/api/v1', v1Router);
   app.use("/api", createRolesPermissionsRouter(requireAuth));
-  app.use("/api", createPartnershipsRouter(requireAuth));
+  app.use("/api", createPartnershipsRouter(requireAuthOrApiKey));
   // Sales orders, customer products, statements and related customer-flow
   // endpoints are addressed by the client as /api/<resource> (e.g.
   // /api/customers/:id/statement-view). Mount at /api so those paths resolve;
   // keep the legacy /api/customer-flow prefix for any existing callers.
   app.use("/api", createCustomerFlowRouter(requireAuth));
   app.use("/api/customer-flow", createCustomerFlowRouter(requireAuth));
-  app.use("/api", createFreightRouter(requireAuth));
+  app.use("/api", createFreightRouter(requireAuthOrApiKey));
   // Tenant guard for routers whose paths carry :companyId — requireAuth alone
   // only proves the user is logged in, not that they belong to that company.
   const requireCompanyAccess = guardMiddleware("requireCompanyAccess", async (req: any, res: any, next: any) => {

@@ -13,6 +13,10 @@ interface PendingSale {
     statusChangedAt?: string;
     error?: string;
     attempts: number;
+    /** How many times the server has said no to this sale (not: could not be reached). */
+    refusals?: number;
+    /** Earliest time an automatic retry may send it again. */
+    retryAt?: string;
 }
 
 interface PendingShiftAction {
@@ -35,13 +39,23 @@ const SYNC_STALE_MS = 5 * 60 * 1000;
  * Those are picked up again, otherwise the sale would stay on the till forever.
  */
 export function isDueForSync(
-    entry: { status: string; statusChangedAt?: string },
+    entry: { status: string; statusChangedAt?: string; retryAt?: string },
     now: number = Date.now(),
 ): boolean {
-    if (entry.status === 'pending' || entry.status === 'failed') return true;
+    if (entry.status === 'failed') return !entry.retryAt || new Date(entry.retryAt).getTime() <= now;
+    if (entry.status === 'pending') return true;
     if (entry.status !== 'syncing') return false;
     const since = entry.statusChangedAt ? new Date(entry.statusChangedAt).getTime() : 0;
     return !Number.isFinite(since) || now - since > SYNC_STALE_MS;
+}
+
+/**
+ * Wait before a refused sale is sent again by itself: 1, 2, 4 ... minutes, at most an hour.
+ * A sale the server refuses (no stock, say) is refused again a minute later too, and dozens
+ * of tills asking all day slowed everybody down. The sale stays queued until it is accepted.
+ */
+export function refusedSaleDelayMs(refusals: number): number {
+    return Math.min(60, 2 ** Math.max(0, refusals - 1)) * 60_000;
 }
 
 interface OfflineHold {
@@ -532,7 +546,8 @@ export async function getAllPendingSalesByStatus(status: PendingSale['status']):
 export async function updatePendingSaleStatus(
     id: string,
     status: PendingSale['status'],
-    error?: string
+    error?: string,
+    refused = false
 ): Promise<void> {
     const db = await getDb();
     const sale = await db.get('pendingSales', id);
@@ -541,6 +556,10 @@ export async function updatePendingSaleStatus(
         sale.statusChangedAt = new Date().toISOString();
         sale.attempts = (sale.attempts || 0) + 1;
         if (error) sale.error = error;
+        if (status === 'failed') {
+            sale.refusals = refused ? (sale.refusals || 0) + 1 : 0;
+            sale.retryAt = refused ? new Date(Date.now() + refusedSaleDelayMs(sale.refusals)).toISOString() : undefined;
+        }
         await db.put('pendingSales', sale);
     }
 }
@@ -552,7 +571,8 @@ export async function removePendingSale(id: string): Promise<void> {
 
 export async function getPendingSalesCount(companyId: number): Promise<number> {
     const sales = await getPendingSales(companyId);
-    return sales.filter(s => isDueForSync(s)).length;
+    // Everything still on this till, including a refused sale that is waiting for its next try.
+    return sales.filter(s => s.status === 'failed' || isDueForSync(s)).length;
 }
 
 export async function getPendingShiftsCount(companyId: number): Promise<number> {

@@ -128,7 +128,7 @@ async function sweepOrphanedInvoices(): Promise<void> {
           AND i.fiscal_code IS NULL
           AND COALESCE(i.is_fiscalized, true) = true
           AND c.vat_registered = true
-          AND COALESCE(i.status, '') <> 'cancelled'
+          AND COALESCE(i.status, '') NOT IN ('cancelled', 'draft', 'quote')
           AND i.created_at >= NOW() - ($1 || ' days')::interval
           AND NOT EXISTS (SELECT 1 FROM fiscalization_jobs j WHERE j.invoice_id = i.id)
         ORDER BY i.created_at ASC
@@ -150,7 +150,7 @@ async function sweepOrphanedInvoices(): Promise<void> {
             AND i.fiscal_code IS NULL
             AND COALESCE(i.is_fiscalized, true) = true
             AND c.vat_registered = true
-            AND COALESCE(i.status, '') <> 'cancelled'
+            AND COALESCE(i.status, '') NOT IN ('cancelled', 'draft', 'quote')
             AND i.created_at < NOW() - ($1 || ' days')::interval
             AND NOT EXISTS (SELECT 1 FROM fiscalization_jobs j WHERE j.invoice_id = i.id)
           GROUP BY 1,2 ORDER BY n DESC LIMIT 10`,

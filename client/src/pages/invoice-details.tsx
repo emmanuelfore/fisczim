@@ -450,6 +450,9 @@ export default function InvoiceDetailsPage() {
 
   const isCreditNote = invoice?.transactionType === "CreditNote";
   const canIssueDraft = !isQuotation && invoice?.status === "draft";
+  // A paid or fiscalised invoice is corrected with a credit note, never by editing it.
+  const canCorrectIssued = !isQuotation && invoice?.status === "issued" && !invoice.isPos &&
+    !invoice.sourcePickListId && !invoice.fiscalCode && !invoice.syncedWithFdms;
   const canPreview = !invoice?.fiscalCode || !!qrCodeDataUrl;
 
   return (
@@ -976,7 +979,7 @@ export default function InvoiceDetailsPage() {
                           Edit Quotation
                         </DropdownMenuItem>
                       )}
-                      {!isQuotation && !invoice.sourcePickListId && ["issued", "partial", "paid", "fiscalized"].includes(invoice.status || "") && (
+                      {!isQuotation && canCorrectIssued && (
                           <DropdownMenuItem
                             onClick={() =>
                               setLocation(`/invoices/new?edit=${invoiceId}`)
@@ -1042,7 +1045,7 @@ export default function InvoiceDetailsPage() {
                 <div className="px-4 pt-2 shrink-0">
                   <ValidationErrorsDisplay
                     errors={(invoice as any).validationErrors}
-                    onEdit={!invoice.sourcePickListId && ["draft", "issued", "partial", "paid", "fiscalized"].includes(invoice.status || "")
+                    onEdit={(canIssueDraft && !invoice.sourcePickListId) || canCorrectIssued
                       ? () => setLocation(`/invoices/new?edit=${invoiceId}`)
                       : undefined}
                     onResubmit={!invoice.syncedWithFdms && !invoice.fiscalCode &&

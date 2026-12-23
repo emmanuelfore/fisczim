@@ -3,6 +3,9 @@ import crypto from "crypto";
 import { eq } from "drizzle-orm";
 import { db } from "../db.js";
 import { sageConnections } from "../../shared/schema.js";
+import { storage } from "../storage.js";
+import { checkCompanyAccess } from "./company-auth.js";
+import { userHasPermission } from "./permissions.js";
 
 const router = Router();
 
@@ -15,30 +18,57 @@ const router = Router();
 //  POST /api/sage/oauth/disconnect — Remove the connection
 // ─────────────────────────────────────────────────────────────────────────────
 
+const STATE_TTL_MS = 15 * 60 * 1000;
+
+// Per-process fallback: a connection started before a restart has to be started again.
+const fallbackSecret = crypto.randomBytes(32).toString("hex");
+const signState = (payload: string) =>
+  crypto.createHmac("sha256", process.env.SESSION_SECRET || process.env.JWT_SECRET || fallbackSecret)
+    .update(`sage-oauth:${payload}`).digest("base64url");
+
 /**
- * Encode state as base64 JSON so we can pass companyId + a CSRF nonce
- * through the OAuth redirect without storing server-side session state.
+ * The state travels through the browser and comes back to us, so it is signed and
+ * names the person who started the connection. Without that, anybody could write
+ * their own and attach a Sage account to a company that is not theirs.
  */
-function encodeState(companyId: number): string {
-  return Buffer.from(
-    JSON.stringify({ companyId, nonce: crypto.randomBytes(8).toString("hex") })
-  ).toString("base64url");
+export function encodeState(companyId: number, userId: string, now = Date.now()): string {
+  const payload = Buffer.from(JSON.stringify({
+    companyId, userId, expires: now + STATE_TTL_MS, nonce: crypto.randomBytes(8).toString("hex"),
+  })).toString("base64url");
+  return `${payload}.${signState(payload)}`;
 }
 
-function decodeState(state: string): { companyId: number; nonce: string } | null {
+export function decodeState(state: string, userId: string, now = Date.now()): { companyId: number } | null {
+  const [payload, signature] = String(state).split(".");
+  if (!payload || !signature) return null;
+  const expected = Buffer.from(signState(payload));
+  const received = Buffer.from(signature);
+  if (expected.length !== received.length || !crypto.timingSafeEqual(expected, received)) return null;
   try {
-    return JSON.parse(Buffer.from(state, "base64url").toString("utf8"));
+    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    if (decoded.userId !== userId || !(decoded.expires > now) || !Number.isInteger(decoded.companyId)) return null;
+    return { companyId: decoded.companyId };
   } catch {
     return null;
   }
 }
+
+/** The connection belongs to the whole company, so it follows the organization settings. */
+async function mayManageCompany(req: any, companyId: number): Promise<boolean> {
+  return !!req.user?.id
+    && await checkCompanyAccess(storage as any, req.user, companyId)
+    && await userHasPermission(req.user.id, companyId, "settings.organization", !!req.user.isSuperAdmin);
+}
+
+const refuse = (res: Response) =>
+  res.status(403).json({ error: "You do not have permission to manage the Sage connection of this company" });
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  GET /api/sage/oauth/connect
 //  Redirects the browser to Sage's OAuth consent screen.
 //  Query param: ?companyId=<N>
 // ─────────────────────────────────────────────────────────────────────────────
-router.get("/connect", (req: Request, res: Response) => {
+router.get("/connect", async (req: Request, res: Response) => {
   const companyId = parseInt(req.query.companyId as string ?? "");
 
   if (!companyId || isNaN(companyId)) {
@@ -46,6 +76,8 @@ router.get("/connect", (req: Request, res: Response) => {
       error: "Missing companyId query parameter",
     });
   }
+
+  if (!(await mayManageCompany(req, companyId))) return refuse(res);
 
   const clientId     = process.env.SAGE_CLIENT_ID;
   const callbackUrl  = process.env.SAGE_CALLBACK_URL;
@@ -57,7 +89,7 @@ router.get("/connect", (req: Request, res: Response) => {
 
   // Build manually — URLSearchParams would encode the '/' in client_id as '%2F'
   // which some Sage auth servers reject. Keep it as a literal slash.
-  const state = encodeState(companyId);
+  const state = encodeState(companyId, String((req as any).user.id));
   const redirectUrl =
     `${authUrl}` +
     `?response_type=code` +
@@ -67,7 +99,7 @@ router.get("/connect", (req: Request, res: Response) => {
     `&state=${encodeURIComponent(state)}` +
     `&country=gb`;
 
-  console.log("[SageOAuth] Redirecting to:", redirectUrl);
+  console.log(`[SageOAuth] Redirecting company ${companyId} to Sage`);
   res.redirect(redirectUrl);
 });
 
@@ -90,11 +122,12 @@ router.get("/callback", async (req: Request, res: Response) => {
   }
 
   // Decode state to get companyId
-  const decoded = decodeState(state);
+  const decoded = decodeState(state, String((req as any).user?.id ?? ""));
   if (!decoded) {
-    return res.status(400).send("Invalid state parameter");
+    return res.status(400).send("This Sage connection request is invalid or has expired. Please start again.");
   }
   const { companyId } = decoded;
+  if (!(await mayManageCompany(req, companyId))) return refuse(res);
 
   const clientId     = process.env.SAGE_CLIENT_ID!;
   const clientSecret = process.env.SAGE_CLIENT_SECRET!;
@@ -199,6 +232,7 @@ router.get("/status", async (req: Request, res: Response) => {
   if (!companyId || isNaN(companyId)) {
     return res.status(400).json({ error: "Missing companyId" });
   }
+  if (!(await mayManageCompany(req, companyId))) return refuse(res);
 
   try {
     const [connection] = await db
@@ -235,6 +269,7 @@ router.post("/disconnect", async (req: Request, res: Response) => {
   if (!companyId || isNaN(companyId)) {
     return res.status(400).json({ error: "Missing companyId" });
   }
+  if (!(await mayManageCompany(req, companyId))) return refuse(res);
 
   try {
     await db

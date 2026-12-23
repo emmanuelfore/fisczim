@@ -18,7 +18,9 @@ export async function ensureCompanyInventoryLocations(tx: any, companyId: number
       location.type === "WAREHOUSE" && !location.branchId,
   );
   if (!existingWarehouse) {
-    const [warehouse] = await tx
+    // Two people adding a new company's first goods get here together; the second one waits
+    // for the first and uses its warehouse.
+    await tx
       .insert(inventoryLocations)
       .values({
         companyId,
@@ -29,8 +31,7 @@ export async function ensureCompanyInventoryLocations(tx: any, companyId: number
         isDefaultDispatch: true,
         isActive: true,
       })
-      .returning();
-    existing.push(warehouse);
+      .onConflictDoNothing();
   }
 
   const companyBranches = await tx
@@ -44,7 +45,7 @@ export async function ensureCompanyInventoryLocations(tx: any, companyId: number
   );
   for (const branch of companyBranches) {
     if (existingBranchLocationIds.has(branch.id)) continue;
-    const [branchLocation] = await tx
+    await tx
       .insert(inventoryLocations)
       .values({
         companyId,
@@ -55,14 +56,20 @@ export async function ensureCompanyInventoryLocations(tx: any, companyId: number
         branchId: branch.id,
         isActive: branch.isActive ?? true,
       })
-      .returning();
-    existing.push(branchLocation);
+      .onConflictDoNothing();
   }
 
-  return tx
+  const locations = await tx
     .select()
     .from(inventoryLocations)
     .where(eq(inventoryLocations.companyId, companyId));
+  // The code can also belong to some other location. Stock must not go there unnoticed.
+  const missing = companyBranches.find((branch: { id: number }) =>
+    !locations.some((location: { branchId: number | null }) => location.branchId === branch.id));
+  if (missing) {
+    throw Object.assign(new Error(`Another stock location already uses the code of branch "${missing.name}". Change one of the codes.`), { statusCode: 409 });
+  }
+  return locations;
 }
 
 export async function resolveReceivingLocation(
@@ -172,12 +179,28 @@ async function recalculateProductStockLevels(
   return totalCompanyStock;
 }
 
+/**
+ * Holds the products until the transaction ends, so two stock movements on one product
+ * follow each other instead of both starting from the same level. Always taken in id order:
+ * documents that share products then queue up rather than block each other.
+ */
+export async function lockProducts(tx: any, companyId: number, productIds: Iterable<number | null | undefined>): Promise<number[]> {
+  const ids = Array.from(new Set(Array.from(productIds, Number))).filter((id) => Number.isInteger(id) && id > 0).sort((a, b) => a - b);
+  if (!ids.length) return [];
+  const rows = await tx.select({ id: products.id }).from(products)
+    .where(and(eq(products.companyId, companyId), inArray(products.id, ids)))
+    .orderBy(products.id)
+    .for("no key update");
+  return (rows as { id: number }[]).map((row) => row.id);
+}
+
 export async function adjustLocationStock(
   tx: any,
   productId: number,
   quantityDelta: number,
   location: { id: number; companyId: number; branchId?: number | null; type?: string },
 ) {
+  await lockProducts(tx, location.companyId, [productId]);
   const [stock] = await tx
     .select()
     .from(inventoryLocationStocks)

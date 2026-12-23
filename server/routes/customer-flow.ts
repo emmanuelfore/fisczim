@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "../db.js";
 import { storage } from "../storage.js";
-import { eq, and, isNull, ne, or, gte, lte, desc, inArray, sql } from "drizzle-orm";
+import { eq, and, isNull, ne, or, gte, lte, asc, desc, inArray, sql } from "drizzle-orm";
 import {
   salesOrders,
   salesOrderItems,
@@ -666,21 +666,26 @@ export function createCustomerFlowRouter(requireAuth: any) {
         if (isBlockedForFulfilment(order) || ["cancelled", "closed"].includes(order.status ?? "")) {
           throw fail("This sales order is unavailable for invoicing");
         }
-        const [existing] = await tx.select().from(invoices).where(and(
-          eq(invoices.companyId, companyId), eq(invoices.salesOrderId, orderId),
-          sql`coalesce(${invoices.status}, '') <> 'cancelled'`,
-          requestedDelivery === undefined ? undefined : or(
-            eq(invoices.sourcePickListId, requestedDelivery),
-            and(isNull(invoices.sourcePickListId), sql`${requestedDelivery} = (SELECT MIN(id) FROM sales_pick_lists WHERE company_id = ${companyId} AND sales_order_id = ${orderId} AND status = 'DISPATCHED')`),
-          ),
-        )).limit(1);
-        if (existing) return { ...existing, alreadyExists: true };
-
+        // The order lock serializes invoice creation across all its deliveries.
         const [delivery] = await tx.select().from(salesPickLists).where(and(
           eq(salesPickLists.companyId, companyId), eq(salesPickLists.salesOrderId, orderId),
           eq(salesPickLists.status, "DISPATCHED"),
-          requestedDelivery === undefined ? undefined : eq(salesPickLists.id, requestedDelivery),
-        )).orderBy(desc(salesPickLists.id)).limit(1);
+          requestedDelivery === undefined ? sql`NOT EXISTS (
+            SELECT 1 FROM invoices i WHERE i.company_id = ${companyId} AND i.sales_order_id = ${orderId}
+            AND coalesce(i.status, '') NOT IN ('cancelled','void','voided','rejected')
+            AND (i.source_pick_list_id = ${salesPickLists.id} OR
+              (i.source_pick_list_id IS NULL AND ${salesPickLists.id} =
+                (SELECT MIN(id) FROM sales_pick_lists WHERE company_id = ${companyId} AND sales_order_id = ${orderId} AND status = 'DISPATCHED')))
+          )` : eq(salesPickLists.id, requestedDelivery),
+        )).orderBy(asc(salesPickLists.id)).limit(1);
+        const [existing] = await tx.select().from(invoices).where(and(
+          eq(invoices.companyId, companyId), eq(invoices.salesOrderId, orderId),
+          sql`coalesce(${invoices.status}, '') NOT IN ('cancelled','void','voided','rejected')`,
+          delivery ? or(eq(invoices.sourcePickListId, delivery.id),
+            and(isNull(invoices.sourcePickListId), sql`${delivery.id} = (SELECT MIN(id) FROM sales_pick_lists WHERE company_id = ${companyId} AND sales_order_id = ${orderId} AND status = 'DISPATCHED')`)) :
+            requestedDelivery === undefined ? undefined : eq(invoices.sourcePickListId, requestedDelivery),
+        )).orderBy(desc(invoices.id)).limit(1);
+        if (existing) return { ...existing, alreadyExists: true };
         if (!delivery) throw fail("Dispatch the order before creating a draft invoice");
 
         const rows = await tx.select({ line: salesOrderItems, delivered: salesPickListItems.pickedQuantity, pickItemId: salesPickListItems.id })
@@ -690,9 +695,7 @@ export function createCustomerFlowRouter(requireAuth: any) {
         let subtotal = 0;
         let tax = 0;
         const items = rows.flatMap(({ line, delivered, pickItemId }) => {
-          const quantity = requestedDelivery === undefined
-            ? Math.min(Number(delivered), Number(line.quantity)) - Number(line.invoicedQuantity)
-            : Math.min(Number(delivered), Number(line.quantity) - Number(line.invoicedQuantity));
+          const quantity = Math.min(Number(delivered), Number(line.quantity) - Number(line.invoicedQuantity));
           if (quantity <= 0) return [];
           const amount = Math.round(quantity * Number(line.unitPrice) * 100) / 100;
           subtotal += amount;
@@ -929,10 +932,14 @@ export function createCustomerFlowRouter(requireAuth: any) {
             .returning({ id: inventoryLocationStocks.id });
           if (!stock) throw Object.assign(new Error("Insufficient stock for " + item.description), { statusCode: 409 });
 
-          const unitCost = Number(item.costPrice || 0);
+          const { calculateCOGS } = await import("../lib/inventory.js");
+          const [warehouse] = await tx.select({branchId: inventoryLocations.branchId}).from(inventoryLocations)
+            .where(and(eq(inventoryLocations.companyId, companyId),eq(inventoryLocations.id, data.locationId)));
+          const cost = await calculateCOGS(item.productId, quantity, companyId, warehouse.branchId, tx);
+          const unitCost = cost / quantity;
           await tx.insert(inventoryTransactions).values({
             companyId,
-            branchId: data.order.branchId,
+            branchId: warehouse.branchId,
             locationId: data.locationId,
             departmentId: data.order.departmentId ?? null,
             costCenterId: data.order.costCenterId ?? null,
@@ -1132,6 +1139,8 @@ export function createCustomerFlowRouter(requireAuth: any) {
           salesOrderItemId: orderLine.id,
           description: orderLine.description,
           quantity: reqItem.quantityToInvoice,
+          cogsAmount: (Number(fulfillment.items.find((p: any) => p.salesOrderItemId === orderLine.id)?.costPrice || 0)
+            * Number(reqItem.quantityToInvoice)).toFixed(2),
           unitPrice: orderLine.unitPrice,
           taxRate: orderLine.taxRate,
           lineTotal: lineTotal.toString(),
@@ -1160,6 +1169,7 @@ export function createCustomerFlowRouter(requireAuth: any) {
         taxAmount: invoiceTax.toFixed(2),
         total: invoiceTotal.toFixed(2),
         status: "issued",
+        sourcePickListId: fulfillment.pickList.id,
         items: invoiceItemsData,
       };
 
@@ -1213,7 +1223,28 @@ export function createCustomerFlowRouter(requireAuth: any) {
       // partial unique index in the database.
       let createdInvoice: any;
       await db.transaction(async (tx) => {
-        // Create invoice
+        // Serialize retries with both invoice routes before issuing or posting anything.
+        const [locked] = await tx.select({id:salesOrders.id}).from(salesOrders)
+          .where(and(eq(salesOrders.companyId, companyId),eq(salesOrders.id, order.id))).for("update");
+        if (!locked) throw Object.assign(new Error("Sales order no longer available"), {statusCode:409});
+        const [existing] = await tx.select().from(invoices).where(and(
+          eq(invoices.companyId,companyId),eq(invoices.salesOrderId,order.id),
+          sql`coalesce(${invoices.status}, '') <> 'cancelled'`
+        )).orderBy(desc(invoices.id)).limit(1);
+        if (existing) {
+          createdInvoice = { ...existing, alreadyExists: true };
+          return;
+        }
+        // Retain dispatch cost so later credits restore inventory at the original cost.
+        const dispatched = await tx.select().from(inventoryTransactions).where(and(
+          eq(inventoryTransactions.companyId, companyId), eq(inventoryTransactions.referenceType, "SALES_PICK_LIST"),
+          eq(inventoryTransactions.referenceId, String(fulfillment.pickList.id))));
+        for (const line of invoiceItemsData) {
+          const matches = dispatched.filter(m => m.productId === line.productId);
+          const units = matches.reduce((sum, m) => sum - Number(m.quantity), 0);
+          if (units > 0) line.cogsAmount = (matches.reduce((sum, m) => sum + Number(m.totalCost), 0)
+            * Number(line.quantity) / units).toFixed(2);
+        }
         const [newInvoice] = await tx.insert(invoices).values({
           companyId: order.companyId,
           branchId: order.branchId,
@@ -1228,7 +1259,8 @@ export function createCustomerFlowRouter(requireAuth: any) {
           subtotal: invoiceSubtotal.toString(),
           taxAmount: invoiceTax.toString(),
           total: invoiceTotal.toString(),
-          status: "draft",
+          status: "issued",
+          sourcePickListId: fulfillment.pickList.id,
         }).returning();
 
         await tx.insert(invoiceItems).values(
@@ -1265,13 +1297,11 @@ export function createCustomerFlowRouter(requireAuth: any) {
             referenceType: "INVOICE",
             referenceId: String(newInvoice.id),
             createdBy: (req.user as any)?.id || undefined,
+            postingKey: `invoice:${newInvoice.id}:revenue`,
             lines: revenueLines,
           } as any, tx);
 
-          const cogs = itemsToInvoice.reduce((sum, item) => {
-            const picked = fulfillment.items.find((p: any) => p.salesOrderItemId === item.salesOrderItemId);
-            return sum + Number(picked?.costPrice || 0) * Number(item.quantityToInvoice);
-          }, 0);
+          const cogs = invoiceItemsData.reduce((sum, item) => sum + Number(item.cogsAmount), 0);
           if (cogs > 0) {
             await storage.postToLedger(order.companyId, {
               entryDate: newInvoice.issueDate || new Date(),
@@ -1279,6 +1309,7 @@ export function createCustomerFlowRouter(requireAuth: any) {
               referenceType: "INVOICE",
               referenceId: String(newInvoice.id),
               createdBy: (req.user as any)?.id || undefined,
+              postingKey: `invoice:${newInvoice.id}:cogs`,
               lines: [
                 { accountCode: cogsAccountCode, type: "DEBIT", amount: cogs, costCenterId, departmentId },
                 { accountCode: inventoryAccountCode, type: "CREDIT", amount: cogs, costCenterId, departmentId },

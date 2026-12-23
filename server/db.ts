@@ -13,7 +13,7 @@ if (!process.env.DATABASE_URL) {
 }
 
 // Database connection pool for Drizzle ORM
-export const pool = new Pool({
+const poolConfig: pg.PoolConfig = {
   connectionString: process.env.DATABASE_URL,
   ssl: {
     rejectUnauthorized: false
@@ -38,7 +38,8 @@ export const pool = new Pool({
   connectionTimeoutMillis: 30_000,
   keepAlive: true,
   keepAliveInitialDelayMillis: 10000,
-});
+};
+export const pool = new Pool(poolConfig);
 
 pool.on("error", (err) => {
   // Prevent the Node process from crashing on unexpected connection drops.
@@ -53,6 +54,17 @@ export const db = drizzle(pool, {
   schema,
   logger: process.env.DRIZZLE_LOG_QUERIES === "true",
 });
+
+/**
+ * Document numbers are claimed on their own few connections. They are claimed while a sale
+ * holds a connection for its transaction; from the same pool, a burst of sales could take
+ * every connection and then all wait for one more.
+ */
+const numberingPool = new Pool({ ...poolConfig, max: 3 });
+numberingPool.on("error", (err) => {
+  console.error("[db] Unexpected numbering pool error:", err);
+});
+export const numberingDb = drizzle(numberingPool, { schema });
 
 // A dropped or refused connection is worth retrying; a constraint or syntax
 // error is not. Used sparingly on read paths that gate the whole app.

@@ -144,8 +144,18 @@ export function POSReceipt({
         </div>
         {Number(invoice.discountAmount) > 0 && (
           <div className="flex justify-between italic">
-            <span>Discount:</span>
-            <span>-${Number(invoice.discountAmount).toFixed(2)}</span>
+            {/* Older sales took the discount off the total instead of the lines. */}
+            {Number(invoice.subtotal) + Number(invoice.taxAmount) - Number(invoice.total) > 0.011 ? (
+              <>
+                <span>Discount:</span>
+                <span>-${Number(invoice.discountAmount).toFixed(2)}</span>
+              </>
+            ) : (
+              <>
+                <span>Discount (included):</span>
+                <span>${Number(invoice.discountAmount).toFixed(2)}</span>
+              </>
+            )}
           </div>
         )}
         <div className="flex justify-between text-base font-black border-t border-double pt-1 uppercase">

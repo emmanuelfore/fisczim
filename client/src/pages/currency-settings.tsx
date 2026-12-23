@@ -197,6 +197,23 @@ export default function CurrencySettingsPage() {
                   </p>
                 </div>
 
+                <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 p-4">
+                  <div className="space-y-1">
+                    <Label htmlFor="currency-is-base" className="font-semibold text-slate-800">
+                      Set as base currency
+                    </Label>
+                    <p className="text-xs text-slate-500">
+                      Changes the company accounting currency for all branches.
+                    </p>
+                  </div>
+                  <Switch
+                    id="currency-is-base"
+                    checked={form.watch("isBase")}
+                    onCheckedChange={(checked) => form.setValue("isBase", checked, { shouldDirty: true })}
+                    aria-label="Set as base currency"
+                  />
+                </div>
+
                 <div className="flex items-center justify-between p-3 border rounded-lg">
                   <div className="space-y-0.5">
                     <Label>Active Status</Label>
@@ -288,7 +305,7 @@ export default function CurrencySettingsPage() {
                   <TableRow key={currency.id}>
                     <TableCell className="font-bold font-mono">
                       {currency.code}
-                      
+                      {currency.isBase && <Badge className="ml-2">Base</Badge>}
                     </TableCell>
                     <TableCell>{currency.name}</TableCell>
                     <TableCell className="font-mono">

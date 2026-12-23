@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
+import { FestiveHolly } from "@/components/festive";
 import { apiFetch } from "@/lib/api";
 import {
   cacheShift,
@@ -31,6 +32,7 @@ import {
   removeOfflineHold,
   setLastCacheTime,
   addPendingSale,
+  removePendingSale,
   getCachedFiscalSequence,
   cacheFiscalSequence,
   getCachedZimraConfig,
@@ -152,6 +154,8 @@ interface CartItem {
 }
 
 import { normalizeAppMode } from "@shared/app-mode";
+import { allocateOrderDiscount } from "@shared/order-discount";
+import { exactAdd2, exactDiv2, exactMul2, exactSub2 } from "@shared/fiscal-money";
 import { RestaurantTableMap } from "@/components/pos/restaurant-table-map";
 
 import { useAuth } from "@/hooks/use-auth";
@@ -955,32 +959,42 @@ export default function POSPage() {
 
   const taxInclusive = company?.vatEnabled ?? false;
 
+  // The order discount lowers the taxable value, so it is spread over the lines. Tax, the
+  // locally signed receipt and the server then all work from the same amounts.
+  const discountedCart = useMemo(() => {
+    const reductions = allocateOrderDiscount(
+      cart.map((item) => ({ amount: item.price * item.quantity - item.discountAmount, taxRate: item.taxRate })),
+      orderDiscount,
+      taxInclusive,
+    );
+    return cart.map((item, i) => reductions[i] > 0
+      ? { ...item, discountAmount: Number((item.discountAmount + reductions[i]).toFixed(2)) }
+      : item);
+  }, [cart, orderDiscount, taxInclusive]);
+
   const { subtotal, taxAmount } = useMemo(() => {
-    let sub = 0;
-    let tax = 0;
-
-    cart.forEach((item) => {
+    // Round the tax once per rate, as the fiscal receipt does.
+    const byRate = new Map<number, number>();
+    discountedCart.forEach((item) => {
+      const rate = Number(item.taxRate) || 0;
       const lineTotal = Number((item.price * item.quantity - item.discountAmount).toFixed(2));
-      const rate = item.taxRate / 100;
-
-      if (taxInclusive) {
-        // Price includes tax: Tax = Total - (Total / (1 + Rate))
-        const taxPortion = Number((lineTotal - lineTotal / (1 + rate)).toFixed(2));
-        const netPortion = Number((lineTotal - taxPortion).toFixed(2));
-        sub += netPortion;
-        tax += taxPortion;
-      } else {
-        // Price excludes tax: Tax = Total * Rate
-        const taxPortion = Number((lineTotal * rate).toFixed(2));
-        sub += lineTotal;
-        tax += taxPortion;
-      }
+      byRate.set(rate, exactAdd2(byRate.get(rate) || 0, lineTotal));
     });
 
-    return { subtotal: Number(sub.toFixed(2)), taxAmount: Number(tax.toFixed(2)) };
-  }, [cart, taxInclusive]);
+    let sub = 0;
+    let tax = 0;
+    byRate.forEach((amount, rate) => {
+      const rateTax = taxInclusive
+        ? exactSub2(amount, exactDiv2(amount, 1 + rate / 100))
+        : exactMul2(amount, rate / 100);
+      sub = exactAdd2(sub, taxInclusive ? exactSub2(amount, rateTax) : amount);
+      tax = exactAdd2(tax, rateTax);
+    });
 
-  const total = Number(Math.max(0, subtotal + taxAmount - orderDiscount).toFixed(2));
+    return { subtotal: sub, taxAmount: tax };
+  }, [discountedCart, taxInclusive]);
+
+  const total = Number((subtotal + taxAmount).toFixed(2));
   const playAddToCartSound = useCallback(() => {
     try {
       const AudioCtx =
@@ -1781,7 +1795,7 @@ export default function POSPage() {
         taxAmount: taxAmount.toString(),
         total: total.toString(),
         currency: selectedCurrencyCode || POS_DEFAULT_CURRENCY,
-        items: cart.map(item => ({
+        items: discountedCart.map(item => ({
           productId: item.productId,
           description: item.name,
           quantity: item.quantity.toString(),
@@ -1823,6 +1837,7 @@ export default function POSPage() {
       toast({ title: "Sent to Kitchen", description: "Order sent successfully." });
       
       setCart([]);
+      setOrderDiscount(0); // saved on the ticket's lines
       setActiveDraftInvoiceId(undefined);
       setSelectedTableId(undefined);
       setActiveView("products");
@@ -1984,13 +1999,13 @@ export default function POSPage() {
         idempotencyKey: checkoutAttemptId,
         isFiscalized: isFiscalized,
         createdBy: user?.id,
-        discountAmount: orderDiscount.toString(),
+        discountAmount: "0", // already on the lines
         transactionType: "FiscalInvoice",
         subtotal: subtotal.toString(),
         taxAmount: taxAmount.toString(),
         total: total.toString(),
         taxInclusive: taxInclusive,
-        items: cart.map((item) => ({
+        items: discountedCart.map((item) => ({
           productId: item.productId,
           description: item.name,
           quantity: item.quantity.toString(),
@@ -2031,7 +2046,7 @@ export default function POSPage() {
             currency: currency.code,
             expiryDate,
             notes: "POS Lay-by",
-            items: cart.map((item) => ({
+            items: discountedCart.map((item) => ({
               productId: item.productId,
               description: item.name,
               quantity: item.quantity.toString(),
@@ -2196,6 +2211,10 @@ export default function POSPage() {
             paymentAmount: sumTenders,
             change: sumTenders - (total * exchangeRate),
           };
+          // Save the signed sale on this device before the receipt prints. If the tab
+          // closes or the power fails before the server answers, the queue still sends it.
+          await addPendingSale(companyId, serverPayload, selectedBranchId, "syncing")
+            .catch((e) => console.error("[POS] Could not save sale locally before sending:", e));
           if (posSettings.printingEnabled) {
             setLastSuccessfulInvoice(localFiscalInvoice);
           } else {
@@ -2212,6 +2231,7 @@ export default function POSPage() {
           createInvoice
             .mutateAsync(serverPayload as any)
             .then(async (confirmed: any) => {
+              await removePendingSale(checkoutAttemptId).catch(console.error);
               try {
                 const { addSalesHistory } = await import("@/lib/offline-db");
                 const offlineSaleRecord = {
@@ -2308,8 +2328,16 @@ export default function POSPage() {
 
       finishSale();
     } catch (error: any) {
-      // If the error looks like a network failure, queue offline
-      if (!navigator.onLine || error.message === "Failed to fetch") {
+      // If the error looks like a network failure, queue offline. The queue only holds
+      // completed sales: a lay-by queued there would post as fully paid. A timed-out
+      // request may still finish on the server, so it is resent under the same key
+      // instead of leaving the cashier to ring the sale up twice.
+      const requestTimedOut =
+        !activeDraftInvoiceId && ((error as unknown) === "TIMEOUT" || error?.name === "AbortError");
+      if (
+        !isLaybySale &&
+        (!navigator.onLine || error?.message === "Failed to fetch" || requestTimedOut)
+      ) {
         try {
           const payload = invoiceData || {
             companyId,
@@ -2327,13 +2355,13 @@ export default function POSPage() {
             idempotencyKey: checkoutAttemptId,
             isFiscalized: isFiscalized,
             createdBy: user?.id,
-            discountAmount: orderDiscount.toString(),
+            discountAmount: "0", // already on the lines
             transactionType: "FiscalInvoice",
             subtotal: subtotal.toString(),
             taxAmount: taxAmount.toString(),
             total: total.toString(),
             taxInclusive: taxInclusive,
-            items: cart.map((item) => ({
+            items: discountedCart.map((item) => ({
               productId: item.productId,
               description: item.name,
               quantity: item.quantity.toString(),
@@ -2442,24 +2470,13 @@ export default function POSPage() {
         // Prompt user to open shift
         setShiftModalType("OPEN");
         setIsShiftModalOpen(true);
-      } else if (
-        error.name === "AbortError" ||
-        error.message?.includes("aborted")
-      ) {
-        if (!navigator.onLine) {
-          toast({
-            title: "Offline Mode",
-            description:
-              "Connection interrupted. Your sale has been saved locally and will sync when you're back online.",
-          });
-        } else {
-          toast({
-            title: "Request Timed Out",
-            description:
-              "The server took too long to respond. The sale was saved locally and will retry automatically.",
-            variant: "destructive",
-          });
-        }
+      } else if ((error as unknown) === "TIMEOUT" || error?.name === "AbortError") {
+        toast({
+          title: "No Reply From Server",
+          description:
+            "This was not confirmed. Check whether it was recorded before trying again.",
+          variant: "destructive",
+        });
       } else {
         toast({
           title: "Error",
@@ -4002,9 +4019,9 @@ export default function POSPage() {
             {orderDiscount > 0 && (
               <div className="flex justify-between text-[10px] font-black text-emerald-600 bg-emerald-50 p-2 rounded-xl border border-emerald-100 items-center">
                 <span className="flex items-center gap-1.5">
-                  <Tag className="h-3.5 w-3.5" /> Discount
+                  <Tag className="h-3.5 w-3.5" /> Discount (included)
                 </span>
-                <span>-{fmt(orderDiscount)}</span>
+                <span>{fmt(orderDiscount)}</span>
               </div>
             )}
 
@@ -4230,8 +4247,9 @@ export default function POSPage() {
               {/* Brand & Context - Hyper Compact on Mobile */}
               <div className="flex items-center justify-between md:justify-start gap-2 md:gap-4 shrink-0 flex-1 md:flex-none">
                 <div className="flex items-center gap-2 md:gap-3">
-                  <div className="w-8 h-8 md:w-10 md:h-10 bg-slate-900 rounded-xl md:rounded-xl flex items-center justify-center shadow-lg shrink-0">
+                  <div className="relative w-8 h-8 md:w-10 md:h-10 bg-slate-900 rounded-xl md:rounded-xl flex items-center justify-center shadow-lg shrink-0">
                     <Package className="h-4 w-4 md:h-5 md:w-5 text-white" />
+                    <FestiveHolly className="absolute -right-2 -top-1" />
                   </div>
                   <div className="flex flex-col">
                     <h1 className="text-xs  font-black text-slate-900 leading-none truncate max-w-[80px] md:max-w-[120px] lg:max-w-[160px]">

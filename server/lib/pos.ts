@@ -1,6 +1,7 @@
 import { db } from "../db";
 import { posShifts, posShiftTransactions, users, expenses, companies } from "@shared/schema";
 import { baseCurrencyOf } from "@shared/currency";
+import { storage } from "../storage.js";
 import { eq, and, desc, gte, lte } from "drizzle-orm";
 
 // pos_shifts has no primary key in the live database — migrations/0084 had to leave it out
@@ -9,6 +10,10 @@ import { eq, and, desc, gte, lte } from "drizzle-orm";
 // alone can return, or write, the other tenant's shift.
 export const shiftInCompany = (shiftId: number, companyId: number) =>
     and(eq(posShifts.id, shiftId), eq(posShifts.companyId, companyId));
+
+// A shift is sent to the browser with its cashier. Name the columns: joining the whole
+// user row would put the password hash and override PIN in the response.
+export const SHIFT_USER_COLUMNS = { id: true, name: true, username: true, email: true } as const;
 
 export async function startPosShift(companyId: number, userId: string, openingBalance: number, notes?: string) {
     // Check if user already has an open shift
@@ -65,6 +70,10 @@ export async function addPosTransaction(
     items: any[] = [],
     authorizedBy?: string
 ) {
+    if ((type !== 'DROP' && type !== 'PAYOUT') || !Number.isFinite(Number(amount)) || Number(amount) <= 0) {
+        throw Object.assign(new Error("Enter a drop or payout amount greater than zero"), { statusCode: 400 });
+    }
+
     return await db.transaction(async (tx) => {
         // The caller's company is part of the lookup, not something read back off
         // whichever shift row came first — see shiftInCompany.
@@ -90,8 +99,9 @@ export async function addPosTransaction(
                 .select({ currency: companies.currency, country: companies.country, fiscalProvider: companies.fiscalProvider })
                 .from(companies)
                 .where(eq(companies.id, shift.companyId));
-            await tx.insert(expenses).values({
+            const [expense] = await tx.insert(expenses).values({
                 companyId: shift.companyId,
+                branchId: shift.branchId ?? null,
                 category: "POS Payout",
                 description: reason || "POS Payout",
                 amount: amount.toString(),
@@ -101,7 +111,10 @@ export async function addPosTransaction(
                 reference: `POS-PAYOUT-${transaction.id}`,
                 status: "paid",
                 notes: `Automatically created from POS Payout in shift #${shiftId}`
-            });
+            }).returning();
+            // Same journal as an expense captured on the Expenses page. Without it the
+            // payout shows as an expense while the ledger still holds the cash.
+            await storage.postPaidExpense(expense, tx, userId);
         }
 
         return transaction;
@@ -116,7 +129,7 @@ export async function getOpenShift(companyId: number, userId: string) {
             eq(posShifts.status, "open")
         ),
         with: {
-            user: true
+            user: { columns: SHIFT_USER_COLUMNS }
         }
     });
 }

@@ -1,8 +1,2 @@
-export {
-  exactRound2,
-  exactRound6,
-  exactMul2,
-  exactAdd2,
-  exactSub2,
-  exactDiv2,
-} from "../../shared/fiscal-money.js";
+// Shared with the till, which signs receipts with the same arithmetic.
+export * from "../../shared/fiscal-money.js";

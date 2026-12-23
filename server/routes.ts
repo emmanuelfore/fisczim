@@ -27,7 +27,7 @@ import { parse } from "csv-parse/sync";
 import { parseStringPromise } from "xml2js";
 import crypto from "crypto";
 import { logAction } from "./audit.js";
-import { startPosShift, endPosShift, addPosTransaction, getOpenShift, getShiftTransactions, getCompanyPosTransactions, shiftInCompany } from "./lib/pos.js";
+import { startPosShift, endPosShift, addPosTransaction, getOpenShift, getShiftTransactions, getCompanyPosTransactions, shiftInCompany, SHIFT_USER_COLUMNS } from "./lib/pos.js";
 import { resolveAuthenticatedCompanyId, resolveShiftCompanyId } from "./lib/pos-scope.js";
 import { encryptField } from "./lib/vault.js";
 import { seedCompanyDefaults } from "./lib/seeding.js";
@@ -222,6 +222,7 @@ import { threeWayMatchStatus } from "./lib/three-way-match.js";
 import { baseCurrencyOf } from "@shared/currency";
 import { resolveProductScope } from "@shared/product-scope";
 import { isQuotationDocument } from "@shared/quotation-document";
+import { allocateOrderDiscount, linesWithOrderDiscount } from "@shared/order-discount";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -312,11 +313,16 @@ export async function registerRoutes(
     batchId: item.batchId ?? null,
   });
 
-  const findDuplicatePosInvoice = async (input: any, companyId: number, userId: string, shiftId?: number | null, branchId?: number | null) => {
+  const findDuplicatePosInvoice = async (input: any, companyId: number, userId: string, shiftId?: number | null, branchId?: number | null, hasIdempotencyKey = false) => {
     if (!input.isPos || !input.issueDate || !input.items?.length) return null;
     const issueDate = input.issueDate instanceof Date ? input.issueDate : new Date(input.issueDate);
-    const windowStart = new Date(issueDate.getTime() - 10 * 1000);
-    const windowEnd = new Date(issueDate.getTime() + 10 * 1000);
+    // A till that sends an Idempotency-Key replays a queued sale with the exact checkout
+    // timestamp it was first created with. Matching that instant catches a replay however
+    // late it arrives, and does not mistake the next customer buying the same item a few
+    // seconds later for one. Callers without a key keep the wider content-based window.
+    const windowMs = hasIdempotencyKey ? 0 : 10 * 1000;
+    const windowStart = new Date(issueDate.getTime() - windowMs);
+    const windowEnd = new Date(issueDate.getTime() + windowMs);
 
     const conditions = [
       eq(invoices.companyId, companyId),
@@ -329,9 +335,14 @@ export async function registerRoutes(
       eq(invoices.total, String(input.total)),
       eq(invoices.paymentMethod, input.paymentMethod || "CASH"),
       input.customerId ? eq(invoices.customerId, input.customerId) : isNull(invoices.customerId),
-      shiftId ? eq(invoices.shiftId, shiftId) : isNull(invoices.shiftId),
-      branchId ? eq(invoices.branchId, branchId) : isNull(invoices.branchId),
     ];
+    // The shift may have been closed (or changed) between the first attempt and the replay.
+    if (!hasIdempotencyKey) {
+      conditions.push(
+        shiftId ? eq(invoices.shiftId, shiftId) : isNull(invoices.shiftId),
+        branchId ? eq(invoices.branchId, branchId) : isNull(invoices.branchId),
+      );
+    }
 
     const candidates = await db
       .select()
@@ -459,6 +470,8 @@ export async function registerRoutes(
       vatRegistered?: boolean;
       allowManualPriceOverride?: boolean;
       declared?: { discountAmount?: unknown };
+      /** Quotation lines cannot store a discount, so theirs stays on the header. */
+      keepOrderDiscountOnHeader?: boolean;
     } = {},
   ): Promise<ComputedInvoiceAmounts> => {
     if (!Array.isArray(rawItems) || rawItems.length === 0) {
@@ -496,6 +509,7 @@ export async function registerRoutes(
     let subtotal = 0;
     let taxAmount = 0;
     let lineDiscountAmount = 0;
+    const lineAmounts: Array<{ amount: number; taxRate: number; discount: number }> = [];
     const serverItems: any[] = [];
     const pricing: ResolvedLinePrice[] = [];
     const asOf = options.asOf || new Date();
@@ -589,6 +603,7 @@ export async function registerRoutes(
         taxAmount += netLine * (taxRate / 100);
       }
 
+      lineAmounts.push({ amount: roundMoney(netLine), taxRate, discount: lineDiscount });
       serverItems.push({
         ...raw,
         productId: raw?.productId ?? null,
@@ -616,7 +631,26 @@ export async function registerRoutes(
       }
       headerDiscountAmount = roundMoney(declaredDiscount);
     }
-    const total = roundMoney(grossTotal - headerDiscountAmount);
+    let total = roundMoney(grossTotal - headerDiscountAmount);
+
+    // The discount lowers the taxable value, so the lines carry it. Tax, ledger postings,
+    // fiscal receipts and later credit notes all follow from the line amounts.
+    if (headerDiscountAmount > 0 && !options.keepOrderDiscountOnHeader) {
+      const reductions = allocateOrderDiscount(lineAmounts, headerDiscountAmount, Boolean(options.taxInclusive));
+      subtotal = 0;
+      taxAmount = 0;
+      lineAmounts.forEach((line, index) => {
+        const amount = roundMoney(line.amount - reductions[index]);
+        const net = options.taxInclusive ? amount / (1 + line.taxRate / 100) : amount;
+        subtotal += net;
+        taxAmount += options.taxInclusive ? amount - net : amount * (line.taxRate / 100);
+        serverItems[index].discountAmount = roundMoney(line.discount + reductions[index]).toFixed(2);
+        serverItems[index].lineTotal = amount.toFixed(2);
+      });
+      subtotal = roundMoney(subtotal);
+      taxAmount = roundMoney(taxAmount);
+      total = roundMoney(subtotal + taxAmount);
+    }
 
     return {
       subtotal,
@@ -657,6 +691,7 @@ export async function registerRoutes(
       customerId: quotationData.customerId,
       asOf: quotationData.issueDate instanceof Date ? quotationData.issueDate : new Date(),
       declared,
+      keepOrderDiscountOnHeader: true,
     });
     const items = computed.items.map((item) => insertQuotationItemSchema.parse({
       productId: item.productId ?? null,
@@ -920,6 +955,12 @@ export async function registerRoutes(
 
   const shiftNotFound = (res: any) =>
     res.status(404).json({ message: "Shift not found for the company you are acting on." });
+
+  /** Closing a shift only signs it off when the person closing it may approve reconciliations. */
+  const shiftApprover = async (req: any, companyId: number): Promise<string | undefined> =>
+    req.body?.reconciledBy && await userHasPermission(req.user.id, companyId, "pos.reconcile", !!req.user.isSuperAdmin)
+      ? req.user.id
+      : undefined;
 
   const buildShiftSummary = async (shiftId: number, companyId: number) => {
     const shift = await db.query.posShifts.findFirst({ where: shiftInCompany(shiftId, companyId) });
@@ -2692,6 +2733,9 @@ export async function registerRoutes(
     try {
       const companyId = req.query.companyId ? Number(req.query.companyId) : req.user?.companyId;
       if (!companyId) return res.status(400).json({ message: "Company ID required" });
+      if (!(await checkCompanyAccess(storage, req.user, companyId))) {
+        return res.status(403).json({ message: "Forbidden: You do not have access to this company" });
+      }
       const categories = await storage.getProductCategories(companyId);
       res.json(categories);
     } catch (err: any) {
@@ -2711,9 +2755,14 @@ export async function registerRoutes(
         });
       }
 
+      const companyId = req.user?.companyId || result.data.companyId;
+      if (!(await checkCompanyAccess(storage, req.user, companyId))) {
+        return res.status(403).json({ message: "Forbidden: You do not have access to this company" });
+      }
+
       const category = await storage.createProductCategory({
         ...result.data,
-        companyId: req.user?.companyId || result.data.companyId
+        companyId
       });
 
       res.status(201).json(category);
@@ -2728,8 +2777,10 @@ export async function registerRoutes(
 
   app.delete("/api/product-categories/:id", requireAuth, async (req: any, res) => {
     try {
-      const companyId = req.user?.companyId;
-      if (!companyId) return res.status(400).json({ message: "Authenticated session required" });
+      // Users belong to companies through memberships, so the session has no company of its
+      // own: the client names one (X-Company-ID) and it is checked against the memberships.
+      const companyId = await resolveAuthenticatedCompanyId(req);
+      if (!companyId) return res.status(403).json({ message: "Select a company you have access to" });
       await storage.deleteProductCategory(Number(req.params.id), companyId);
       res.sendStatus(204);
     } catch (err: any) {
@@ -4077,6 +4128,9 @@ export async function registerRoutes(
         ...req.body,
         userId: (req.user as any).id
       });
+      if (!(await checkCompanyAccess(storage, req.user as any, data.companyId))) {
+        return res.status(403).json({ message: "Forbidden: You do not have access to this company" });
+      }
       const hold = await storage.createPosHold(data);
       res.status(201).json(hold);
     } catch (error: any) {
@@ -4197,7 +4251,7 @@ export async function registerRoutes(
   });
 
   const requireProductAccess = async (req: any, res: any, productId: number) => {
-    const [product] = await db.select({ id: products.id, companyId: products.companyId }).from(products).where(eq(products.id, productId)).limit(1);
+    const [product] = await db.select({ id: products.id, companyId: products.companyId, price: products.price }).from(products).where(eq(products.id, productId)).limit(1);
     if (!product) {
       res.status(404).json({ message: "Product not found" });
       return null;
@@ -4279,7 +4333,9 @@ export async function registerRoutes(
 
   app.post("/api/products/:productId/batches", requireAuth, async (req, res) => {
     try {
-      const batch = await storage.createProductBatch({ ...req.body, productId: parseInt(req.params.productId) });
+      const productId = parseInt(req.params.productId);
+      if (!(await requireProductAccess(req, res, productId))) return;
+      const batch = await storage.createProductBatch({ ...req.body, productId });
       res.status(201).json(batch);
     } catch (error: any) {
       res.status(500).json({ message: error.message });
@@ -4298,9 +4354,16 @@ export async function registerRoutes(
   });
 
   // --- PRICE MANAGEMENT ---
+  const requirePriceAccess = async (req: any, res: any, companyId: number) => {
+    if (await userHasPermission(req.user.id, companyId, "sales.price-lists.manage", !!req.user.isSuperAdmin)) return true;
+    res.status(403).json({ message: "Changing prices needs the Manage Price Lists permission." });
+    return false;
+  };
+
   app.get(api.products.priceHistory.path, requireAuth, async (req, res) => {
     try {
       const productId = parseInt(req.params.id);
+      if (!(await requireProductAccess(req, res, productId))) return;
       const history = await storage.getPriceHistory(productId);
       res.json(history);
     } catch (error: any) {
@@ -4312,6 +4375,13 @@ export async function registerRoutes(
     try {
       const productId = parseInt(req.params.id);
       const { newPrice, reason, effectiveFrom } = api.products.adjustPrice.input.parse(req.body);
+      const target = await requireProductAccess(req, res, productId);
+      if (!target || !(await requirePriceAccess(req, res, target.companyId))) return;
+      const price = Number(newPrice);
+      if (String(newPrice).trim() === "" || !Number.isFinite(price) || price < 0) {
+        return res.status(400).json({ message: "Enter a valid price" });
+      }
+
       
       const [existing] = await db.select().from(products).where(eq(products.id, productId)).limit(1);
       
@@ -4339,6 +4409,10 @@ export async function registerRoutes(
   app.post(api.products.bulkAdjustPrice.path, requireAuth, async (req, res) => {
     try {
       const { companyId, reason, effectiveFrom, adjustments } = api.products.bulkAdjustPrice.input.parse(req.body);
+      if (!(await checkCompanyAccess(storage, req.user as any, companyId))) {
+        return res.status(403).json({ message: "Forbidden: You do not have access to this company" });
+      }
+      if (!(await requirePriceAccess(req, res, companyId))) return;
 
       if (!adjustments || adjustments.length === 0) {
         return res.status(400).json({ message: "No adjustments provided" });
@@ -4508,13 +4582,13 @@ export async function registerRoutes(
       const shiftId = parseInt(req.params.id);
       const companyId = await resolveShiftCompanyId(req, shiftId);
       if (!companyId) return shiftNotFound(res);
-      const { actualCash, closingBalance, notes, reconciledBy } = req.body;
+      const { actualCash, closingBalance, notes } = req.body;
 
       // Support both naming conventions for compatibility
       const cashAmount = actualCash !== undefined ? actualCash : closingBalance;
 
       const parsedCash = cashAmount === undefined || cashAmount === null ? Number.NaN : Number(cashAmount);
-      const shift = await endPosShift(shiftId, companyId, parsedCash, notes, reconciledBy);
+      const shift = await endPosShift(shiftId, companyId, parsedCash, notes, await shiftApprover(req, companyId));
       if (!shift) return shiftNotFound(res);
       const summary = await buildShiftSummary(shiftId, companyId);
       sendIdempotent(req, res, idempotencyKey, 200, { shift, summary });
@@ -4534,7 +4608,7 @@ export async function registerRoutes(
       const transaction = await addPosTransaction(shiftId, companyId, userId, type, amount, reason, items || []);
       res.status(201).json(transaction);
     } catch (error: any) {
-      res.status(500).json({ message: error.message });
+      res.status(error.statusCode || 500).json({ message: error.message });
     }
   });
 
@@ -9504,6 +9578,7 @@ export async function registerRoutes(
         title: `Approve supplier payment of ${input.amount}`,
         description: "Supplier payments require independent approval above the configured authority.",
         payload: {
+          supplierVersion: (await (await import("./lib/supplier-release.js")).lastSupplierChange(db,companyId,input.supplierId))?.id ?? 0,
           supplierPaymentData: {
             ...input,
             paymentDate: input.paymentDate ? new Date(input.paymentDate as any).toISOString() : new Date().toISOString(),
@@ -9701,48 +9776,33 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/companies/:companyId/inventory/stock-in", requireAuthOrApiKey, async (req, res) => {
-    try {
-      const { productId, quantity, unitCost, supplierId, notes, landedCost } = req.body;
-      const { recordStockIn } = await import("./lib/inventory.js");
-
-      await recordStockIn(
-        Number(productId),
-        parseFloat(quantity),
-        parseFloat(unitCost),
-        Number(req.params.companyId),
-        null,
-        supplierId ? Number(supplierId) : undefined,
-        notes,
-        landedCost ? Number(landedCost) : 0,
-        undefined,
-        (req.user as any)?.id,
-      );
-
-      res.status(201).json({ message: "Stock recorded successfully" });
-    } catch (err: any) {
-      console.error("Stock In Error:", err);
-      if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", details: err.errors.map(e => `${e.path.join('.')}: ${e.message}`) });
-      res.status(500).json({ message: err.message || "Failed to record stock in" });
-    }
-  });
-
-  app.post("/api/companies/:companyId/inventory/batch-stock-in", requireAuthOrApiKey, async (req, res) => {
+  app.post(["/api/companies/:companyId/inventory/stock-in", "/api/companies/:companyId/inventory/batch-stock-in"], requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = Number(req.params.companyId);
       const userId = (req.user as any)?.id;
       const isSuperAdmin = !!(req.user as any)?.isSuperAdmin;
-      const access = await resolveActionAccess(userId, companyId, APPROVAL_TYPES.GRN_CONFIRM, isSuperAdmin);
+      const single = /\/stock-in\/?$/i.test(req.path);
+      const body = req.body || {};
+      const { supplierId, notes, grvNumber } = body;
+      const allocationMethod = single ? "value" : body.allocationMethod;
+      const landedCosts = (single ? body.landedCost : body.landedCosts) ?? 0;
+      const items = single ? [{productId: Number(body.productId), quantity: body.quantity, unitCost: body.unitCost}] : body.items;
+      if (single && (!Number.isSafeInteger(items[0].productId) || items[0].productId <= 0))
+        return res.status(400).json({message: "Select a product"});
+      if ((!single && !supplierId) || (supplierId != null && (!Number.isSafeInteger(Number(supplierId)) || Number(supplierId) <= 0)))
+        return res.status(400).json({message: "Select a valid supplier"});
+      if (grvNumber != null && (typeof grvNumber !== "string" || !grvNumber.trim()))
+        return res.status(400).json({message: "Enter a valid receipt reference"});
+      const { validateReceipt, recordBatchStockIn } = await import("./lib/inventory.js");
+      validateReceipt(items, Number(landedCosts));
+      const amount = items.reduce((sum: number, item: any) =>
+        sum + Number(item.quantity) * Number(item.unitCost) + Number(item.taxAmount ?? 0), Number(landedCosts));
+      const access = await resolveActionAccess(userId, companyId, APPROVAL_TYPES.GRN_CONFIRM, isSuperAdmin, {amount});
       if (!access.allowed) {
         return res.status(403).json({ message: "You do not have permission for direct goods receipt. Use the GDN workflow instead." });
       }
       const idempotencyKey = await sendIdempotentHit(req, res);
       if (idempotencyKey === false) return;
-      const { items, supplierId, notes, landedCosts, allocationMethod, grvNumber } = req.body || {};
-
-      if (!supplierId) {
-        return res.status(400).json({ message: "Supplier is required." });
-      }
 
       if (access.requiresApproval) {
         const approval = await createApprovalRequest({
@@ -9772,8 +9832,6 @@ export async function registerRoutes(
 
 
 
-      const { recordBatchStockIn } = await import("./lib/inventory.js");
-
       const result = await recordBatchStockIn(
         Number(req.params.companyId),
         items,
@@ -9785,7 +9843,7 @@ export async function registerRoutes(
         (req.user as any)?.id
       );
 
-      sendIdempotent(req, res, idempotencyKey, 201, { message: "Batch stock recorded successfully", ...result });
+      sendIdempotent(req, res, idempotencyKey, 201, { message: single ? "Stock recorded successfully" : "Batch stock recorded successfully", ...result });
     } catch (err: any) {
       console.error("Batch Stock In Error:", err);
       if (err instanceof z.ZodError) return res.status(400).json({ message: "Validation error", details: err.errors.map(e => `${e.path.join('.')}: ${e.message}`) });
@@ -10013,7 +10071,8 @@ export async function registerRoutes(
         amount: paymentAmount,
         title: `Supplier payment ${reference || ""}`.trim(),
         description: "Supplier payments must be authorised before cash is posted.",
-        payload: { supplierPaymentData, allocations: normalizedAllocations },
+        payload: { supplierPaymentData, allocations: normalizedAllocations,
+          supplierVersion: (await (await import("./lib/supplier-release.js")).lastSupplierChange(db,companyId,parsedSupplierId))?.id ?? 0 },
         referenceType: "supplier_payment",
       });
       if (gate.requiresApproval) {
@@ -12157,9 +12216,13 @@ export async function registerRoutes(
   app.patch(api.products.update.path, requireAuth, async (req, res) => {
     try {
       const id = Number(req.params.id);
-      if (!(await requireProductAccess(req, res, id))) return;
+      const target = await requireProductAccess(req, res, id);
+      if (!target) return;
       const input = api.products.update.input.parse(req.body);
       const { companyId: _ignoreCompanyId, ...safeInput } = input as any;
+      // The product form always sends the price, so only a changed one needs the permission.
+      if (safeInput.price !== undefined && Number(safeInput.price) !== Number(target.price) &&
+          !(await requirePriceAccess(req, res, target.companyId))) return;
       const updated = safeInput.costPrice !== undefined
         ? await storage.updateProductCostWithLedger(id, safeInput, (req.user as any)?.id)
         : await storage.updateProduct(id, safeInput);
@@ -13292,7 +13355,7 @@ export async function registerRoutes(
         ? (isCreditSale ? "issued" : "paid")
         : (input.status || "issued");
 
-      const duplicatePosInvoice = await findDuplicatePosInvoice(input, companyId, userId, activeShift?.id, requestBranchId);
+      const duplicatePosInvoice = await findDuplicatePosInvoice(input, companyId, userId, activeShift?.id, requestBranchId, !!idempotencyKey);
       if (duplicatePosInvoice) {
         markPerf("duplicate_replay_detected");
         flushPerf("ok", { invoiceId: duplicatePosInvoice.id, duplicateReplay: true });
@@ -13945,7 +14008,8 @@ export async function registerRoutes(
       updateData.total = computed.total.toFixed(2);
       if (priceExchangeRate !== undefined) updateData.exchangeRate = priceExchangeRate.toFixed(6);
       updateData.discountAmount = computed.discountAmount.toFixed(2);
-      if (input.items) updateData.items = computed.items;
+      // A discount saved on the header has just moved to the lines, so they change with it.
+      if (input.items || computed.headerDiscountAmount > 0) updateData.items = computed.items;
 
       if (isIssueTransition && existingInvoice.invoiceNumber?.startsWith("DRAFT")) {
         updateData.invoiceNumber = await storage.getNextInvoiceNumber(existingInvoice.companyId);
@@ -14433,7 +14497,7 @@ export async function registerRoutes(
   // price snapshot. Client supplied catalog prices/tax rates are not authoritative
   // for a credit/debit note and can differ from what was fiscalized.
   function buildAdjustmentNote(originalInvoice: any, requestedItems?: any[]) {
-    const sourceItems = Array.isArray(originalInvoice.items) ? originalInvoice.items : [];
+    const sourceItems = linesWithOrderDiscount(originalInvoice, Array.isArray(originalInvoice.items) ? originalInvoice.items : []);
     if (sourceItems.length === 0) throw validationFailure("The source invoice has no lines");
 
     const useCustomItems = Array.isArray(requestedItems) && requestedItems.length > 0;
@@ -16395,10 +16459,10 @@ export async function registerRoutes(
       const shiftId = Number(req.params.id);
       const companyId = await resolveShiftCompanyId(req, shiftId);
       if (!companyId) return shiftNotFound(res);
-      const { actualCash, closingBalance, notes, reconciledBy } = req.body;
+      const { actualCash, closingBalance, notes } = req.body;
       const cashAmount = actualCash !== undefined ? actualCash : closingBalance;
       const parsedCash = cashAmount === undefined || cashAmount === null ? Number.NaN : Number(cashAmount);
-      const shift = await endPosShift(shiftId, companyId, parsedCash, notes, reconciledBy);
+      const shift = await endPosShift(shiftId, companyId, parsedCash, notes, await shiftApprover(req, companyId));
       if (!shift) return shiftNotFound(res);
       const summary = await buildShiftSummary(shiftId, companyId);
       sendIdempotent(req, res, idempotencyKey, 200, { shift, summary });
@@ -16420,7 +16484,7 @@ export async function registerRoutes(
       res.json(transaction);
     } catch (err: any) {
       console.error("POS Transaction Error:", err);
-      res.status(500).json({ message: err.message });
+      res.status(err.statusCode || 500).json({ message: err.message });
     }
   });
 
@@ -16616,6 +16680,9 @@ export async function registerRoutes(
     try {
       const user = req.user as any;
       const companyId = parseInt(req.query.companyId as string) || user.companyId;
+      if (!companyId || !(await checkCompanyAccess(storage, user, companyId))) {
+        return res.status(403).json({ message: "Forbidden: You do not have access to this company" });
+      }
       
       const shifts = await db.query.posShifts.findMany({
         where: and(
@@ -16623,7 +16690,7 @@ export async function registerRoutes(
           eq(posShifts.status, "open")
         ),
         with: {
-          user: true
+          user: { columns: SHIFT_USER_COLUMNS }
         }
       });
 
@@ -16686,6 +16753,9 @@ export async function registerRoutes(
     try {
       const user = req.user as any;
       const companyId = parseInt(req.query.companyId as string) || user.companyId;
+      if (!companyId || !(await checkCompanyAccess(storage, user, companyId))) {
+        return res.status(403).json({ message: "Forbidden: You do not have access to this company" });
+      }
       const range = parseReportRange(req.query, { default: "all" });
       if (!range.ok) return res.status(400).json({ message: range.message });
       const { start: startDate, end: endDate } = range;
@@ -16698,7 +16768,7 @@ export async function registerRoutes(
           lte(posShifts.startTime, endDate)
         ),
         with: {
-          user: true
+          user: { columns: SHIFT_USER_COLUMNS }
         },
         orderBy: [desc(posShifts.startTime)]
       });
@@ -16813,6 +16883,10 @@ export async function registerRoutes(
 
       if (!shift) {
         return res.status(404).json({ message: "Shift not found" });
+      }
+
+      if (shift.userId === user.id && !(await userHasPermission(user.id, companyId, "pos.reconcile", !!user.isSuperAdmin))) {
+        return res.status(403).json({ message: "Another person must reconcile your shift." });
       }
 
       // Only owner/admin can do explicit final decisions

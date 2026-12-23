@@ -23,6 +23,8 @@ export async function postManufacturingStock(tx: any, movement: {
     branchId: location?.branchId ?? null, locationId: location?.id ?? null,
     type: movement.quantity > 0 ? "STOCK_IN" : "STOCK_OUT", quantity,
     unitCost: String(movement.unitCost ?? Number(product.costPrice || 0)),
+    totalCost: (Math.abs(movement.quantity) * (movement.unitCost ?? Number(product.costPrice || 0))).toFixed(2),
+    remainingQuantity: movement.quantity > 0 ? quantity : "0",
     referenceType: "MANUFACTURING", referenceId: String(movement.productionRunId),
     createdBy: movement.userId || null,
     notes: `Production run #${movement.productionRunId}`,

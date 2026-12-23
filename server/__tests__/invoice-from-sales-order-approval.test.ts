@@ -39,6 +39,7 @@ vi.mock("../db.js", () => {
       groupBy: () => chain,
       orderBy: () => chain,
       limit: () => chain,
+      for: () => chain,
       then: (ok: any, err?: any) => Promise.resolve(state.selectQueue.shift() ?? []).then(ok, err),
       catch: (err: any) => Promise.resolve(state.selectQueue.shift() ?? []).catch(err),
     };
@@ -164,7 +165,7 @@ function queueDispatchedOrder(overrides: Partial<typeof ORDER> = {}) {
   state.order = { ...ORDER, ...overrides };
   // Route active-invoice check, then loadPickList: active invoice, pick list,
   // pick list items, stock rows, locations.
-  state.selectQueue = [[], [], [PICK_LIST], [PICK_ITEMS], [], []];
+  state.selectQueue = [[], [], [PICK_LIST], [PICK_ITEMS], [], [], [{id: ORDER.id}], [], []];
 }
 
 beforeEach(() => {

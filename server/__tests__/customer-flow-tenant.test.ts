@@ -251,23 +251,23 @@ describe("delivery invoice drafts", () => {
   test("uses dispatched quantities and creates a draft without posting or changing the order", async () => {
     state.quoteQueue = [{ id: 7, companyId: 21, customerId: 4, currency: "USD", status: "dispatched" }];
     state.selectQueue = [
-      [],
       [{ id: 14, locationId: 5, status: "DISPATCHED" }],
+      [],
       [{ line: { id: 10, productId: 6, description: "Item", quantity: "8", invoicedQuantity: "1", unitPrice: "10", taxRate: "15" }, delivered: "3" }],
     ];
 
     const response = await request("POST", "/api/sales-orders/7/draft-invoice", { itemsToInvoice: [{ quantity: 99 }] });
     expect(response.status).toBe(201);
     expect(state.writes).toEqual([
-      expect.objectContaining({ kind: "insert", values: expect.objectContaining({ salesOrderId: 7, sourcePickListId: 14, status: "draft", total: "23.00" }) }),
-      expect.objectContaining({ kind: "insert", values: [expect.objectContaining({ quantity: "2.00", productId: 6 })] }),
+      expect.objectContaining({ kind: "insert", values: expect.objectContaining({ salesOrderId: 7, sourcePickListId: 14, status: "draft", total: "34.50" }) }),
+      expect.objectContaining({ kind: "insert", values: [expect.objectContaining({ quantity: "3.00", productId: 6 })] }),
     ]);
   });
 
   test("returns the linked invoice on retry and refuses an order without a dispatch", async () => {
     const order = { id: 7, companyId: 21, customerId: 4, status: "confirmed" };
     state.quoteQueue = [order, order];
-    state.selectQueue = [[{ id: 41, status: "draft" }], [], []];
+    state.selectQueue = [[], [{ id: 41, status: "draft" }], [], []];
     const retry = await request("POST", "/api/sales-orders/7/draft-invoice", {});
     expect(retry.status).toBe(200);
     const unavailable = await request("POST", "/api/sales-orders/7/draft-invoice", {});
@@ -278,8 +278,8 @@ describe("delivery invoice drafts", () => {
   test("a second delivery creates its own draft and records its exact pick line", async () => {
     state.quoteQueue = [{ id: 7, companyId: 21, customerId: 4, currency: "USD", status: "partially_invoiced" }];
     state.selectQueue = [
-      [],
       [{ id: 22, locationId: 5, status: "DISPATCHED" }],
+      [],
       [{ line: { id: 10, productId: 6, description: "Item", quantity: "10", invoicedQuantity: "4", unitPrice: "10", taxRate: "0" }, delivered: "6", pickItemId: 31 }],
     ];
 

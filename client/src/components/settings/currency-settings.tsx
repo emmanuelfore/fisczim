@@ -215,6 +215,23 @@ export function CurrencySettings({ companyId }: CurrencySettingsProps) {
                 </p>
               </div>
 
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 p-4">
+                <div className="space-y-1">
+                  <Label htmlFor="currency-is-base" className="font-semibold text-slate-800">
+                    Set as base currency
+                  </Label>
+                  <p className="text-xs text-slate-500">
+                    Changes the company accounting currency for all branches.
+                  </p>
+                </div>
+                <Switch
+                  id="currency-is-base"
+                  checked={form.watch("isBase")}
+                  onCheckedChange={(checked) => form.setValue("isBase", checked, { shouldDirty: true })}
+                  aria-label="Set as base currency"
+                />
+              </div>
+
               <Button
                 type="submit"
                 className="w-full h-11 rounded-xl font-black btn-gradient shadow-lg"
@@ -293,7 +310,7 @@ export function CurrencySettings({ companyId }: CurrencySettingsProps) {
                     >
                       <TableCell className="font-black font-mono">
                         {currency.code}
-                        
+                        {currency.isBase && <Badge className="ml-2">Base</Badge>}
                       </TableCell>
                       <TableCell className=" font-bold text-slate-700">
                         {currency.name}

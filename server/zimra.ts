@@ -609,7 +609,8 @@ export class ZimraDevice {
     }
 
     public async openDay(fiscalDayNo: number) {
-        const fiscalDayOpened = new Date().toISOString().slice(0, 19); // YYYY-MM-DDTHH:MM:SS
+        // FDMS expects local time without a zone. Harare is UTC+2 all year.
+        const fiscalDayOpened = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString().slice(0, 19);
         const payload = {
             fiscalDayNo,
             fiscalDayOpened,

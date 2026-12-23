@@ -114,10 +114,12 @@ vi.mock("../storage.js", () => ({
   storage: {
     getCompanies: vi.fn(async () => state.memberships),
     getCompany: vi.fn(async (id: number) => ({ id, name: `co-${id}`, cfg1: true })),
+    postPaidExpense: vi.fn(async () => ({ id: 77 })),
   },
 }));
 
-import { endPosShift, addPosTransaction, getShiftTransactions } from "../lib/pos.js";
+import { endPosShift, addPosTransaction, getShiftTransactions, SHIFT_USER_COLUMNS } from "../lib/pos.js";
+import { storage } from "../storage.js";
 import { resolveAuthenticatedCompanyId, resolveShiftCompanyId } from "../lib/pos-scope.js";
 
 beforeEach(() => {
@@ -174,6 +176,32 @@ describe("drawer activity is only visible to the company that owns the shift", (
     expect(transaction).toBeTruthy();
     expect(state.reads[0]).toContain('"pos_shifts"."company_id"');
     expect(state.writes.map((w) => w.values.category)).toContain("POS Payout");
+  });
+
+  test("a payout posts its expense to the ledger in the same transaction, a cash drop does not", async () => {
+    const post = vi.mocked(storage.postPaidExpense).mockClear();
+    state.queue = [[{ id: 1, companyId: 21, branchId: 4, userId: "cashier-1" }], [{ currency: "USD", country: "Zimbabwe" }]];
+    await addPosTransaction(1, 21, "cashier-1", "PAYOUT", 40, "fuel");
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][0]).toMatchObject({ id: 5 });
+    expect(post.mock.calls[0][1]).toHaveProperty("insert");
+    expect(post.mock.calls[0][2]).toBe("cashier-1");
+    expect(state.writes.find((w) => w.values.category === "POS Payout")?.values.branchId).toBe(4);
+
+    post.mockClear();
+    state.queue = [[{ id: 1, companyId: 21, userId: "cashier-1" }]];
+    await addPosTransaction(1, 21, "cashier-1", "DROP", 40, "to safe");
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  test.each([0, -40, Number.NaN])("an amount of %s is refused before anything is read or written", async (amount) => {
+    await expect(addPosTransaction(1, 21, "cashier-1", "PAYOUT", amount, "x")).rejects.toMatchObject({ statusCode: 400 });
+    expect(state.reads).toHaveLength(0);
+    expect(state.writes).toHaveLength(0);
+  });
+
+  test("the cashier joined to a shift never carries a password hash or PIN", () => {
+    expect(Object.keys(SHIFT_USER_COLUMNS).sort()).toEqual(["email", "id", "name", "username"]);
   });
 });
 

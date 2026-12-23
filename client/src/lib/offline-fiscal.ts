@@ -17,6 +17,7 @@
  */
 import { apiFetch } from "./api";
 import { buildZimraReceiptQrUrl } from "@shared/zimra-receipt-qr";
+import { exactAdd2, exactDiv2, exactMul2, exactSub2 } from "@shared/fiscal-money";
 import {
   getCachedZimraConfig,
   getCachedFiscalSequence,
@@ -133,29 +134,31 @@ export async function processOfflineFiscalizationInner(
       const dateLocal = new Date(dateObj.getTime() - (dateObj.getTimezoneOffset() * 60000));
       const receiptDate = dateLocal.toISOString().slice(0, 19);
 
+      // Same rule as the server and ZIMRA: add up the lines of each tax, then round the tax
+      // once. Rounding per line gives a total and signature that differ by a cent.
       const taxesMap = new Map<number, any>();
-      let total = 0;
 
       for (const item of invoiceData.items || []) {
         const taxId = item.taxTypeId || 1;
         const taxRate = Number(item.taxRate || 0);
         const lineTotal = Number(item.lineTotal || (Number(item.price || item.unitPrice || 0) * Number(item.quantity || 1)));
-        const taxAmount = taxInclusive
-          ? Number((lineTotal - (lineTotal / (1 + (taxRate / 100)))).toFixed(2))
-          : Number((lineTotal * (taxRate / 100)).toFixed(2));
-        const salesWithTax = taxInclusive ? lineTotal : Number((lineTotal + taxAmount).toFixed(2));
-
-        total += salesWithTax;
 
         if (!taxesMap.has(taxId)) {
           taxesMap.set(taxId, { taxID: taxId, taxCode: resolveTaxCode(taxId), taxPercent: taxRate, taxAmount: 0, salesAmountWithTax: 0 });
         }
         const t = taxesMap.get(taxId);
-        t.taxAmount = Number((t.taxAmount + taxAmount).toFixed(2));
-        t.salesAmountWithTax = Number((t.salesAmountWithTax + salesWithTax).toFixed(2));
+        t.salesAmountWithTax = exactAdd2(t.salesAmountWithTax, lineTotal);
       }
 
-      const receiptTotal = invoiceData.total ? Number(invoiceData.total) : Number(total.toFixed(2));
+      let receiptTotal = 0;
+      for (const t of taxesMap.values()) {
+        const amount = t.salesAmountWithTax;
+        t.taxAmount = taxInclusive
+          ? exactSub2(amount, exactDiv2(amount, 1 + t.taxPercent / 100))
+          : exactMul2(amount, t.taxPercent / 100);
+        if (!taxInclusive) t.salesAmountWithTax = exactAdd2(amount, t.taxAmount);
+        receiptTotal = exactAdd2(receiptTotal, t.salesAmountWithTax);
+      }
 
       const receiptDataParams = {
         receiptType: "FISCALINVOICE",

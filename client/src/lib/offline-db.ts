@@ -10,6 +10,7 @@ interface PendingSale {
     invoiceData: any;
     createdAt: string;
     status: 'pending' | 'syncing' | 'failed';
+    statusChangedAt?: string;
     error?: string;
     attempts: number;
 }
@@ -21,7 +22,26 @@ interface PendingShiftAction {
     type: 'open' | 'close';
     data: any;
     status: 'pending' | 'syncing' | 'failed';
+    statusChangedAt?: string;
     createdAt: string;
+}
+
+// Longer than any request can stay in flight (apiFetch gives up after 2 minutes).
+const SYNC_STALE_MS = 5 * 60 * 1000;
+
+/**
+ * Whether a queued sale or shift still has to be sent. An entry marked 'syncing' belongs to
+ * a request in flight, unless that request died with its tab (power cut, refresh, crash).
+ * Those are picked up again, otherwise the sale would stay on the till forever.
+ */
+export function isDueForSync(
+    entry: { status: string; statusChangedAt?: string },
+    now: number = Date.now(),
+): boolean {
+    if (entry.status === 'pending' || entry.status === 'failed') return true;
+    if (entry.status !== 'syncing') return false;
+    const since = entry.statusChangedAt ? new Date(entry.statusChangedAt).getTime() : 0;
+    return !Number.isFinite(since) || now - since > SYNC_STALE_MS;
 }
 
 interface OfflineHold {
@@ -436,6 +456,7 @@ export async function updatePendingShiftStatus(id: string, status: PendingShiftA
     const action = await db.get('pendingShifts', id);
     if (action) {
         action.status = status;
+        action.statusChangedAt = new Date().toISOString();
         await db.put('pendingShifts', action);
     }
 }
@@ -475,7 +496,12 @@ export async function removeOfflineHold(id: string): Promise<void> {
 
 // ─── Pending Sales ──────────────────────────────────────────────────────────
 
-export async function addPendingSale(companyId: number, invoiceData: any, branchId?: number | null): Promise<string> {
+export async function addPendingSale(
+    companyId: number,
+    invoiceData: any,
+    branchId?: number | null,
+    status: PendingSale['status'] = 'pending',
+): Promise<string> {
     const db = await getDb();
     const id = invoiceData?.idempotencyKey || `offline-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const sale: PendingSale = {
@@ -484,7 +510,8 @@ export async function addPendingSale(companyId: number, invoiceData: any, branch
         branchId,
         invoiceData,
         createdAt: new Date().toISOString(),
-        status: 'pending',
+        status,
+        statusChangedAt: new Date().toISOString(),
         attempts: 0,
     };
     await db.put('pendingSales', sale);
@@ -511,6 +538,7 @@ export async function updatePendingSaleStatus(
     const sale = await db.get('pendingSales', id);
     if (sale) {
         sale.status = status;
+        sale.statusChangedAt = new Date().toISOString();
         sale.attempts = (sale.attempts || 0) + 1;
         if (error) sale.error = error;
         await db.put('pendingSales', sale);
@@ -524,12 +552,12 @@ export async function removePendingSale(id: string): Promise<void> {
 
 export async function getPendingSalesCount(companyId: number): Promise<number> {
     const sales = await getPendingSales(companyId);
-    return sales.filter(s => s.status === 'pending' || s.status === 'failed').length;
+    return sales.filter(s => isDueForSync(s)).length;
 }
 
 export async function getPendingShiftsCount(companyId: number): Promise<number> {
     const shifts = await getPendingShifts(companyId);
-    return shifts.filter(s => s.status === 'pending' || s.status === 'failed').length;
+    return shifts.filter(s => isDueForSync(s)).length;
 }
 
 // ─── Sales History ──────────────────────────────────────────────────────────

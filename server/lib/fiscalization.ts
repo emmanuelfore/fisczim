@@ -5,6 +5,7 @@ import { LekukaDevice, LekukaConfig, LekukaReceipt, LekukaReceiptLine, LekukaRec
 import { Invoice, journalEntries, products, productTaxLevies, taxTypes } from "../../shared/schema.js";
 import { LEKUKA_DEFAULT_GATEWAY, getLekukaGatewayUrl } from "../../shared/lekuka.js";
 import { isQuotationDocument } from "../../shared/quotation-document.js";
+import { linesWithOrderDiscount } from "../../shared/order-discount.js";
 import fs from "fs";
 import path from "path";
 import { logAction } from "../audit.js";
@@ -562,7 +563,7 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
             }
             vLog(`[Fiscalize] Stale day auto-close (${reason}): closing day ${staleDayNo}...`);
             try {
-                const counters = await storage.calculateFiscalCounters(company.id, staleDayNo);
+                const counters = await storage.calculateFiscalCounters(company.id, staleDayNo, usesBranchFiscalState() ? activeBranch.id : undefined);
                 await device.closeDay(staleDayNo, dayDate, closeCounter, counters);
 
                 // ZIMRA closes days asynchronously: a 200 response only means
@@ -711,7 +712,7 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
 
             const activeStatusDayNo = fiscalState.currentFiscalDayNo || status.lastFiscalDayNo || 0;
             if (zimraDailyCount === 0 && activeStatusDayNo && (statusStr === 'fiscaldayopened' || statusStr === 'fiscaldayclosefailed')) {
-                const localDayInvoices = await storage.getInvoicesByFiscalDay(company.id, activeStatusDayNo);
+                const localDayInvoices = await storage.getInvoicesByFiscalDay(company.id, activeStatusDayNo, usesBranchFiscalState() ? activeBranch.id : undefined);
                 const localMaxReceiptCounter = localDayInvoices
                     .filter((inv: any) => inv.syncedWithFdms)
                     .reduce((max: number, inv: any) => Math.max(max, inv.receiptCounter || 0), 0);
@@ -850,7 +851,7 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
         // the receipt ever reaches FDMS (instead of a Red validation from ZIMRA).
         const taxMapping = buildCompanyTaxMapping(dbTaxTypes, zimraConfig);
         const lineTaxIssues: { code: string; message: string }[] = [];
-        const currentInvoice = invoice;
+        const currentInvoice = { ...invoice, items: linesWithOrderDiscount(invoice, invoice.items) };
 
         // Map Invoice to ReceiptData
         const receiptLines = await Promise.all(currentInvoice.items.map(async (item, index) => {
@@ -1675,7 +1676,7 @@ export const processInvoiceFiscalizationLEKUKA = async (
     }, getZimraLogger(companyId));
     device.setInvoiceId(invoiceId);
 
-    const items = invoice.items || [];
+    const items = linesWithOrderDiscount(invoice, invoice.items || []);
     const productIds = items
         .map((item: any) => item.product?.id || item.productId)
         .filter(Boolean);

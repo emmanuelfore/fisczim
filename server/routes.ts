@@ -10450,6 +10450,16 @@ export async function registerRoutes(
     }
   });
 
+  const assertTransferPermission = async (req: any, companyId: number, action: "create" | "approve" | "dispatch" | "receive" | "cancel"): Promise<boolean> => {
+    if (req.apiKeyCompanyId) return action !== "approve" && Number(req.apiKeyCompanyId) === companyId;
+    const userId = req.user?.id;
+    if (!userId) return false;
+    if (req.user?.isSuperAdmin) return true;
+    if (!(await userHasPermission(userId, companyId, "stock.transfer"))) return false;
+    if (action === "approve" && !(await userHasPermission(userId, companyId, "stock.adjust.approve"))) return false;
+    return true;
+  };
+
   app.post("/api/companies/:companyId/inventory/transfers", requireAuthOrApiKey, async (req, res) => {
     try {
       const idempotencyKey = await sendIdempotentHit(req, res);

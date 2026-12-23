@@ -159,10 +159,12 @@ export function useAuth() {
         const user = typeof data === "object" && data !== null && "user" in data ? data.user : data;
         return user;
       } catch (err) {
-        console.warn("[Auth] User fetch failed; continuing to the sign-in screen", err);
+        // A slow or busy server says nothing about the session: keep the signed-in user.
+        // Every request is still authorised by the server, and a real 401 is handled above.
+        console.warn("[Auth] User fetch failed; keeping the stored session", err);
         const cachedFromQuery = queryClient.getQueryData(["/api/user"]);
         if (cachedFromQuery) return cachedFromQuery;
-        return null;
+        return auth.getUser();
       }
     },
     enabled: !isAuthLoading,

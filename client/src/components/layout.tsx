@@ -77,6 +77,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { createContext, useCallback, useContext, useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { PageSearch } from "@/components/page-search";
 import { FestiveLights } from "@/components/festive";
 import { resolveMediaUrl } from "@/lib/media";
 import { useI18n } from "@/lib/i18n";
@@ -2124,17 +2125,7 @@ function WorkspaceShell({
             )}
 
             <div className="ml-auto flex items-center gap-2">
-              <div className="hidden xl:flex items-center h-10 px-3 rounded-[10px] border border-[var(--platform-outline,#E5E7EB)] bg-white min-w-[280px] shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-                <Search className="w-4 h-4 text-[#64748B]" />
-                <input
-                  aria-label={t("Search")}
-                  placeholder={t("Search anything...")}
-                  className="ml-2 flex-1  text-[var(--platform-navy,#0f172a)] placeholder:text-[#94a3b8] bg-transparent outline-none"
-                />
-                <span className="text-[11px] font-semibold text-[#64748B] bg-[var(--platform-canvas,#F8FAFC)] border border-[var(--platform-outline,#E5E7EB)] rounded px-2 py-0.5">
-                  Ctrl + K
-                </span>
-              </div>
+              <PageSearch items={navItems} />
 
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

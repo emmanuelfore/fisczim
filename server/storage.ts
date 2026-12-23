@@ -1358,7 +1358,7 @@ export class DatabaseStorage implements IStorage {
 
       // Product edits (including cost edits) are not stock movements.
       const nextQty = oldQty;
-      const quantityDelta = 0;
+      const quantityDelta: number = 0;
       const stockMovementValue = quantityDelta * (quantityDelta >= 0 ? nextCost : previousCost);
       const oldCarryingValue = Math.max(0, oldQty) * previousCost;
       const newCarryingValue = Math.max(0, nextQty) * nextCost;

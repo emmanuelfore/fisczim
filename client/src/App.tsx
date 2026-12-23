@@ -169,6 +169,8 @@ const HRLoans = lazy(() => import("@/pages/hr/loans"));
 const HRLeave = lazy(() => import("@/pages/hr/leave"));
 const HRSetup = lazy(() => import("@/pages/hr/setup"));
 const HrRunReport = lazy(() => import("@/pages/hr/run-report"));
+const HRPayrollReportsHub = lazy(() => import("@/pages/hr/reports-hub"));
+const HRPayrollReportBuilder = lazy(() => import("@/pages/hr/report-builder"));
 const HRZimraReports = lazy(() => import("@/pages/hr/zimra-reports"));
 const HRStatutoryRemittances = lazy(() => import("@/pages/hr/remittances"));
 const HRSop = lazy(() => import("@/pages/hr/sop"));
@@ -1013,6 +1015,12 @@ function Router() {
       </Route>
       <Route path="/hr/setup/:legacy">
         {() => <Redirect to="/hr/setup" />}
+      </Route>
+      <Route path="/hr/reports">
+        {() => <ProtectedRoute component={HRPayrollReportsHub} />}
+      </Route>
+      <Route path="/hr/reports/builder">
+        {() => <ProtectedRoute component={HRPayrollReportBuilder} />}
       </Route>
       <Route path="/hr/reports/zimra">
         {() => <ProtectedRoute component={HRZimraReports} />}

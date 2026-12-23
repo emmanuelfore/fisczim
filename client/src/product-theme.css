@@ -13,37 +13,55 @@ html[data-product-scope="bus"] .admin-header [class*="bg-[#2563EB]"] { backgroun
 /* Payroll uses the FiscalStack admin shell with a purple version of its palette.
    Root tokens also theme dialogs and menus rendered through portals. */
 :root[data-product-scope="hr"] {
-  --product-soft: #f4efff;
-  --product-ink: #4c2483;
-  --product-sidebar: #21133e;
-  --fs-navy: 33 19 64;
-  --fs-cobalt: 101 69 223;
-  --fs-hover: 80 49 190;
-  --fs-canvas: 248 245 255;
-  --fs-outline: 231 223 250;
-  --fs-tint: 244 239 255;
-  --fs-field: 251 249 255;
-  --fs-field-border: 225 214 248;
-  --fs-highlight: 167 139 250;
-  --primary: 253 71% 57% !important;
+  --product-soft: #f6edf4;
+  --product-ink: #521947;
+  --product-sidebar: #35162f;
+  --fs-navy: 53 22 47;
+  --fs-cobalt: 112 34 97;
+  --fs-hover: 82 25 71;
+  --fs-canvas: 250 246 249;
+  --fs-outline: 238 216 231;
+  --fs-tint: 246 237 244;
+  --fs-field: 253 249 252;
+  --fs-field-border: 232 209 226;
+  --fs-highlight: 172 94 158;
+  --primary: 309 53% 29% !important;
   --ring: var(--primary) !important;
-  --platform-primary-hsl: 253 71% 57%;
-  --dashboard-sidebar-surface: #21133e;
-  --dashboard-sidebar-text: #f6f1ff;
-  --dashboard-sidebar-border: #49316f;
-  --sidebar-menu-hover: #352052;
-  --sidebar-menu-current: #6545df;
-  --foreground: 261 54% 16%;
-  --secondary: 260 100% 97%;
-  --muted: 260 100% 98%;
-  --border: 260 73% 93%;
-  --input: 260 71% 91%;
+  --platform-primary-hsl: 309 53% 29%;
+  --dashboard-sidebar-surface: #35162f;
+  --dashboard-sidebar-text: #fff3fc;
+  --dashboard-sidebar-border: #754267;
+  --sidebar-menu-hover: #56224b;
+  --sidebar-menu-current: #702261;
+  --foreground: 309 36% 15%;
+  --secondary: 316 45% 96%;
+  --muted: 316 45% 97%;
+  --border: 316 35% 89%;
+  --input: 316 35% 89%;
 }
 html[data-product-scope="hr"] .admin-blueprint {
-  --workspace-surface: #f4efff;
+  --workspace-surface: #faf6f9;
   --workspace-panel-shadow: 0 8px 20px rgb(80 49 153 / 0.07);
 }
 html[data-product-scope="hr"] :is(.sidebar-menu-default, .sidebar-menu-parent, .sidebar-menu-current):focus-visible,
 html[data-product-scope="hr"] a:focus-visible > :is(.sidebar-menu-default, .sidebar-menu-current) {
   outline-color: #c4b5fd;
 }
+
+html[data-product-scope="hr"] .payroll-dashboard-hero { background: linear-gradient(115deg,#4d1d5d,#702261 62%,#8e4d98); color:#fff; border:0; }
+html[data-product-scope="hr"] .payroll-dashboard-hero h1,
+html[data-product-scope="hr"] .payroll-dashboard-hero p { color:#fff !important; }
+html[data-product-scope="hr"] .sidebar-company-switcher p { white-space:normal; overflow-wrap:anywhere; line-height:1.2; }
+
+html[data-product-scope="hr"] .payroll-sidebar-brand { display:flex; flex-direction:column; align-items:flex-start; gap:2px; width:190px; }
+html[data-product-scope="hr"] .payroll-sidebar-glyph { display:block; width:180px; height:31px; background:#fff; -webkit-mask:url('/product-pages/fiscalstack-landing-logo.webp') center / contain no-repeat; mask:url('/product-pages/fiscalstack-landing-logo.webp') center / contain no-repeat; }
+html[data-product-scope="hr"] .payroll-sidebar-wordmark { margin-left:38px; color:#fff; font-size:10px; font-weight:800; letter-spacing:.18em; line-height:1; }
+html[data-product-scope="hr"] .admin-sidebar .sidebar-menu-current { background:#702261 !important; box-shadow:inset 3px 0 0 #dca3d2 !important; }
+html[data-product-scope="hr"] .admin-sidebar [class*="text-[#2563EB]"] { color:#e9b7df !important; }
+html[data-product-scope="hr"] .admin-header [class*="bg-[#2563EB]"] { background:#702261 !important; }
+/* Replace generic blue action accents within the payroll product only. */
+html[data-product-scope="hr"] :is(.text-blue-500,.text-blue-600,.text-blue-700,.text-indigo-600,.text-indigo-700) { color:#702261 !important; }
+html[data-product-scope="hr"] :is(.bg-blue-600,.bg-blue-700,.bg-indigo-600,.bg-indigo-700) { background-color:#702261 !important; }
+html[data-product-scope="hr"] :is(.bg-blue-50,.bg-indigo-50) { background-color:#f6edf4 !important; }
+html[data-product-scope="hr"] :is(.border-blue-100,.border-blue-200,.border-indigo-100,.border-indigo-200) { border-color:#e6c9df !important; }
+html[data-product-scope="hr"] :is(.hover\:bg-blue-700:hover,.hover\:bg-indigo-700:hover) { background-color:#521947 !important; }

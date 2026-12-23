@@ -263,6 +263,11 @@ export default function HRPayrollRuns() {
             <p className="text-muted-foreground mt-1">
               Process monthly cycles, review worksheets, and disburse payments.
             </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link href="/hr/reports/builder"><Button variant="outline" size="sm">Report builder</Button></Link>
+              <Link href="/hr/reports/zimra"><Button variant="outline" size="sm">Statutory reports</Button></Link>
+              <Link href="/hr/reports/remittances"><Button variant="outline" size="sm">Remittances</Button></Link>
+            </div>
           </div>
           
           {canRunPayroll && (

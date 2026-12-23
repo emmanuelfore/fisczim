@@ -43,7 +43,6 @@ import {
 } from "@/components/ui/select";
 import { Plus, Loader2, Settings2, Lock, Pencil, Trash2, Building2, BadgeCheck } from "lucide-react";
 import { format } from "date-fns";
-import { BankExportSettingsModal } from "@/components/hr/BankExportSettingsModal";
 
 import { LoadingRows } from "@/components/ui/page-skeleton";
 
@@ -199,7 +198,7 @@ function readableError(err: any): string {
   }
 }
 
-export function StatutoryTab() {
+export function StatutoryTab({ category }: { category: "EMPLOYEE_DEDUCTION" | "EMPLOYER_CONTRIBUTION" | "TAX_CREDIT" }) {
   const { user } = useAuth();
   const { activeCompanyId } = useActiveCompany(!!user, user?.id ?? null);
   const companyId = activeCompanyId ?? null;
@@ -302,6 +301,7 @@ export function StatutoryTab() {
     setEditingId(null);
     setFormData({
       ...BLANK_FORM,
+      category,
       effectiveFrom: format(new Date(), "yyyy-MM-dd"),
     });
     setIsOpen(true);
@@ -323,20 +323,19 @@ export function StatutoryTab() {
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-3">
-            <Settings2 className="w-7 h-7 text-rose-500" />
-            Statutory
+            <Settings2 className="w-7 h-7 text-[#702261]" />
+            {CATEGORY_SECTIONS.find(section => section.value === category)?.title}
           </h2>
           <p className="text-muted-foreground mt-1">
-            Configure statutory rates (ZIMDEF, NEC, AIDS levy) and logic rules
+            {CATEGORY_SECTIONS.find(section => section.value === category)?.description}
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          {companyId && <BankExportSettingsModal companyId={companyId} />}
           <Dialog open={isOpen} onOpenChange={setIsOpen}>
             <DialogTrigger asChild>
               <Button
-                className="bg-gradient-to-r from-rose-500 to-red-600 text-white shadow-md"
+                className="bg-[#702261] hover:bg-[#521947] text-white shadow-md"
                 onClick={openCreate}
               >
                 <Plus className="w-4 h-4 mr-2" />
@@ -600,7 +599,7 @@ export function StatutoryTab() {
                   <Button
                     type="submit"
                     disabled={saveMutation.isPending}
-                    className="bg-rose-600 hover:bg-rose-700 text-white"
+                    className="bg-[#702261] hover:bg-[#521947] text-white"
                   >
                     {saveMutation.isPending && (
                       <Loader2 className="w-4 h-4 mr-2 animate-spin" />
@@ -621,14 +620,14 @@ export function StatutoryTab() {
               <LoadingRows rows={4} />
             </CardContent>
           </Card>
-        ) : !rules?.length ? (
+        ) : !rules?.some((rule: any) => String(rule.category || "EMPLOYEE_DEDUCTION") === category) ? (
           <Card className="border-slate-200/60 dark:border-slate-800 shadow-sm overflow-hidden">
             <CardContent className="p-10 text-center text-muted-foreground">
-              No statutory rules found.
+              No rules found in this category.
             </CardContent>
           </Card>
         ) : (
-          CATEGORY_SECTIONS.map((section) => {
+          CATEGORY_SECTIONS.filter(section => section.value === category).map((section) => {
             const sectionRules = (rules || []).filter(
               (rule: any) => String(rule.category || "EMPLOYEE_DEDUCTION") === section.value,
             );
@@ -647,7 +646,7 @@ export function StatutoryTab() {
                   </CardTitle>
                   <CardDescription>{section.description}</CardDescription>
                 </CardHeader>
-                <CardContent className="p-0">
+                <CardContent className="p-0 overflow-x-auto">
                   <Table>
                     <TableHeader className="bg-slate-50 dark:bg-slate-800/50">
                       <TableRow>
@@ -781,8 +780,8 @@ export function StatutoryTab() {
         </AlertDialogContent>
       </AlertDialog>
 
-      <ApwcsSetupSection companyId={companyId} />
-      <TaxCreditClaimsSection companyId={companyId} />
+      {category === "EMPLOYER_CONTRIBUTION" && <ApwcsSetupSection companyId={companyId} />}
+      {category === "TAX_CREDIT" && <TaxCreditClaimsSection companyId={companyId} />}
     </div>
   );
 }

@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useParams, Link } from "wouter";
 import { HRLayout } from "@/pages/hr/layout";
 import { useActiveCompany } from "@/hooks/use-active-company";
@@ -20,6 +22,7 @@ const TAX_TABLE_UNRECORDED = "Tax table not recorded on this run";
 
 export default function HrRunReport() {
   const { runId } = useParams();
+  const [printAll, setPrintAll] = useState(false);
   const { activeCompany: company } = useActiveCompany();
   const companyId = company?.id;
   const fa = useFiscalAuthority();
@@ -46,6 +49,7 @@ export default function HrRunReport() {
   }
 
   const { run, lines, signoff } = data;
+  const linesPage = useListPagination<any>(lines, [runId]);
 
   // One band table for the whole register is worth a single line at the top; a run
   // where lines were calculated against different tables has to say which per line.
@@ -138,7 +142,7 @@ export default function HrRunReport() {
   const exportCurrencyQuery = `&currency=${encodeURIComponent(String(run.currency))}`;
   const exportCurrencySuffix = `_${run.currency}`;
 
-  const printReport = () => window.print();
+  const printReport = () => { setPrintAll(true); setTimeout(() => { window.print(); setPrintAll(false); }, 100); };
 
   return (
     <HRLayout>
@@ -391,7 +395,7 @@ export default function HrRunReport() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {lines.map((l: any) => (
+                  {(printAll ? lines : linesPage.rows).map((l: any) => (
                     <TableRow key={l.runData.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
                       <TableCell>
                         <div className="font-medium text-slate-900 dark:text-white">
@@ -436,6 +440,7 @@ export default function HrRunReport() {
                 </TableBody>
               </Table>
             </div>
+            <div className="print:hidden"><ListPagination {...linesPage.controls} /></div>
           </Card>
 
           {/* The register is signed before it is filed. Prepared-by and date stay as

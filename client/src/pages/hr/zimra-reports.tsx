@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { HRLayout } from "./layout";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -55,6 +56,31 @@ function ReturnCurrencySelect({ choices, value, onChange }: { choices: string[];
   );
 }
 
+type CsvPreview = { kind: "itf16" | "p6"; csv: string; filename: string; context: string; headers: string[]; rows: string[][] };
+
+function parseReportCsv(csv: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < csv.length; i++) {
+    const char = csv[i];
+    if (char === '"') {
+      if (quoted && csv[i + 1] === '"') { cell += '"'; i++; }
+      else quoted = !quoted;
+    } else if (char === ',' && !quoted) {
+      row.push(cell); cell = "";
+    } else if ((char === '\n' || char === '\r') && !quoted) {
+      if (char === '\r' && csv[i + 1] === '\n') i++;
+      row.push(cell);
+      if (row.some(value => value !== "")) rows.push(row);
+      row = []; cell = "";
+    } else cell += char;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
 export default function ZimraReports() {
   const fa = useFiscalAuthority();
   const { user } = useAuth();
@@ -78,6 +104,8 @@ export default function ZimraReports() {
   const [month, setMonth] = useState<string>(new Date().toISOString().slice(0, 7));
   const [busy, setBusy] = useState<"itf16" | "p2" | "zimdef" | "p6" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<CsvPreview | null>(null);
+  const previewPage = useListPagination(preview?.rows, [preview?.filename, preview?.context]);
   const [p2, setP2] = useState<P2Result | null>(null);
   const [zimdef, setZimdef] = useState<ZimdefResult | null>(null);
 
@@ -99,7 +127,9 @@ export default function ZimraReports() {
     setError(null);
     try {
       const res = await apiRequest("GET", `/api/companies/${companyId}/payroll/exports/itf16?taxYear=${taxYear}${currencyQuery}`);
-      downloadCSV(`ITF16_${taxYear}${currencySuffix}.csv`, await res.text());
+      const csv = await res.text();
+      const [headers = [], ...rows] = parseReportCsv(csv);
+      setPreview({ kind: "itf16", csv, filename: `ITF16_${taxYear}${currencySuffix}.csv`, context: `${taxYear}|${reportCurrency}`, headers, rows });
     } catch (e: any) {
       setError(e.message || "Failed to generate ITF16");
     } finally {
@@ -135,13 +165,24 @@ export default function ZimraReports() {
     }
   };
 
+  const exportSummary = async (kind: "p2" | "zimdef") => {
+    if (!companyId) return;
+    setError(null);
+    try {
+      const res = await apiRequest("GET", `/api/companies/${companyId}/payroll/exports/${kind}?month=${month}&format=csv${currencyQuery}`);
+      downloadCSV(`${kind.toUpperCase()}_${month}${currencySuffix}.csv`, await res.text());
+    } catch (e: any) { setError(e.message || "Could not export report"); }
+  };
+
   const handleP6 = async () => {
     if (!companyId) return;
     setBusy("p6");
     setError(null);
     try {
       const res = await apiRequest("GET", `/api/companies/${companyId}/payroll/exports/p6?taxYear=${taxYear}${currencyQuery}`);
-      downloadCSV(`P6_${taxYear}${currencySuffix}.csv`, await res.text());
+      const csv = await res.text();
+      const [headers = [], ...rows] = parseReportCsv(csv);
+      setPreview({ kind: "p6", csv, filename: `P6_${taxYear}${currencySuffix}.csv`, context: `${taxYear}|${reportCurrency}`, headers, rows });
     } catch (e: any) {
       setError(e.message || "Failed to generate P6 certificates");
     } finally {
@@ -211,7 +252,7 @@ export default function ZimraReports() {
               </div>
               <ReturnCurrencySelect choices={jurisdiction.currencies} value={reportCurrency} onChange={setReportCurrency} />
               <Button onClick={handleItf16} disabled={busy !== null} className="w-full bg-gradient-to-r from-indigo-600 to-blue-600 text-white gap-2">
-                {busy === "itf16" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Export CSV
+                {busy === "itf16" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} View table
               </Button>
             </CardContent>
           </Card>
@@ -235,17 +276,11 @@ export default function ZimraReports() {
               </div>
               <ReturnCurrencySelect choices={jurisdiction.currencies} value={reportCurrency} onChange={setReportCurrency} />
               <Button onClick={handleP2} disabled={busy !== null} variant="outline" className="w-full gap-2 border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-400 dark:hover:bg-emerald-900/20">
-                {busy === "p2" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Calculator className="h-4 w-4" />} Generate Report
+                {busy === "p2" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Calculator className="h-4 w-4" />} View summary
               </Button>
-              {p2 && (
-                <div className="rounded-lg border border-emerald-100 dark:border-emerald-900/40 bg-emerald-50/60 dark:bg-emerald-950/30 p-3 text-sm space-y-1">
-                  <div className="flex justify-between"><span className="text-slate-500">Employees paid</span><span className="font-semibold">{p2.employeeCount}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-500">Total gross</span><span className="font-semibold">{money(p2.totalGross, p2.currency)}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-500">PAYE</span><span className="font-semibold">{money(p2.totalPaye, p2.currency)}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-500">AIDS Levy</span><span className="font-semibold">{money(p2.totalAids, p2.currency)}</span></div>
-                  <div className="flex justify-between border-t border-emerald-200/60 dark:border-emerald-900/40 pt-1"><span className="text-slate-500">Total remittable</span><span className="font-semibold text-emerald-700 dark:text-emerald-400">{money(p2.totalRemittable, p2.currency)}</span></div>
-                </div>
-              )}
+              {p2 && <div className="space-y-3"><table className="w-full text-sm"><caption className="sr-only">P2 monthly return summary</caption><tbody>
+                {[["Employees paid", String(p2.employeeCount)], ["Total gross", money(p2.totalGross, p2.currency)], ["PAYE", money(p2.totalPaye, p2.currency)], ["AIDS levy", money(p2.totalAids, p2.currency)], ["Total remittable", money(p2.totalRemittable, p2.currency)]].map(([label, value]) => <tr key={label} className="border-b"><th scope="row" className="py-2 text-left font-medium">{label}</th><td className="py-2 text-right">{value}</td></tr>)}
+              </tbody></table><Button variant="outline" size="sm" onClick={() => exportSummary("p2")}><Download className="mr-2 h-4 w-4" />Download CSV</Button></div>}
             </CardContent>
           </Card>
           )}
@@ -278,7 +313,7 @@ export default function ZimraReports() {
               </div>
               <ReturnCurrencySelect choices={jurisdiction.currencies} value={reportCurrency} onChange={setReportCurrency} />
               <Button onClick={handleP6} disabled={busy !== null} variant="outline" className="w-full gap-2 border-amber-200 text-amber-700 hover:bg-amber-50 dark:border-amber-900 dark:text-amber-400 dark:hover:bg-amber-900/20">
-                {busy === "p6" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Export CSV
+                {busy === "p6" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} View table
               </Button>
             </CardContent>
           </Card>
@@ -304,20 +339,45 @@ export default function ZimraReports() {
               <Button onClick={handleZimdef} disabled={busy !== null} variant="outline" className="w-full gap-2 border-rose-200 text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-400 dark:hover:bg-rose-900/20">
                 {busy === "zimdef" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Calculator className="h-4 w-4" />} Generate Report
               </Button>
-              {zimdef && (
-                <div className="rounded-lg border border-rose-100 dark:border-rose-900/40 bg-rose-50/60 dark:bg-rose-950/30 p-3 text-sm space-y-1">
-                  <div className="flex justify-between"><span className="text-slate-500">Gross wage bill</span><span className="font-semibold">{money(zimdef.totalGrossWageBill, zimdef.currency)}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-500">ZIMDEF</span><span className="font-semibold">{money(zimdef.zimdefAmount, zimdef.currency)}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-500">Standards Levy</span><span className="font-semibold">{money(zimdef.standardsLevyAmount, zimdef.currency)}</span></div>
-                  <div className="flex justify-between border-t border-rose-200/60 dark:border-rose-900/40 pt-1"><span className="text-slate-500">Total due</span><span className="font-semibold text-rose-700 dark:text-rose-400">{money(zimdef.totalDue, zimdef.currency)}</span></div>
-                </div>
-              )}
+              {zimdef && <div className="space-y-3"><table className="w-full text-sm"><caption className="sr-only">ZIMDEF monthly return summary</caption><tbody>
+                {[["Gross wage bill", money(zimdef.totalGrossWageBill, zimdef.currency)], ["ZIMDEF", money(zimdef.zimdefAmount, zimdef.currency)], ["Standards levy", money(zimdef.standardsLevyAmount, zimdef.currency)], ["Total due", money(zimdef.totalDue, zimdef.currency)]].map(([label, value]) => <tr key={label} className="border-b"><th scope="row" className="py-2 text-left font-medium">{label}</th><td className="py-2 text-right">{value}</td></tr>)}
+              </tbody></table><Button variant="outline" size="sm" onClick={() => exportSummary("zimdef")}><Download className="mr-2 h-4 w-4" />Download CSV</Button></div>}
             </CardContent>
           </Card>
           )}
 
         </div>
 
+        {preview && preview.context === `${taxYear}|${reportCurrency}` && (
+          <Card className="border-slate-200 dark:border-slate-800 shadow-sm">
+            <CardHeader className="flex flex-row items-center justify-between gap-3">
+              <div>
+                <CardTitle>{preview.kind === "itf16" ? "ITF16" : "P6"} table preview</CardTitle>
+                <CardDescription>{taxYear} · {reportCurrency === "any" ? "Period currency" : reportCurrency} · {preview.rows.length} employee{preview.rows.length === 1 ? "" : "s"}</CardDescription>
+              </div>
+              <Button variant="outline" onClick={() => downloadCSV(preview.filename, preview.csv)} disabled={!preview.rows.length}>
+                <Download className="mr-2 h-4 w-4" /> Download CSV
+              </Button>
+            </CardHeader>
+            <CardContent>
+              {preview.rows.length ? (
+                <div className="max-h-[32rem] overflow-auto rounded-md border" role="region" aria-label="Report table" tabIndex={0}>
+                  <table className="w-full min-w-max text-sm">
+                    <thead className="sticky top-0 bg-slate-100 dark:bg-slate-900">
+                      <tr>{preview.headers.map((header, index) => <th key={index} scope="col" className="whitespace-nowrap border-b px-3 py-2 text-left font-semibold">{header}</th>)}</tr>
+                    </thead>
+                    <tbody>{previewPage.rows.map((row, rowIndex) => (
+                      <tr key={rowIndex} className="even:bg-slate-50 dark:even:bg-slate-900/40">
+                        {preview.headers.map((_, index) => <td key={index} className="whitespace-nowrap border-b px-3 py-2">{row[index] ?? ""}</td>)}
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              ) : <p className="text-sm text-slate-500">No finalized payroll lines for this period and currency.</p>}
+              <ListPagination {...previewPage.controls} />
+            </CardContent>
+          </Card>
+        )}
       </div>
     </HRLayout>
   );

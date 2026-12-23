@@ -1,77 +1,66 @@
 import { useState } from "react";
 import { useSearch } from "wouter";
-import { Settings2, Calculator, Briefcase, DollarSign, MinusCircle, Scale, CalendarDays } from "lucide-react";
+import { CalendarDays, Calculator, Briefcase, DollarSign, MinusCircle, Scale, Mail, Landmark, Settings2 } from "lucide-react";
 import { HRLayout } from "./layout";
 import { cn } from "@/lib/utils";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { useActiveCompany } from "@/hooks/use-active-company";
+import { BankExportSettingsModal } from "@/components/hr/BankExportSettingsModal";
 import { PayrollCalendarTab } from "./calendar-setup";
 import { TaxTablesTab } from "./tax-setup";
 import { PayGradesTab } from "./pay-grades";
 import { IncomesTab } from "./incomes-setup";
 import { DeductionsTab } from "./deductions-setup";
 import { StatutoryTab } from "./statutory-setup";
+import { PayrollEmailSetup } from "./email-setup";
 
-const TABS = [
-  { id: "calendar", label: "Payroll Calendar", description: "Pay frequency, pay day and cut-off dates", icon: CalendarDays },
-  { id: "taxes", label: "Tax Tables", description: "PAYE brackets, NSSA limits, AIDS levy", icon: Calculator },
-  { id: "pay-grades", label: "Pay Grades", description: "Salary bands and structures", icon: Briefcase },
-  { id: "incomes", label: "Earnings", description: "Earning types and income categories", icon: DollarSign },
-  { id: "deductions", label: "Deductions", description: "Company and voluntary deductions", icon: MinusCircle },
-  { id: "statutory", label: "Statutory", description: "Statutory rates and logic rules", icon: Scale },
-] as const;
-
-type TabId = (typeof TABS)[number]["id"];
+const groups = [
+  { title: "Payroll operations", items: [
+    { id: "calendar", label: "Calendar & pay dates", description: "Frequency, pay day and cut-offs", icon: CalendarDays },
+    { id: "pay-grades", label: "Pay grades", description: "Salary bands and structures", icon: Briefcase },
+    { id: "incomes", label: "Earnings", description: "Income and allowance types", icon: DollarSign },
+    { id: "deductions", label: "Deductions", description: "Company and voluntary deductions", icon: MinusCircle },
+  ] },
+  { title: "Tax & statutory", items: [
+    { id: "taxes", label: "Tax tables", description: "PAYE bands and tax schedules", icon: Calculator },
+    { id: "employee-rules", label: "Employee deductions", description: "Statutory amounts withheld", icon: Scale },
+    { id: "employer-rules", label: "Employer contributions", description: "Employer costs and levies", icon: Scale },
+    { id: "credits", label: "Tax credits & exemptions", description: "Relief applied against tax", icon: Scale },
+  ] },
+  { title: "Delivery", items: [
+    { id: "bank", label: "Bank export", description: "Payroll payment file layout", icon: Landmark },
+    { id: "email", label: "Payslip email", description: "Sender and delivery credentials", icon: Mail },
+  ] },
+];
+type TabId = string;
+const allItems = groups.flatMap(group => group.items);
 
 export default function HRSetup() {
   const search = useSearch();
-  const requestedTab = new URLSearchParams(search).get("tab");
-  const [tab, setTab] = useState<TabId>(() => TABS.some(t => t.id === requestedTab) ? requestedTab as TabId : "calendar");
-
-  return (
-    <HRLayout>
-      <div className="flex flex-col gap-6">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-3">
-            <Settings2 className="w-8 h-8 text-blue-600" />
-            Payroll Settings
-          </h1>
-          <p className="text-muted-foreground mt-1">
-            One place to configure everything the payroll engine uses: pay dates and frequency,
-            tax tables, pay grades, earnings, deductions, and statutory rates.
-          </p>
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-2 overflow-x-auto pb-1">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={cn(
-                "flex-1 text-left rounded-xl border px-4 py-3 transition-all duration-200",
-                tab === t.id
-                  ? "bg-blue-50/70 border-blue-200 dark:bg-blue-900/20 dark:border-blue-800 shadow-sm"
-                  : "bg-white/50 dark:bg-slate-900/50 border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50"
-              )}
-            >
-              <div className="flex items-center gap-2">
-                <t.icon className={cn("h-4 w-4 shrink-0", tab === t.id ? "text-blue-600 dark:text-blue-400" : "text-muted-foreground")} />
-                <span className={cn("font-medium text-sm", tab === t.id ? "text-blue-700 dark:text-blue-300" : "text-foreground")}>
-                  {t.label}
-                </span>
-              </div>
-              <p className="text-xs text-muted-foreground mt-1 hidden sm:block">{t.description}</p>
-            </button>
-          ))}
-        </div>
-
-        <div key={tab} className="animate-in fade-in slide-in-from-bottom-2 duration-300">
-          {tab === "calendar" && <PayrollCalendarTab />}
-          {tab === "taxes" && <TaxTablesTab />}
-          {tab === "pay-grades" && <PayGradesTab />}
-          {tab === "incomes" && <IncomesTab />}
-          {tab === "deductions" && <DeductionsTab />}
-          {tab === "statutory" && <StatutoryTab />}
-        </div>
-      </div>
-    </HRLayout>
-  );
+  const requested = new URLSearchParams(search).get("tab");
+  const [tab, setTab] = useState<TabId>(() => allItems.some(item => item.id === requested) ? requested as TabId : "calendar");
+  const { activeCompany } = useActiveCompany();
+  const activeGroup = groups.find(group => group.items.some(item => item.id === tab)) ?? groups[0];
+  const select = (next: TabId) => { setTab(next); window.history.replaceState(null, "", `/hr/setup?tab=${next}`); };
+  return <HRLayout><div className="space-y-6">
+    <div><h1 className="flex items-center gap-3 text-3xl font-bold"><Settings2 className="h-8 w-8 text-blue-600" />Payroll setup</h1><p className="mt-1 text-muted-foreground">Choose an area to review or update. Each statutory category has its own focused view.</p></div>
+    <div className="sm:hidden"><label className="mb-1 block text-sm font-medium">Setup area</label><Select value={tab} onValueChange={select}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{groups.map(group => <SelectGroup key={group.title}><SelectLabel>{group.title}</SelectLabel>{group.items.map(item => <SelectItem key={item.id} value={item.id}>{item.label}</SelectItem>)}</SelectGroup>)}</SelectContent></Select></div>
+    <nav aria-label="Payroll setup sections" className="hidden overflow-hidden rounded-2xl border bg-white shadow-sm dark:bg-slate-950 sm:block">
+      <div className="flex gap-2 overflow-x-auto border-b px-3 py-2 sm:px-5">{groups.map(group => <button key={group.title} type="button" onClick={() => select(group.items[0].id)} aria-current={group === activeGroup ? "true" : undefined} className={cn("min-h-11 shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold", group === activeGroup ? "bg-[#702261] text-white" : "text-muted-foreground hover:bg-slate-50")}>{group.title}</button>)}</div>
+      <div className="flex flex-wrap gap-2 px-3 py-3 sm:px-5">{activeGroup.items.map(item => <button key={item.id} type="button" onClick={() => select(item.id)} aria-current={tab === item.id ? "page" : undefined} className={cn("inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold", tab === item.id ? "bg-[#f6edf4] text-[#702261]" : "text-muted-foreground hover:bg-slate-50")}><item.icon className="h-4 w-4" />{item.label}</button>)}</div>
+    </nav>
+    <main className="min-w-0 rounded-2xl border bg-white p-4 shadow-sm dark:bg-slate-950 sm:p-6">
+        {tab === "calendar" && <PayrollCalendarTab />}
+        {tab === "taxes" && <TaxTablesTab />}
+        {tab === "pay-grades" && <PayGradesTab />}
+        {tab === "incomes" && <IncomesTab />}
+        {tab === "deductions" && <DeductionsTab />}
+        {tab === "employee-rules" && <StatutoryTab category="EMPLOYEE_DEDUCTION" />}
+        {tab === "employer-rules" && <StatutoryTab category="EMPLOYER_CONTRIBUTION" />}
+        {tab === "credits" && <StatutoryTab category="TAX_CREDIT" />}
+        {tab === "email" && <PayrollEmailSetup />}
+        {tab === "bank" && <Card><CardHeader><CardTitle>Bank export format</CardTitle><CardDescription>Configure the columns used for payroll payment files.</CardDescription></CardHeader><CardContent>{activeCompany && <BankExportSettingsModal companyId={activeCompany.id} />}</CardContent></Card>}
+    </main>
+  </div></HRLayout>;
 }

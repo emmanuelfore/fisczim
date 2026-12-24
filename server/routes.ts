@@ -44,6 +44,7 @@ import {
   sameInvoiceValue,
 } from "./lib/invoice-lifecycle.js";
 import { hasInvoiceJournal } from "./lib/invoice-journal.js";
+import { takeTurn } from "./lib/one-at-a-time.js";
 import sageWebhookRouter from "./lib/sage-webhook.js";
 import sageOAuthRouter from "./lib/sage-oauth.js";
 import zohoWebhookRouter from "./lib/zoho-webhook.js";
@@ -6896,8 +6897,20 @@ export async function registerRoutes(
     }
   });
 
+  // The receipt already exists at this point, so a posting problem must not turn the answer into a
+  // failure: the sender would try again. It is recorded instead, for someone to put right.
+  const postOutsideInvoice = async (companyId: number, invoiceId: number) => {
+    try {
+      await storage.postIssuedInvoice(companyId, invoiceId);
+    } catch (err: any) {
+      console.error(`[Accounts] Invoice ${invoiceId} was fiscalised but not posted:`, err?.message || err);
+      await logAction(companyId, "system", "INVOICE_POSTING_FAILED", "invoice", String(invoiceId), { reason: err?.message || "Unknown" });
+    }
+  };
+
   // 3. POST /api/companies/:id/zimra/transact - TransactM
   app.post("/api/companies/:id/zimra/transact", requireAuthOrApiKey, apiLogger, async (req, res) => {
+    let finished: (() => void) | undefined;
     try {
       const companyId = req.params.id ? Number(req.params.id) : (req as any).apiKeyCompanyId;
       const company = await storage.getCompany(companyId);
@@ -6936,6 +6949,8 @@ export async function registerRoutes(
       // Idempotency: reprinting a document resends the same INVOICENUMBER. The
       // sale must only ever be fiscalised once, so hand back the receipt that
       // already exists instead of creating a second one.
+      // The same document sent twice at once: the second waits and gets the first one's receipt.
+      finished = await takeTurn(`outside-invoice:${companyId}:${requestedNumber}`);
       const existingInvoice = (await storage.getInvoices(companyId))
         .find((inv: any) => inv.invoiceNumber === requestedNumber || inv.externalRef === requestedNumber);
       if (existingInvoice) {
@@ -7145,6 +7160,8 @@ export async function registerRoutes(
         lastFiscalHash: receiptData.hash
       });
 
+      await postOutsideInvoice(companyId, invoice.id);
+
       const response = formatRevMaxResponse("1", "Upload Success - Transacted to Card", {
         receipt: receiptData,
         qrCode: receiptData.qrCode,
@@ -7158,11 +7175,14 @@ export async function registerRoutes(
       console.error("TransactM Error:", err.stack || err);
       const company = await storage.getCompany(Number(req.params.id));
       res.status(500).json(formatRevMaxResponse("0", `Transaction error: ${err.message}`, {}, company || undefined));
+    } finally {
+      finished?.();
     }
   });
 
   // 4. POST /api/companies/:id/zimra/transact-ext - TransactMExt
   app.post("/api/companies/:id/zimra/transact-ext", requireAuthOrApiKey, apiLogger, async (req, res) => {
+    let finished: (() => void) | undefined;
     try {
       const companyId = req.params.id ? Number(req.params.id) : (req as any).apiKeyCompanyId;
       const company = await storage.getCompany(companyId);
@@ -7206,6 +7226,8 @@ export async function registerRoutes(
       const requestedNumber = String(InvoiceNumber).trim();
 
       // Idempotency: the same document must never be fiscalised twice.
+      // The same document sent twice at once: the second waits and gets the first one's receipt.
+      finished = await takeTurn(`outside-invoice:${companyId}:${requestedNumber}`);
       const existingExtInvoice = (await storage.getInvoices(companyId))
         .find((inv: any) => inv.invoiceNumber === requestedNumber || inv.externalRef === requestedNumber);
       if (existingExtInvoice) {
@@ -7410,6 +7432,8 @@ export async function registerRoutes(
         lastFiscalHash: receiptData.hash
       });
 
+      await postOutsideInvoice(companyId, invoice.id);
+
       const response = formatRevMaxResponse("1", "Upload Success - Transacted to Card", {
         receipt: receiptData,
         qrCode: receiptData.qrCode,
@@ -7422,6 +7446,8 @@ export async function registerRoutes(
       console.error("TransactMExt Error:", err);
       const company = await storage.getCompany(Number(req.params.id));
       res.status(500).json(formatRevMaxResponse("0", `Transaction error: ${err.message}`, {}, company || undefined));
+    } finally {
+      finished?.();
     }
   });
 

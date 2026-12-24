@@ -2696,122 +2696,10 @@ export class DatabaseStorage implements IStorage {
         product: r.product || undefined
       }));
 
-      // --- LEDGER POSTING ---
-      const total = Number(invoice.total);
-      const taxAmount = Number(invoice.taxAmount);
-      const totalCogs = fullItems.reduce((sum: number, item: any) => sum + Number(item.cogsAmount || 0), 0);
-
-      const isCreditNote = invoice.transactionType === 'CreditNote';
-      const description = `${isCreditNote ? 'Credit Note' : 'Invoice'} ${invoice.invoiceNumber}`;
-      const arAccountCode = await this.getSystemAccountCode(invoice.companyId, "accountsReceivableCode", tx);
-      const isImmediateSale = invoice.isPos && invoice.paymentMethod !== "CREDIT";
-      // Agency fee invoices park the fee in deferred revenue until handover;
-      // normal invoices recognise sales revenue immediately.
-      const salesAccountCode = revenueAccountCodeOverride
-        || await this.getSystemAccountCode(invoice.companyId, "salesRevenueAccountCode", tx);
-      const vatOutputAccountCode = await this.getSystemAccountCode(invoice.companyId, "vatOutputAccountCode", tx);
-      const cogsAccountCode = await this.getSystemAccountCode(invoice.companyId, "cogsAccountCode", tx);
-      const inventoryAccountCode = await this.getSystemAccountCode(invoice.companyId, "inventoryAccountCode", tx);
-      const ledgerTotal = this.roundMoney(total);
-      const ledgerTaxAmount = this.roundMoney(taxAmount);
-      const ledgerSubtotal = this.roundMoney(ledgerTotal - ledgerTaxAmount);
-
-      const settlementType = isCreditNote ? "CREDIT" : "DEBIT";
-      const settlementLines = [];
-      if (isImmediateSale) {
-        const bankTender = invoice.paymentMethod === "SPLIT" && Array.isArray(invoice.splitPayments)
-          ? invoice.splitPayments.reduce((sum, tender: { method: string; amount: number } | null) => {
-            const amount = Number(tender?.amount);
-            return isPosBankPayment(tender?.method) && Number.isFinite(amount) && amount > 0 ? sum + amount : sum;
-          }, 0)
-          : (isPosBankPayment(invoice.paymentMethod) ? ledgerTotal : 0);
-        const bankAmount = Math.min(ledgerTotal, this.roundMoney(bankTender));
-        const cashAmount = this.roundMoney(ledgerTotal - bankAmount);
-        if (bankAmount > 0) {
-          const accountCode = await this.getSystemAccountCode(invoice.companyId, "posBankAccountCode", tx);
-          settlementLines.push({ accountCode, type: settlementType, amount: bankAmount });
-        }
-        if (cashAmount > 0) {
-          const accountCode = await this.getSystemAccountCode(invoice.companyId, "cashAccountCode", tx);
-          settlementLines.push({ accountCode, type: settlementType, amount: cashAmount });
-        }
-      } else {
-        settlementLines.push({ accountCode: arAccountCode, type: settlementType, amount: ledgerTotal });
-      }
-      const postLines: any[] = [
-        ...settlementLines,
-        { accountCode: vatOutputAccountCode, type: isCreditNote ? "DEBIT" : "CREDIT", amount: ledgerTaxAmount },
-      ];
-
-      // PARTNERSHIP REVENUE SPLIT
-      if (data.agencyDisbursements) {
-        const disbursements = this.roundMoney(data.agencyDisbursements.amount);
-        postLines.push(
-          { accountCode: salesAccountCode, type: "CREDIT", amount: this.roundMoney(ledgerSubtotal - disbursements) },
-          { accountCode: data.agencyDisbursements.accountCode, type: "CREDIT", amount: disbursements },
-        );
-      } else if (invoice.partnerShareAmount && Number(invoice.partnerShareAmount) > 0) {
-        const partnerShare = this.roundMoney(Number(invoice.partnerShareAmount));
-        const issuerShare = this.roundMoney(ledgerSubtotal - partnerShare);
-        const rawPartnerAccount = await this.getSystemAccountCode(invoice.companyId, "partnerPayableAccountCode", tx).catch(() => null);
-        const apAccountCode = await this.getSystemAccountCode(invoice.companyId, "accountsPayableCode", tx);
-        const partnerPayableAccountCode = rawPartnerAccount || apAccountCode; // Default liability account if not mapped
-        
-        if (issuerShare > 0) {
-          postLines.push({ accountCode: salesAccountCode, type: isCreditNote ? "DEBIT" : "CREDIT", amount: issuerShare });
-        }
-        if (partnerShare > 0) {
-          postLines.push({ accountCode: partnerPayableAccountCode, type: isCreditNote ? "DEBIT" : "CREDIT", amount: partnerShare });
-        }
-      } else {
-        // Standard full revenue recognition
-        postLines.push({ accountCode: salesAccountCode, type: isCreditNote ? "DEBIT" : "CREDIT", amount: ledgerSubtotal });
-      }
-
-      // Carry the invoice's department/cost centre onto every analytical GL
-      // line so departmental P&L and cost-centre reports reconcile to source.
-      const invoiceAnalytics = {
-        departmentId: (invoice as any).departmentId ?? undefined,
-        costCenterId: (invoice as any).costCenterId ?? undefined,
-      };
-      const validPostLines = postLines
-        .filter((line) => Number(line.amount) > 0)
-        .map((line) => ({ ...line, ...invoiceAnalytics }));
-      if (validPostLines.length >= 2) {
-        const invoiceCurrency = invoice.currency || "USD";
-        const parsedRate = Number(invoice.exchangeRate || 1);
-        const invoiceExchangeRate = Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : 1;
-        await this.postToLedger(invoice.companyId, {
-          entryDate: invoice.issueDate || new Date(),
-          description,
-          referenceType: "INVOICE",
-          referenceId: invoice.id.toString(),
-          branchId: invoice.branchId ?? undefined,
-          currency: invoiceCurrency,
-          exchangeRate: invoiceExchangeRate,
-          ...(data.agencyDisbursements ? {
-            postingKey: data.agencyDisbursements.postingKey,
-          } : {}),
-          createdBy: invoice.createdBy || undefined,
-          lines: data.agencyDisbursements ? validPostLines : documentLines(validPostLines, invoiceExchangeRate)
-        }, tx);
-      }
-
-      if (totalCogs > 0) {
-        await this.postToLedger(invoice.companyId, {
-          entryDate: invoice.issueDate || new Date(),
-          description: `COGS for ${description}`,
-          currency: baseCurrencyOf((await tx.select({ currency: companies.currency, country: companies.country }).from(companies).where(eq(companies.id, invoice.companyId)))[0]),
-          referenceType: "INVOICE",
-          referenceId: invoice.id.toString(),
-          branchId: invoice.branchId ?? undefined,
-          createdBy: invoice.createdBy || undefined,
-          lines: [
-            { accountCode: cogsAccountCode, type: isCreditNote ? "CREDIT" : "DEBIT", amount: totalCogs, ...invoiceAnalytics },
-            { accountCode: inventoryAccountCode, type: isCreditNote ? "DEBIT" : "CREDIT", amount: totalCogs, ...invoiceAnalytics },
-          ]
-        }, tx);
-      }
+      await this.postInvoiceJournal(invoice, fullItems, tx, {
+        revenueAccountCode: revenueAccountCodeOverride,
+        agencyDisbursements: data.agencyDisbursements,
+      });
 
       return {
         ...invoice,
@@ -2826,6 +2714,158 @@ export class DatabaseStorage implements IStorage {
       } as Invoice;
     };
     return providedTx ? await execute(providedTx) : await transactionWithRetry(execute);
+  }
+
+  /** Writes the accounting entries for an invoice. The caller makes sure there are none yet. */
+  private async postInvoiceJournal(invoice: any, lines: any[], tx: any, options: {
+    revenueAccountCode?: string | null;
+    agencyDisbursements?: { accountCode: string; amount: number; postingKey: string };
+  } = {}): Promise<void> {
+    const totalCogs = lines.reduce((sum: number, item: any) => sum + Number(item.cogsAmount || 0), 0);
+
+    const isCreditNote = invoice.transactionType === 'CreditNote';
+    // Outside systems send credit notes as negative amounts; the side of the entry already says so.
+    const signed = (value: unknown) => isCreditNote ? Math.abs(Number(value)) : Number(value);
+    const total = signed(invoice.total);
+    const taxAmount = signed(invoice.taxAmount);
+    const description = `${isCreditNote ? 'Credit Note' : 'Invoice'} ${invoice.invoiceNumber}`;
+    const arAccountCode = await this.getSystemAccountCode(invoice.companyId, "accountsReceivableCode", tx);
+    const isImmediateSale = invoice.isPos && invoice.paymentMethod !== "CREDIT";
+    // Agency fee invoices park the fee in deferred revenue until handover;
+    // normal invoices recognise sales revenue immediately.
+    const salesAccountCode = options.revenueAccountCode
+      || await this.getSystemAccountCode(invoice.companyId, "salesRevenueAccountCode", tx);
+    const vatOutputAccountCode = await this.getSystemAccountCode(invoice.companyId, "vatOutputAccountCode", tx);
+    const cogsAccountCode = await this.getSystemAccountCode(invoice.companyId, "cogsAccountCode", tx);
+    const inventoryAccountCode = await this.getSystemAccountCode(invoice.companyId, "inventoryAccountCode", tx);
+    const ledgerTotal = this.roundMoney(total);
+    const ledgerTaxAmount = this.roundMoney(taxAmount);
+    const ledgerSubtotal = this.roundMoney(ledgerTotal - ledgerTaxAmount);
+
+    const settlementType = isCreditNote ? "CREDIT" : "DEBIT";
+    const settlementLines = [];
+    if (isImmediateSale) {
+      const bankTender = invoice.paymentMethod === "SPLIT" && Array.isArray(invoice.splitPayments)
+        ? invoice.splitPayments.reduce((sum: number, tender: { method: string; amount: number } | null) => {
+          const amount = Number(tender?.amount);
+          return isPosBankPayment(tender?.method) && Number.isFinite(amount) && amount > 0 ? sum + amount : sum;
+        }, 0)
+        : (isPosBankPayment(invoice.paymentMethod) ? ledgerTotal : 0);
+      const bankAmount = Math.min(ledgerTotal, this.roundMoney(bankTender));
+      const cashAmount = this.roundMoney(ledgerTotal - bankAmount);
+      if (bankAmount > 0) {
+        const accountCode = await this.getSystemAccountCode(invoice.companyId, "posBankAccountCode", tx);
+        settlementLines.push({ accountCode, type: settlementType, amount: bankAmount });
+      }
+      if (cashAmount > 0) {
+        const accountCode = await this.getSystemAccountCode(invoice.companyId, "cashAccountCode", tx);
+        settlementLines.push({ accountCode, type: settlementType, amount: cashAmount });
+      }
+    } else {
+      settlementLines.push({ accountCode: arAccountCode, type: settlementType, amount: ledgerTotal });
+    }
+    const postLines: any[] = [
+      ...settlementLines,
+      { accountCode: vatOutputAccountCode, type: isCreditNote ? "DEBIT" : "CREDIT", amount: ledgerTaxAmount },
+    ];
+
+    // PARTNERSHIP REVENUE SPLIT
+    if (options.agencyDisbursements) {
+      const disbursements = this.roundMoney(options.agencyDisbursements.amount);
+      postLines.push(
+        { accountCode: salesAccountCode, type: "CREDIT", amount: this.roundMoney(ledgerSubtotal - disbursements) },
+        { accountCode: options.agencyDisbursements.accountCode, type: "CREDIT", amount: disbursements },
+      );
+    } else if (invoice.partnerShareAmount && Number(invoice.partnerShareAmount) > 0) {
+      const partnerShare = this.roundMoney(Number(invoice.partnerShareAmount));
+      const issuerShare = this.roundMoney(ledgerSubtotal - partnerShare);
+      const rawPartnerAccount = await this.getSystemAccountCode(invoice.companyId, "partnerPayableAccountCode", tx).catch(() => null);
+      const apAccountCode = await this.getSystemAccountCode(invoice.companyId, "accountsPayableCode", tx);
+      const partnerPayableAccountCode = rawPartnerAccount || apAccountCode; // Default liability account if not mapped
+      
+      if (issuerShare > 0) {
+        postLines.push({ accountCode: salesAccountCode, type: isCreditNote ? "DEBIT" : "CREDIT", amount: issuerShare });
+      }
+      if (partnerShare > 0) {
+        postLines.push({ accountCode: partnerPayableAccountCode, type: isCreditNote ? "DEBIT" : "CREDIT", amount: partnerShare });
+      }
+    } else {
+      // Standard full revenue recognition
+      postLines.push({ accountCode: salesAccountCode, type: isCreditNote ? "DEBIT" : "CREDIT", amount: ledgerSubtotal });
+    }
+
+    // Carry the invoice's department/cost centre onto every analytical GL
+    // line so departmental P&L and cost-centre reports reconcile to source.
+    const invoiceAnalytics = {
+      departmentId: (invoice as any).departmentId ?? undefined,
+      costCenterId: (invoice as any).costCenterId ?? undefined,
+    };
+    const validPostLines = postLines
+      .filter((line) => Number(line.amount) > 0)
+      .map((line) => ({ ...line, ...invoiceAnalytics }));
+    if (validPostLines.length >= 2) {
+      const invoiceCurrency = invoice.currency || "USD";
+      const parsedRate = Number(invoice.exchangeRate || 1);
+      const invoiceExchangeRate = Number.isFinite(parsedRate) && parsedRate > 0 ? parsedRate : 1;
+      await this.postToLedger(invoice.companyId, {
+        entryDate: invoice.issueDate || new Date(),
+        description,
+        referenceType: "INVOICE",
+        referenceId: invoice.id.toString(),
+        branchId: invoice.branchId ?? undefined,
+        currency: invoiceCurrency,
+        exchangeRate: invoiceExchangeRate,
+        ...(options.agencyDisbursements ? {
+          postingKey: options.agencyDisbursements.postingKey,
+        } : {}),
+        createdBy: invoice.createdBy || undefined,
+        lines: options.agencyDisbursements ? validPostLines : documentLines(validPostLines, invoiceExchangeRate)
+      }, tx);
+    }
+
+    if (totalCogs > 0) {
+      await this.postToLedger(invoice.companyId, {
+        entryDate: invoice.issueDate || new Date(),
+        description: `COGS for ${description}`,
+        currency: baseCurrencyOf((await tx.select({ currency: companies.currency, country: companies.country }).from(companies).where(eq(companies.id, invoice.companyId)))[0]),
+        referenceType: "INVOICE",
+        referenceId: invoice.id.toString(),
+        branchId: invoice.branchId ?? undefined,
+        createdBy: invoice.createdBy || undefined,
+        lines: [
+          { accountCode: cogsAccountCode, type: isCreditNote ? "CREDIT" : "DEBIT", amount: totalCogs, ...invoiceAnalytics },
+          { accountCode: inventoryAccountCode, type: isCreditNote ? "DEBIT" : "CREDIT", amount: totalCogs, ...invoiceAnalytics },
+        ]
+      }, tx);
+    }
+  }
+
+  /**
+   * Puts an issued invoice into the accounts if it is not there yet, for documents that are
+   * issued by the revenue authority's answer rather than by createInvoice. Stock is not moved.
+   * Returns false when there was nothing to do.
+   */
+  async postIssuedInvoice(companyId: number, invoiceId: number): Promise<boolean> {
+    return await transactionWithRetry(async (tx: any) => {
+      const [saved] = await tx.select().from(invoices)
+        .where(and(eq(invoices.id, invoiceId), eq(invoices.companyId, companyId))).for("update");
+      if (!saved || !["issued", "partial", "paid", "overdue"].includes(String(saved.status).toLowerCase())) return false;
+      const [posted] = await tx.select({ id: journalEntries.id }).from(journalEntries).where(and(
+        eq(journalEntries.companyId, companyId),
+        eq(journalEntries.referenceType, "INVOICE"),
+        eq(journalEntries.referenceId, String(invoiceId)),
+        ne(journalEntries.status, "VOID"),
+      )).limit(1);
+      if (posted) return false;
+      // Outside systems do not send a rate, so a foreign amount would be posted one for one.
+      if (Number(saved.exchangeRate || 1) === 1) {
+        saved.exchangeRate = String(await documentRate(tx, companyId, saved.currency || "USD"));
+        await tx.update(invoices).set({ exchangeRate: saved.exchangeRate }).where(eq(invoices.id, invoiceId));
+      }
+      const lines = await tx.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, invoiceId));
+      await this.postInvoiceJournal(saved, lines, tx);
+      return true;
+    });
   }
 
   async updateInvoice(id: number, data: Partial<InsertInvoice> & { items?: any[] }): Promise<Invoice> {

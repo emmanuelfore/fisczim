@@ -907,7 +907,7 @@ export async function registerRoutes(
     return Number(stock?.stockLevel || 0);
   };
 
-  const { adjustLocationStock: adjustStockAtInventoryLocation, lockProducts, ensureCompanyInventoryLocations } = await import("./lib/location-stock.js");
+  const { adjustLocationStock: adjustStockAtInventoryLocation, lockProducts, ensureCompanyInventoryLocations, resolveReceivingLocation, followLocationStock } = await import("./lib/location-stock.js");
 
   const ensureTransitLocation = async (tx: any, companyId: number) => {
     let [location] = await tx
@@ -4861,9 +4861,11 @@ export async function registerRoutes(
         const short = inputLines.find((line) => line.quantity > getAvailableStock(line.productId));
         if (short) throw new Error(`Insufficient input stock for ${productMap.get(short.productId)?.name || "selected product"}. Available: ${getAvailableStock(short.productId)}`);
 
+        const location = await resolveReceivingLocation(tx, companyId, branchId);
         const updateStock = async (productId: number, delta: number) => {
           const product = productMap.get(productId)!;
           const currentGlobal = Number(product.stockLevel || 0);
+          await followLocationStock(tx, productId, delta, branchId ? Number(branchStockMap.get(productId)?.stockLevel || 0) : currentGlobal, location);
           const nextGlobal = currentGlobal + delta;
           await tx
             .update(products)
@@ -4905,6 +4907,7 @@ export async function registerRoutes(
             companyId,
             branchId: branchId || null,
             productId: line.productId,
+            locationId: location.id,
             type: "PRODUCTION_OUT",
             quantity: (-line.quantity).toString(),
             unitCost: unitCost.toString(),
@@ -4937,6 +4940,7 @@ export async function registerRoutes(
             companyId,
             branchId: branchId || null,
             productId: line.productId,
+            locationId: location.id,
             type: "PRODUCTION_IN",
             quantity: line.quantity.toString(),
             unitCost: unitCost.toFixed(4),

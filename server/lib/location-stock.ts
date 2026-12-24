@@ -194,6 +194,31 @@ export async function lockProducts(tx: any, companyId: number, productIds: Itera
   return (rows as { id: number }[]).map((row) => row.id);
 }
 
+/**
+ * For stock changes that have already updated the product's own total: brings the location along,
+ * so that the next sale, which adds the locations up again, does not undo the change.
+ * A product with no stock record at the location starts from `before`.
+ */
+export async function followLocationStock(
+  tx: any,
+  productId: number,
+  quantityDelta: number,
+  before: number,
+  location: { id: number },
+) {
+  const started = (before + quantityDelta).toString();
+  await tx.insert(inventoryLocationStocks)
+    .values({ locationId: location.id, productId, stockLevel: started, reservedQuantity: "0", availableQuantity: started })
+    .onConflictDoUpdate({
+      target: [inventoryLocationStocks.locationId, inventoryLocationStocks.productId],
+      set: {
+        stockLevel: sql`${inventoryLocationStocks.stockLevel} + ${quantityDelta}::numeric`,
+        availableQuantity: sql`${inventoryLocationStocks.stockLevel} + ${quantityDelta}::numeric - ${inventoryLocationStocks.reservedQuantity}`,
+        updatedAt: new Date(),
+      },
+    });
+}
+
 export async function adjustLocationStock(
   tx: any,
   productId: number,

@@ -279,6 +279,17 @@ describe.skipIf(!enabled)("company integrity on a real database", () => {
       expect(res.body.message).toMatch(/Insufficient stock/);
     });
 
+    test("produced stock is still there after the next sale", async () => {
+      const [milkBefore, teaBefore] = [await stockOf(milk), await stockOf(tea)];
+      const run = await call(owner, "POST", at("/production-runs"), {
+        inputs: [{ productId: milk.id, quantity: 4 }], outputs: [{ productId: tea.id, quantity: 30 }],
+      });
+      expect(run.status, JSON.stringify(run.body)).toBe(201);
+      await create(invoice([line(tea, 1), line(milk, 1)]));
+      expect(await stockOf(tea)).toBe(teaBefore + 29);
+      expect(await stockOf(milk)).toBe(milkBefore - 5);
+    });
+
     test("the dashboard deducts what has been paid from what is pending", async () => {
       const { pendingAmount: before } = await storage.getCompanyStats(company.id);
       const issued = await create(invoice([line(tea, 2)]));

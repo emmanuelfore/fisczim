@@ -27,7 +27,7 @@ vi.mock("../auth.js", () => ({
 }));
 
 describe.skipIf(!enabled)("invoices from outside software", () => {
-  let server: Server, base = "", db: any, storage: any, schema: any, sql: any, company: any, send: any;
+  let server: Server, base = "", db: any, storage: any, schema: any, sql: any, company: any, send: any, sendNote: any;
   const owner = crypto.randomUUID(), suffix = String(Date.now()).slice(-7);
   let receipt = 0;
 
@@ -65,11 +65,23 @@ describe.skipIf(!enabled)("invoices from outside software", () => {
     ({ storage } = await import("../storage.js"));
     const { ZimraDevice } = await import("../zimra.js");
     send = vi.spyOn(ZimraDevice.prototype, "fiscalizeInvoice");
+    sendNote = vi.spyOn(ZimraDevice.prototype, "submitReceipt").mockImplementation(async () => {
+      receipt++;
+      return { response: { receiptID: receipt }, signature: "c2ln", hash: `HASH-${receipt}`, verificationCode: "V", synced: true } as any;
+    });
+    vi.spyOn(ZimraDevice.prototype, "getConfig").mockResolvedValue({
+      qrUrl: "https://qr.test", applicableTaxes: [{ taxID: 3, taxPercent: 15.5, taxName: "Standard rated 15.5%" }, { taxID: 2, taxPercent: 0, taxName: "Zero rated 0%" }],
+    } as any);
+    vi.spyOn(ZimraDevice.prototype, "getStatus").mockImplementation(async () => ({
+      fiscalDayStatus: "FiscalDayOpened", lastFiscalDayNo: 1, lastReceiptGlobalNo: receipt,
+    }) as any);
     await db.insert(schema.users).values({ id: owner, email: `${owner}@example.test`, password: "x", name: "Test" } as any);
     company = await storage.createCompany({
       name: `Outside ${suffix}`, address: "1 Test St", city: "Harare", phone: "0", email: "qa@example.test", vatNumber: "220000000",
     }, owner);
-    await storage.updateCompany(company.id, { fdmsDeviceId: "1", fdmsDeviceSerialNo: "QA", zimraEnvironment: "test" } as any);
+    await storage.updateCompany(company.id, { fdmsDeviceId: "1", fdmsDeviceSerialNo: "QA", zimraEnvironment: "test", vatRegistered: true, tin: `200${suffix}`,
+      zimraPrivateKey: "KEY", zimraCertificate: "CERT", fiscalDayOpen: true, currentFiscalDayNo: 1, fiscalDayOpenedAt: new Date(Date.now() - 3_600_000),
+    } as any);
     const { registerRoutes } = await import("../routes.js");
     const app = express();
     app.use(express.json());
@@ -123,6 +135,36 @@ describe.skipIf(!enabled)("invoices from outside software", () => {
     const rows = await entries("OUT-CN");
     expect(rows.filter((r) => r.type === "DEBIT").map((r) => r.amount).sort((x, y) => x - y)).toEqual([15.5, 100]);
     expect(sum(rows, "CREDIT")).toBeCloseTo(115.5, 2);
+  });
+
+  const credit = (number: string, extra: any = {}) => transact(number, {
+    INVOICEFLAG: "02", INVOICEAMOUNT: "-115.50", INVOICETAXAMOUNT: "-15.50", ORIGINALINVOICENUMBER: "OUT-20", INVOICECOMMENT: "Goods returned",
+    ITEMSXML: "<ITEMS><ITEM><ITEMNAME1>Widget</ITEMNAME1><QTY>-1</QTY><PRICE>115.50</PRICE><AMT>-115.50</AMT><TAXR>15.5</TAXR></ITEM></ITEMS>", ...extra,
+  });
+
+  test("a credit note names its original, is sent like one made here, and reverses the sale", async () => {
+    expect((await transact("OUT-20")).body.Code).toBe("1");
+    const res = await credit("OUT-CN20");
+    expect(res.body.Code, JSON.stringify(res.body)).toBe("1");
+    expect(sendNote).toHaveBeenCalledTimes(1);
+    const sent = sendNote.mock.calls[0][0];
+    expect(sent).toMatchObject({ receiptType: "CreditNote", invoiceNo: "OUT-CN20", receiptNotes: "Goods returned", receiptTotal: -115.5 });
+    expect(sent.creditDebitNote).toMatchObject({ deviceID: 1, fiscalDayNo: 1, receiptGlobalNo: expect.any(Number) });
+    expect(sent.receiptLines[0].receiptLineQuantity).toBe(1);
+    expect(sum(await entries("OUT-CN20"), "CREDIT")).toBeCloseTo(115.5, 2);
+
+    const again = await credit("OUT-CN20");
+    expect(again.body.Code).toBe("1");
+    expect((await credit("OUT-CN21")).body.Code).toBe("0"); // the invoice is already fully credited
+    expect(sendNote).toHaveBeenCalledTimes(1);
+  });
+
+  test("a credit note that does not say what it reverses is refused and not saved", async () => {
+    for (const extra of [{ ORIGINALINVOICENUMBER: "" }, { ORIGINALINVOICENUMBER: "", INVOICECOMMENT: "" }, { INVOICECOMMENT: "" }, { ORIGINALINVOICENUMBER: "NOPE" }]) {
+      const res = await credit("OUT-CN22", extra);
+      expect(res.status, JSON.stringify(res.body)).toBe(422);
+    }
+    expect(await saved("OUT-CN22")).toEqual([]);
   });
 
   test("another company's invoice cannot be posted", async () => {

@@ -6908,6 +6908,55 @@ export async function registerRoutes(
     }
   };
 
+  const isNote = (invoiceData: any) => ["CreditNote", "DebitNote"].includes(invoiceData.transactionType);
+
+  // Credit and debit notes are saved the way the ones made here are: positive amounts, linked to
+  // the invoice they correct. The original has to be named, because guessing is not safe when a
+  // customer buys the same item more than once. Returns what is missing, if anything.
+  const prepareOutsideNote = async (invoiceData: any): Promise<string | undefined> => {
+    if (!isNote(invoiceData)) return;
+    const kind = invoiceData.transactionType === "CreditNote" ? "credit note" : "debit note";
+    const number = String(invoiceData.originalInvoiceNumber || "").trim();
+    const missingReason = getAdjustmentNoteReasonError(invoiceData.transactionType, invoiceData.notes);
+    if (!number) {
+      return `This ${kind} does not say which invoice it corrects${missingReason ? " or why" : ""}. ` +
+        `Open the original invoice in FiscalStack and create the ${kind} there, or send the original invoice number and a reason.`;
+    }
+    if (missingReason) return missingReason;
+    const [original] = await db.select().from(invoices).where(and(
+      eq(invoices.companyId, invoiceData.companyId),
+      eq(invoices.transactionType, "FiscalInvoice"),
+      ne(invoices.status, "draft"),
+      or(eq(invoices.invoiceNumber, number), eq(invoices.externalRef, number)),
+    )).orderBy(desc(invoices.id)).limit(1);
+    if (!original) return `The original invoice ${number} was not found.`;
+    if (!original.fiscalCode) return `The original invoice ${number} has no fiscal receipt yet.`;
+    for (const field of ["total", "subtotal", "taxAmount"]) invoiceData[field] = Math.abs(invoiceData[field]);
+    for (const item of invoiceData.items) {
+      for (const field of ["quantity", "unitPrice", "lineTotal"]) item[field] = String(Math.abs(Number(item[field])));
+    }
+    Object.assign(invoiceData, { relatedInvoiceId: original.id, customerId: original.customerId, exchangeRate: original.exchangeRate });
+  };
+
+  // From here a note is an ordinary one: issued into the accounts, then sent by the same code.
+  const finishOutsideNote = async (res: any, company: any, invoiceData: any, draft: any) => {
+    const issued = await storage.createInvoice({ ...invoiceData, invoiceNumber: draft.invoiceNumber, status: "issued" }, undefined, draft.id);
+    await processInvoiceFiscalization(issued.id, company.id);
+    const sent = await storage.getInvoice(issued.id);
+    if (!sent?.fiscalCode) {
+      return res.status(502).json(formatRevMaxResponse("0", `${draft.invoiceNumber} is saved in FiscalStack but has no fiscal receipt yet.`, {}, company));
+    }
+    res.json(formatRevMaxResponse("1", "Upload Success - Transacted to Card", {
+      receipt: {
+        hash: sent.fiscalCode, qrCode: sent.qrCodeData, verificationCode: sent.verificationCode,
+        receiptGlobalNo: sent.receiptGlobalNo, receiptCounter: sent.receiptCounter,
+      },
+      qrCode: sent.qrCodeData,
+      verificationCode: sent.verificationCode,
+      validationErrors: sent.validationErrors?.length ? sent.validationErrors : undefined,
+    }, company));
+  };
+
   // 3. POST /api/companies/:id/zimra/transact - TransactM
   app.post("/api/companies/:id/zimra/transact", requireAuthOrApiKey, apiLogger, async (req, res) => {
     let finished: (() => void) | undefined;
@@ -7084,8 +7133,8 @@ export async function registerRoutes(
         items: parsedItems
       };
 
-      const reasonError = getAdjustmentNoteReasonError(invoiceData.transactionType, invoiceData.notes);
-      if (reasonError) return res.status(422).json(formatRevMaxResponse("0", reasonError, {}, company));
+      const noteError = await prepareOutsideNote(invoiceData);
+      if (noteError) return res.status(422).json(formatRevMaxResponse("0", noteError, {}, company));
 
       let invoice = await storage.createInvoice(invoiceData);
 
@@ -7110,6 +7159,8 @@ export async function registerRoutes(
       if (!await ensureSubscription(company, res)) return;
 
       // Get invoice details for fiscalization
+      if (isNote(invoiceData)) return await finishOutsideNote(res, company, invoiceData, invoice);
+
       const fullInvoice = await storage.getInvoice(invoice.id);
       if (!fullInvoice) {
         throw new Error("Failed to retrieve created invoice");
@@ -7360,8 +7411,8 @@ export async function registerRoutes(
         items: parsedItems
       };
 
-      const reasonError = getAdjustmentNoteReasonError(invoiceData.transactionType, invoiceData.notes);
-      if (reasonError) return res.status(422).json(formatRevMaxResponse("0", reasonError, {}, company));
+      const noteError = await prepareOutsideNote(invoiceData);
+      if (noteError) return res.status(422).json(formatRevMaxResponse("0", noteError, {}, company));
 
       let invoice = await storage.createInvoice(invoiceData);
 
@@ -7382,6 +7433,8 @@ export async function registerRoutes(
 
       // 1. Subscription Check
       if (!await ensureSubscription(company, res)) return;
+
+      if (isNote(invoiceData)) return await finishOutsideNote(res, company, invoiceData, invoice);
 
       const fullInvoice = await storage.getInvoiceWithItems(invoice.id);
       if (!fullInvoice) {

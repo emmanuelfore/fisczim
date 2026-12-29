@@ -56,7 +56,8 @@ function gateway(deviceId: string, endpoint: string, data: any) {
     ], qrUrl: "https://fdmstest.zimra.co.zw" };
   }
   if (endpoint === "GetStatus") {
-    return { fiscalDayStatus: device.open ? "FiscalDayOpened" : "FiscalDayClosed", lastFiscalDayNo: device.day, lastReceiptGlobalNo: device.global };
+    return { fiscalDayStatus: device.open ? "FiscalDayOpened" : "FiscalDayClosed", lastFiscalDayNo: device.day, lastReceiptGlobalNo: device.global,
+      ...(!device.open && device.manualQuantities ? { fiscalDayReconciliationMode: "Manual", fiscalDayDocumentQuantities: device.manualQuantities } : {}) };
   }
   if (endpoint === "OpenDay") {
     check(!device.open, "OPEN_TWICE");
@@ -141,7 +142,7 @@ describe.skipIf(!enabled)("till sales on a real database", () => {
       method,
       headers: { "Content-Type": "application/json", "X-Company-ID": String(company.id), ...(branchId ? { "X-Branch-ID": String(branchId) } : {}),
         ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) },
-      body: JSON.stringify(body),
+      body: method === "GET" ? undefined : JSON.stringify(body),
     });
     return { status: res.status, body: await res.json().catch(() => null) as any };
   };
@@ -330,6 +331,27 @@ describe.skipIf(!enabled)("till sales on a real database", () => {
     expect(deviceOf(companyDevice).closed).toHaveLength(1);
     expect(fdms.problems).toEqual([]);
   }, 40_000);
+
+  test("the day after a manual closure starts at receipt number 1", async () => {
+    // ZIMRA lists the closed day's receipt quantities only when it was closed by hand on its portal.
+    const device = deviceOf(companyDevice);
+    expect(device.open).toBe(false);
+    device.manualQuantities = [
+      { receiptType: "FiscalInvoice", receiptCurrency: "USD", receiptQuantity: 4, receiptTotalAmount: 10 },
+      { receiptType: "CreditNote", receiptCurrency: "USD", receiptQuantity: 1, receiptTotalAmount: -1 },
+    ];
+    try {
+      const status = await call("GET", `/api/companies/${company.id}/zimra/device-status`);
+      expect(status.status, JSON.stringify(status.body)).toBe(200);
+      expect((await storage.getCompany(company.id)).dailyReceiptCount).toBe(0);
+      await sell([[tea, 1]]);
+      await sell([[bread, 1]]);
+      expect(device.receipts.map((receipt: any) => receipt.receiptCounter)).toEqual([1, 2]);
+      expect(fdms.problems).toEqual([]);
+    } finally {
+      device.manualQuantities = undefined;
+    }
+  });
 
   test("order numbers do not repeat when sales are not fiscalized, even at once", async () => {
     // The same person cannot ring up two identical sales in one millisecond; that is a repeat.

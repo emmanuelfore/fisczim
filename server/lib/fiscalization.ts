@@ -714,19 +714,22 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
             // RCPT041: if ZIMRA still has the (stale) day open, close it and
             // reopen a fresh one before submitting.
             if (isStale && (statusStr === 'fiscaldayopened' || statusStr === 'fiscaldayclosefailed')) {
-                await autoCloseAndReopenDay('status sync staleness');
+                if (await autoCloseAndReopenDay('status sync staleness')) justOpened = true;
             }
 
             // 2. SYNC COUNTERS FROM ZIMRA
             const zimraGlobalNo = status.lastReceiptGlobalNo || 0;
-            let zimraDailyCount = status.lastReceiptCounter || 0;
+            // A day opened just now has no receipts yet. `status` was read before that and still
+            // describes the previous day: after a manual closure it carries that day's receipt
+            // quantities, which must not become the new day's starting number.
+            let zimraDailyCount = justOpened ? 0 : (status.lastReceiptCounter || 0);
 
-            if (zimraDailyCount === 0 && status.fiscalDayDocumentQuantities) {
+            if (!justOpened && zimraDailyCount === 0 && status.fiscalDayDocumentQuantities) {
                 zimraDailyCount = status.fiscalDayDocumentQuantities.reduce((sum: number, dq: any) => sum + (dq.receiptQuantity || 0), 0);
             }
 
             const activeStatusDayNo = fiscalState.currentFiscalDayNo || status.lastFiscalDayNo || 0;
-            if (zimraDailyCount === 0 && activeStatusDayNo && (statusStr === 'fiscaldayopened' || statusStr === 'fiscaldayclosefailed')) {
+            if (!justOpened && zimraDailyCount === 0 && activeStatusDayNo && (statusStr === 'fiscaldayopened' || statusStr === 'fiscaldayclosefailed')) {
                 const localDayInvoices = await storage.getInvoicesByFiscalDay(company.id, activeStatusDayNo, usesBranchFiscalState() ? activeBranch.id : undefined);
                 const localMaxReceiptCounter = localDayInvoices
                     .filter((inv: any) => inv.syncedWithFdms)

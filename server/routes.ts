@@ -6852,8 +6852,9 @@ export async function registerRoutes(
       // CloseFailed means the day did NOT close — it is still open on the gateway.
       const dayIsOpen = fiscalDayStatus === 'FiscalDayOpened' || fiscalDayStatus === 'FiscalDayCloseFailed';
 
-      let dailyCount = Number(status?.lastReceiptCounter || 0);
-      if (dailyCount === 0 && status?.fiscalDayDocumentQuantities) {
+      // Counts of a closed day must not carry over into the next one.
+      let dailyCount = dayIsOpen ? Number(status?.lastReceiptCounter || 0) : 0;
+      if (dailyCount === 0 && dayIsOpen && status?.fiscalDayDocumentQuantities) {
           dailyCount = status.fiscalDayDocumentQuantities.reduce((sum: number, dq: any) => sum + (dq.receiptQuantity || 0), 0);
       }
       if (dailyCount === 0 && status?.lastFiscalDayNo && dayIsOpen) {

@@ -423,6 +423,22 @@ export default function POSPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [productViewMode, setProductViewMode] = useState<"grid" | "list">("grid");
   const [cart, setCart] = useState<CartItem[]>([]);
+  // Reset transient checkout state when switching companies so products,
+  // customers, or drafts from the previous company can never leak into a sale.
+  const lastPosCompanyIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!companyId) return;
+    if (lastPosCompanyIdRef.current !== null && lastPosCompanyIdRef.current !== companyId) {
+      setCart([]);
+      setOrderDiscount(0);
+      setActiveDraftInvoiceId(undefined);
+      setSelectedTableId(undefined);
+      setPaidAmount("");
+      setSplitPayments([]);
+      setIsCheckoutOpen(false);
+    }
+    lastPosCompanyIdRef.current = companyId;
+  }, [companyId]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
   const [orderDiscount, setOrderDiscount] = useState<number>(0);
 

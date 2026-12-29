@@ -5,6 +5,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useCompanies } from "@/hooks/use-companies";
 import {
   LayoutDashboard,
+  LayoutGrid,
   FileText,
   ClipboardList,
   Users,
@@ -360,17 +361,6 @@ function WorkspaceShell({
         { icon: Wallet, label: "Commissions & Penalties", href: "/crm/commissions" },
       ],
     }] : []),
-    ...(isFeatureModuleEnabled(featureSettings, "vehicles") ? [{
-      icon: Car,
-      label: "Vehicle Imports",
-      children: [
-        { icon: Car, label: "Vehicles", href: "/vehicles" },
-        { icon: FileText, label: "Sales Agreements", href: "/vehicles/agreements" },
-        { icon: Calculator, label: "Costing", href: "/vehicles/costing" },
-        { icon: TrendingUp, label: "Profitability", href: "/vehicles/profitability" },
-        { icon: FileText, label: "Customer Statements", href: "/vehicles/statements" },
-      ],
-    }] : []),
     ...(isFeatureModuleEnabled(featureSettings, "inventory") ? [{
       icon: Package,
       label: "Inventory",
@@ -419,22 +409,23 @@ function WorkspaceShell({
         { icon: History, label: "Posting Audit Trail", href: "/accounting/audit-trail" },
       ],
     }] : []),
-    ...(restaurantModuleVisible
+    ...((isFeatureModuleEnabled(featureSettings, "vehicles") || restaurantModuleVisible)
       ? [{
-          icon: Utensils,
-          label: "Restaurant",
+          icon: LayoutGrid,
+          label: "Industry Apps",
           children: [
-            {
-              icon: LayoutDashboard,
-              label: "Live Orders",
-              href: "/restaurant/orders",
-            },
-            {
-              icon: MonitorCheck,
-              label: "Kitchen Display",
-              href: "/restaurant/kds",
-            },
-            { icon: Building2, label: "Floor Plan", href: "/restaurant/layout" },
+            ...(isFeatureModuleEnabled(featureSettings, "vehicles") ? [
+              { icon: Car, label: "Vehicle Imports", href: "/vehicles" },
+              { icon: FileText, label: "Vehicle Agreements", href: "/vehicles/agreements" },
+              { icon: Calculator, label: "Vehicle Costing", href: "/vehicles/costing" },
+              { icon: TrendingUp, label: "Vehicle Profitability", href: "/vehicles/profitability" },
+              { icon: FileText, label: "Vehicle Statements", href: "/vehicles/statements" },
+            ] : []),
+            ...(restaurantModuleVisible ? [
+              { icon: Utensils, label: "Restaurant Orders", href: "/restaurant/orders" },
+              { icon: MonitorCheck, label: "Kitchen Display", href: "/restaurant/kds" },
+              { icon: Building2, label: "Floor Plan", href: "/restaurant/layout" },
+            ] : []),
           ],
         }]
       : []),
@@ -572,6 +563,7 @@ function WorkspaceShell({
       ],
     },
     { icon: Users, label: "Staff", href: "/hr/employees" },
+    { icon: ClipboardCheck, label: "Staff registration", href: "/hr/employees/registration" },
     {
       icon: Users,
       label: "People",
@@ -583,10 +575,20 @@ function WorkspaceShell({
       ],
     },
     { icon: BarChart3, label: "Reports", children: [
-      { icon: BarChart3, label: "Report Library", href: "/hr/reports" },
-      { icon: FileSpreadsheet, label: "Report Builder", href: "/hr/reports/builder" },
-      { icon: FileText, label: "Statutory Returns", href: "/hr/reports/zimra" },
-      { icon: Coins, label: "Remittances", href: "/hr/reports/remittances" },
+      { icon: FileSpreadsheet, label: "Salary register", href: "/hr/reports" },
+      { icon: FileSpreadsheet, label: "Net pay schedule", href: "/hr/reports/net" },
+      { icon: FileSpreadsheet, label: "Deductions register", href: "/hr/reports/deductions" },
+      { icon: FileSpreadsheet, label: "Tax analysis", href: "/hr/reports/tax" },
+      { icon: FileSpreadsheet, label: "Employer cost", href: "/hr/reports/cost" },
+      { icon: FileSpreadsheet, label: "Year-to-date summary", href: "/hr/reports/ytd" },
+      { icon: FileSpreadsheet, label: "NSSA contributions", href: "/hr/reports/nssa" },
+      { icon: FileSpreadsheet, label: "Employee registration gaps", href: "/hr/reports/registrations" },
+      { icon: FileText, label: "P2 monthly return", href: "/hr/reports/p2" },
+      { icon: FileText, label: "ITF16 annual return", href: "/hr/reports/itf16" },
+      { icon: FileText, label: "P6 certificates", href: "/hr/reports/p6" },
+      { icon: FileText, label: "ZIMDEF and standards levy", href: "/hr/reports/zimdef" },
+      { icon: FileSpreadsheet, label: "Remittances", href: "/hr/reports/remittances" },
+      { icon: FileSpreadsheet, label: "Report builder", href: "/hr/reports/builder" },
     ] },
     { icon: Settings, label: "Payroll Setup", href: "/hr/setup" },
     { icon: UserCog, label: "User Management", href: "/team-settings" },

@@ -1,35 +1,6 @@
 const API_URL = import.meta.env.VITE_API_URL || '';
 
-// Helper: must check both the bridge and UA fallback (preload may not have injected yet)
-function shouldClearElectronSession(): boolean {
-  if (typeof window === 'undefined') return false;
-  if ((window as any).electronAPI?.clearSessionOnLaunch) return true;
-  // Fallback UA check for the narrow window before preload bridges
-  try {
-    return window.navigator.userAgent.toLowerCase().includes('electron/');
-  } catch {
-    return false;
-  }
-}
-
-// In Electron, always start unauthenticated so the POS login page is shown on every launch.
-// The offline IndexedDB cache (PIN credentials, products, customers) is preserved — ONLY user_cache is cleared.
-function clearElectronSessionSync() {
-  try {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('refresh_token');
-    localStorage.removeItem('auth_user');
-    // Marker checked by use-auth.ts to skip the IndexedDB user_cache on first query
-    sessionStorage.setItem('__electron_forced_logout', '1');
-  } catch (_e) {
-    // Ignore — storage may be unavailable in some edge cases
-  }
-  // IndexedDB is reserved for the POS offline flow and is not opened at app startup.
-}
-
-if (shouldClearElectronSession()) {
-  clearElectronSessionSync();
-}
+// Sessions persist across Electron launches until the user manually logs out.
 
 export interface AuthUser {
   id: string;
@@ -62,11 +33,6 @@ class AuthClient {
   private lastRefreshAt = 0;
 
   constructor() {
-    // If we detected a forced Electron logout but the bridge wasn't ready at module eval,
-    // re-run the sync clear now that the constructor runs after preload
-    if (shouldClearElectronSession()) {
-      clearElectronSessionSync();
-    }
     this.loadFromStorage();
     // Notify listeners asynchronously so subscribers registered after construction still get the event
     if (this.user) {

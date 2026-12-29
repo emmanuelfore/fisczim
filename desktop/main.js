@@ -19,7 +19,7 @@ log.info('[Main] App starting...');
 
 const { SerialPort } = require('serialport');
 
-const PROD_URL = 'https://fiscalstack.co.zw/pos-login';
+const PROD_URL = 'https://fiscalstack.co.zw/pos';
 const DEV_URL = 'http://localhost:5001/pos-login';
 
 // Manager PIN cache helpers (Task 8.1)

@@ -3,13 +3,14 @@ import { postManufacturingStock } from "../lib/manufacturingStock.js";
 import { inventoryTransactions, inventoryLocationStocks, branchStocks } from "../../shared/schema.js";
 import { bomSchema } from "../../shared/manufacturing.js";
 
-function transaction(product: any = { id: 3, costPrice: "5" }, location: any = { id: 8, branchId: 2 }) {
+function transaction(product: any = { id: 3, costPrice: "5" }, location: any = { id: 8, branchId: 2 }, stockRecord: any = null) {
   const writes: { table: any; value: any }[] = [];
   let selects = 0;
   const tx = {
     select: vi.fn(() => ({ from: () => ({ where: () => {
-      const rows = selects++ === 0 ? (product ? [product] : []) : (location ? [location] : []);
-      return Object.assign(Promise.resolve(rows), { for: () => Promise.resolve(rows) });
+      // In order: the product, the location, then its stock record.
+      const rows = [product, location, stockRecord][selects++] ? [[product, location, stockRecord][selects - 1]] : [];
+      return Object.assign(Promise.resolve(rows), { for: () => Promise.resolve(rows), orderBy: () => ({ limit: () => Promise.resolve(rows) }) });
     } }) })),
     insert: vi.fn((table: any) => ({ values: (value: any) => {
       writes.push({ table, value });
@@ -32,6 +33,12 @@ describe("manufacturing inventory postings", () => {
     expect(writes.find(w => w.table === inventoryLocationStocks)?.value.stockLevel).toBe(String(quantity));
     expect(writes.find(w => w.table === branchStocks)?.value.stockLevel).toBe(String(quantity));
     expect(tx.update).toHaveBeenCalledOnce();
+  });
+  it("adds to a stock record that is already there instead of making a second one", async () => {
+    const { tx, writes } = transaction(undefined, undefined, { id: 5 });
+    await postManufacturingStock(tx, movement);
+    expect(writes.some(w => w.table === inventoryLocationStocks)).toBe(false);
+    expect(tx.update).toHaveBeenCalledWith(inventoryLocationStocks);
   });
   it("posts to the ledger even without a warehouse", async () => {
     const { tx, writes } = transaction();

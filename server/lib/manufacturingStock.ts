@@ -1,5 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
-import { products, inventoryTransactions, inventoryLocations, inventoryLocationStocks, branchStocks } from "../../shared/schema.js";
+import { products, inventoryTransactions, inventoryLocations, branchStocks } from "../../shared/schema.js";
+import { followLocationStock } from "./location-stock.js";
 
 // Caller owns the transaction: ledger and stock balances must commit together.
 export async function postManufacturingStock(tx: any, movement: {
@@ -30,17 +31,7 @@ export async function postManufacturingStock(tx: any, movement: {
     notes: `Production run #${movement.productionRunId}`,
   });
   if (location) {
-    await tx.insert(inventoryLocationStocks).values({
-      locationId: location.id, productId: product.id, stockLevel: quantity,
-      availableQuantity: quantity, reservedQuantity: "0",
-    }).onConflictDoUpdate({
-      target: [inventoryLocationStocks.locationId, inventoryLocationStocks.productId],
-      set: {
-        stockLevel: sql`${inventoryLocationStocks.stockLevel} + ${quantity}::numeric`,
-        availableQuantity: sql`${inventoryLocationStocks.stockLevel} + ${quantity}::numeric - ${inventoryLocationStocks.reservedQuantity}`,
-        updatedAt: new Date(),
-      },
-    });
+    await followLocationStock(tx, product.id, movement.quantity, 0, location);
     if (location.branchId) {
       await tx.insert(branchStocks).values({ branchId: location.branchId, productId: product.id, stockLevel: quantity })
         .onConflictDoUpdate({ target: [branchStocks.branchId, branchStocks.productId],

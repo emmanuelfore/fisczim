@@ -8,18 +8,20 @@ import {
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 export async function ensureCompanyInventoryLocations(tx: any, companyId: number) {
-  const existing = await tx
+  const readLocations = () => tx
     .select()
     .from(inventoryLocations)
     .where(eq(inventoryLocations.companyId, companyId));
-
-  const existingWarehouse = existing.find(
-    (location: { type: string; branchId: number | null }) =>
-      location.type === "WAREHOUSE" && !location.branchId,
-  );
-  if (!existingWarehouse) {
+  const hasWarehouse = (rows: { type: string; branchId: number | null }[]) =>
+    rows.some((location) => location.type === "WAREHOUSE" && !location.branchId);
+  let existing = await readLocations();
+  if (!hasWarehouse(existing)) {
     // Two people adding a new company's first goods get here together; the second one waits
-    // for the first and uses its warehouse.
+    // for the first and uses its warehouse. Some databases have no unique rule to rely on.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${companyId}, hashtext('inventory_locations'))`);
+    existing = await readLocations();
+  }
+  if (!hasWarehouse(existing)) {
     await tx
       .insert(inventoryLocations)
       .values({
@@ -198,6 +200,7 @@ export async function lockProducts(tx: any, companyId: number, productIds: Itera
  * For stock changes that have already updated the product's own total: brings the location along,
  * so that the next sale, which adds the locations up again, does not undo the change.
  * A product with no stock record at the location starts from `before`.
+ * The caller holds the product (lockProducts), so nobody else adds its record meanwhile.
  */
 export async function followLocationStock(
   tx: any,
@@ -206,17 +209,23 @@ export async function followLocationStock(
   before: number,
   location: { id: number },
 ) {
-  const started = (before + quantityDelta).toString();
-  await tx.insert(inventoryLocationStocks)
-    .values({ locationId: location.id, productId, stockLevel: started, reservedQuantity: "0", availableQuantity: started })
-    .onConflictDoUpdate({
-      target: [inventoryLocationStocks.locationId, inventoryLocationStocks.productId],
-      set: {
-        stockLevel: sql`${inventoryLocationStocks.stockLevel} + ${quantityDelta}::numeric`,
-        availableQuantity: sql`${inventoryLocationStocks.stockLevel} + ${quantityDelta}::numeric - ${inventoryLocationStocks.reservedQuantity}`,
-        updatedAt: new Date(),
-      },
-    });
+  const [record] = await tx.select({ id: inventoryLocationStocks.id }).from(inventoryLocationStocks)
+    .where(and(eq(inventoryLocationStocks.locationId, location.id), eq(inventoryLocationStocks.productId, productId)))
+    .orderBy(inventoryLocationStocks.id)
+    .limit(1);
+  if (!record) {
+    const started = (before + quantityDelta).toString();
+    await tx.insert(inventoryLocationStocks)
+      .values({ locationId: location.id, productId, stockLevel: started, reservedQuantity: "0", availableQuantity: started });
+    return;
+  }
+  await tx.update(inventoryLocationStocks)
+    .set({
+      stockLevel: sql`${inventoryLocationStocks.stockLevel} + ${quantityDelta}::numeric`,
+      availableQuantity: sql`${inventoryLocationStocks.stockLevel} + ${quantityDelta}::numeric - ${inventoryLocationStocks.reservedQuantity}`,
+      updatedAt: new Date(),
+    })
+    .where(eq(inventoryLocationStocks.id, record.id));
 }
 
 export async function adjustLocationStock(

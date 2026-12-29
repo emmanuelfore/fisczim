@@ -2180,99 +2180,10 @@ export default function POSPage() {
         return;
       }
 
-      // ── LOCAL-FIRST SIGNING (online): sign instantly with the cached RSA
-      // key, print immediately with full fiscal data (QR + numbers), then
-      // POST to the server in the background so ZIMRA gets the official
-      // receipt. Receipts never wait for server signing and never print
-      // unsigned. Falls through to server-first when no cached key exists.
-      // (Skipped for restaurant draft finalizations — those already exist
-      // on the server and keep their own numbers.)
-      if (!activeDraftInvoiceId && isFiscalized && hasFiscalDevice) {
-        let localFiscalData: any = null;
-        try {
-          localFiscalData = await processOfflineFiscalization(companyId, invoiceData, currency.code, taxInclusive, {
-            // Online: refresh the key/sequence cache first when it is missing
-            // so the sale still signs locally instead of waiting for server.
-            tryRefresh: true,
-            isOnlineSale: true,
-          });
-        } catch (signErr) {
-          console.warn("[POS] Local signing failed, falling back to server:", (signErr as any)?.message);
-        }
-        if (localFiscalData) {
-          const serverPayload = {
-            ...invoiceData,
-            _localSigned: true,
-            fiscalSignature: localFiscalData.fiscalSignature,
-            receiptDeviceSignature: localFiscalData.receiptDeviceSignature,
-            verificationCode: localFiscalData.verificationCode,
-            receiptGlobalNo: localFiscalData.receiptGlobalNo,
-            receiptCounter: localFiscalData.receiptCounter,
-            fiscalDayNo: localFiscalData.fiscalDayNo,
-            qrCodeData: localFiscalData.qrCodeData,
-            offlinePreviousHash: localFiscalData.offlinePreviousHash,
-            offlineDate: localFiscalData.offlineDate,
-          };
-          const localFiscalInvoice = {
-            ...serverPayload,
-            _localSigned: true,
-            invoiceNumber: `${localFiscalData.receiptGlobalNo}`,
-            paymentAmount: sumTenders,
-            change: sumTenders - (total * exchangeRate),
-          };
-          // Save the signed sale on this device before the receipt prints. If the tab
-          // closes or the power fails before the server answers, the queue still sends it.
-          await addPendingSale(companyId, serverPayload, selectedBranchId, "syncing")
-            .catch((e) => console.error("[POS] Could not save sale locally before sending:", e));
-          if (posSettings.printingEnabled) {
-            setLastSuccessfulInvoice(localFiscalInvoice);
-          } else {
-            toast({
-              title: "Success",
-              description: "Order processed successfully",
-            });
-            setActiveView("products");
-          }
-          finishSale();
-
-
-          // Background: POST to server so ZIMRA gets the official receipt.
-          createInvoice
-            .mutateAsync(serverPayload as any)
-            .then(async (confirmed: any) => {
-              await removePendingSale(checkoutAttemptId).catch(console.error);
-              try {
-                const { addSalesHistory } = await import("@/lib/offline-db");
-                const offlineSaleRecord = {
-                  ...confirmed,
-                  items:
-                    confirmed.items && confirmed.items.length > 0
-                      ? confirmed.items
-                      : invoiceData.items,
-                };
-                await addSalesHistory(companyId, [offlineSaleRecord]);
-              } catch (e) {
-                console.error("Failed to save to offline sales history", e);
-              }
-              runOnIdle(() => {
-                queryClient.invalidateQueries({
-                  queryKey: ["/api/companies/:companyId/products", companyId],
-                });
-              });
-              runOnIdle(() => {
-                void refreshOfflineFiscalCache(companyId).then(checkFiscalKey).catch(console.warn);
-              });
-            })
-            .catch((err: any) => {
-              // Server sync failed — sale already printed locally, queue for retry
-              console.warn("[POS] Background server sync failed after local sign:", err?.message);
-              addPendingSale(companyId, serverPayload, selectedBranchId)
-                .then(() => refreshPendingCount().catch(() => {}))
-                .catch(console.error);
-            });
-          return;
-        }
-      }
+      // ── ONLINE CHECKOUT: submit to server FIRST so the printed receipt
+      // always carries the official ZIMRA-accepted signature, global number,
+      // and QR code. Offline local signing is used ONLY when genuinely offline
+      // (above) or when the server request fails due to network error (below).
 
       let result;
       if (activeDraftInvoiceId) {

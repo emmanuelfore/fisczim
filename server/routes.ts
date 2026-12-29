@@ -18589,19 +18589,18 @@ export async function registerRoutes(
       const company = await storage.getCompany(companyId);
       const settings = accountingSettingsOf(company);
       const today = new Date();
-      const [tb, ar, ap, vat, periods, statements, alertsPayload] = await Promise.all([
+      const [tb, ar, ap, vat, periods, statements] = await Promise.all([
         storage.getTrialBalance(companyId, today, getBranchId(req)),
         storage.getARAgingReport(companyId, today),
         storage.getAPAgingReport(companyId, today),
         storage.getVatReturn(companyId, new Date(today.getFullYear(), today.getMonth(), 1), today),
         storage.getFinancialPeriods(companyId),
         storage.getBankStatements(companyId),
-        (async () => {
-          const totalDebit = (await storage.getTrialBalance(companyId, today, getBranchId(req))).reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0);
-          const totalCredit = (await storage.getTrialBalance(companyId, today, getBranchId(req))).reduce((sum: number, line: any) => sum + Number(line.credit || 0), 0);
-          return { totalDebit, totalCredit };
-        })(),
       ]);
+      const alertsPayload = {
+        totalDebit: tb.reduce((sum: number, line: any) => sum + Number(line.debit || 0), 0),
+        totalCredit: tb.reduce((sum: number, line: any) => sum + Number(line.credit || 0), 0),
+      };
 
       const cashBalance = tb
         .filter((line: any) => String(line.accountCode).startsWith("10"))

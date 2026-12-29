@@ -1018,12 +1018,20 @@ export default function GrvDetailsPage() {
                 </Button>
               )}
               {grv.status !== "DRAFT" && (
-                <Link href={`/supplier-invoices/new?grvId=${grv.id}`}>
-                  <Button className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11">
-                    <FileText className="w-4 h-4 mr-2" />
-                    Create Supplier Invoice
-                  </Button>
-                </Link>
+                <div className="space-y-2">
+                  {!grv.invoiceId && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                      <span className="font-semibold">Next step — Post to Accounts Payable:</span>{" "}
+                      This GRV is accrued in GRNI (2015). Create a Supplier Bill to move the liability into Trade Payables (2000).
+                    </div>
+                  )}
+                  <Link href={`/supplier-invoices/new?grvId=${grv.id}`}>
+                    <Button className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-11">
+                      <FileText className="w-4 h-4 mr-2" />
+                      Create Supplier Bill (Post to AP)
+                    </Button>
+                  </Link>
+                </div>
               )}
 
               <PDFDownloadLink

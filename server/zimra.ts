@@ -10,6 +10,7 @@ import {
     normalizeFiscalCountersForSignature,
 } from './lib/fiscal-signatures.js';
 import { exactRound2, exactRound6, exactMul2, exactAdd2, exactSub2, exactDiv2 } from './lib/fiscal-money.js';
+import { isExemptTax } from './lib/tax-mapping.js';
 
 export class ZimraApiError extends Error {
     public statusCode: number;
@@ -666,6 +667,10 @@ export class ZimraDevice {
         // 1. Prepare/Fix Receipt Data (Calculate Taxes, etc.)
         const prepared = this.prepareReceipt(receiptData);
 
+        // The first receipt of a fiscal day starts a new chain. A hash left over from the day
+        // before, or from the test device, makes ZIMRA reject its signature (RCPT020).
+        if (Number(prepared.receiptCounter) === 1) previousReceiptHash = null;
+
         // 2. Generate Signature
         const stringToSign = buildReceiptDeviceSignatureInput({
             deviceId: this.config.deviceId,
@@ -817,7 +822,7 @@ export class ZimraDevice {
             else result.receiptLinePrice = linePrice;
 
             // "In case of exempt which does not send tax percent value"
-            if (taxID === 1) {
+            if (taxID === 1 || (taxCode === 'C' && line.taxPercent == null)) {
                 delete result.taxPercent;
             }
 
@@ -875,7 +880,7 @@ export class ZimraDevice {
             }
 
             // "In case of exempt which does not send tax percent value"
-            if (t.taxID === 1) {
+            if (t.taxID === 1 || (t.taxCode === 'C' && t.taxPercent == null)) {
                 delete result.taxPercent;
             } else {
                 result.taxPercent = parseFloat((t.taxPercent || 0).toFixed(2));
@@ -1160,6 +1165,7 @@ export class ZimraDevice {
                 const taxRate = normaliseTaxRate(parseFloat(item.taxRate) || 0);
                 // Resolve taxID exclusively from getConfig
                 const taxID = resolveTaxID(taxRate, item.taxCode, item.description);
+                const exempt = isExemptTax(zimraConfig?.applicableTaxes?.find(t => t.taxID === taxID));
 
                 return {
                     receiptLineType: 'Sale',
@@ -1169,7 +1175,7 @@ export class ZimraDevice {
                     receiptLinePrice: parseFloat(item.unitPrice),
                     receiptLineQuantity: parseFloat(item.quantity),
                     receiptLineTotal: parseFloat(item.lineTotal || item.total),
-                    taxPercent: taxRate,
+                    ...(exempt ? { taxCode: 'C' } : { taxPercent: taxRate }),
                     taxID: taxID
                 };
             }),

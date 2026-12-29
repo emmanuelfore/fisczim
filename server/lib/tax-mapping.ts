@@ -50,6 +50,17 @@ export function getLiveTaxes(config?: ZimraConfigResponse | null): ZimraTax[] {
 
 const roundRate = (value: number) => Math.round(value * 100) / 100;
 
+/** ZIMRA lists the exempt tax without a percent, and receipts must leave the percent out too. Its ID differs by device. */
+export function isExemptTax(tax?: ZimraTax | null): boolean {
+  return !!tax && tax.taxPercent == null && /exempt/i.test(tax.taxName || "");
+}
+
+/** The device's one standard rated tax, or undefined when it has none or several. */
+export function standardTax(liveTaxes: ZimraTax[]): ZimraTax | undefined {
+  const rated = liveTaxes.filter((tax) => Number(tax.taxPercent || 0) > 0 && !/withholding|non-vat/i.test(tax.taxName || ""));
+  return rated.length === 1 ? rated[0] : undefined;
+}
+
 export function buildCompanyTaxMapping(
   dbTaxTypes: TaxType[],
   zimraConfig?: ZimraConfigResponse | null,

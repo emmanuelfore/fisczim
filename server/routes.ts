@@ -1687,7 +1687,8 @@ export async function registerRoutes(
         fiscalDayOpenedAt: contextSource.fiscalDayOpenedAt,
         lastReceiptGlobalNo: contextSource.lastReceiptGlobalNo,
         dailyReceiptCount: contextSource.dailyReceiptCount,
-        lastFiscalHash: contextSource.lastFiscalHash,
+        // The day's first receipt has no previous one to follow.
+        lastFiscalHash: contextSource.dailyReceiptCount ? contextSource.lastFiscalHash : null,
         qrUrl: contextSource.qrUrl,
       });
     } catch (error: any) {
@@ -4060,7 +4061,7 @@ export async function registerRoutes(
       res.json({
         lastReceiptGlobalNo: stateSource.lastReceiptGlobalNo || 0,
         dailyReceiptCount: stateSource.dailyReceiptCount || 0,
-        lastFiscalHash: stateSource.lastFiscalHash || null,
+        lastFiscalHash: (stateSource.dailyReceiptCount && stateSource.lastFiscalHash) || null,
         currentFiscalDayNo: stateSource.currentFiscalDayNo || 0,
         fiscalDayOpen: stateSource.fiscalDayOpen,
       });
@@ -6756,7 +6757,7 @@ export async function registerRoutes(
         // till can sign and print a receipt with no network.
         zimraPrivateKey: company.zimraPrivateKey,
         zimraCertificate: company.zimraCertificate || "",
-        lastFiscalHash: company.lastFiscalHash || "",
+        lastFiscalHash: (company.dailyReceiptCount && company.lastFiscalHash) || "",
         currentFiscalDayNo: company.currentFiscalDayNo || 0,
         fiscalDayOpen: !!company.fiscalDayOpen,
         fiscalDayOpenedAt: company.fiscalDayOpenedAt || null,

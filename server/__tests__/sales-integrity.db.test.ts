@@ -20,6 +20,11 @@ if (enabled) process.env.DATABASE_URL = testUrl;
 const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
 const privatePem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 const cents = (value: number) => Math.round(value * 100);
+/** The tax list ZIMRA gives real devices. */
+const liveTaxes = [
+  { taxID: 2, taxName: "Zero rate 0%", taxPercent: 0 }, { taxID: 3, taxName: "Exempt" },
+  { taxID: 514, taxName: "Non-VAT Withholding Tax", taxPercent: 5 }, { taxID: 515, taxName: "Standard rated 15.5%", taxPercent: 15.5 },
+];
 const harareNow = () => new Date(Date.now() + 2 * 3600_000).toISOString().slice(0, 19);
 
 type FakeDevice = {
@@ -51,12 +56,10 @@ function gateway(deviceId: string, endpoint: string, data: any) {
   const device = deviceOf(deviceId);
   const check = (ok: boolean, code: string, detail: any = "") => { if (!ok) fdms.problems.push(`${deviceId} ${code} ${JSON.stringify(detail)}`); };
   if (endpoint === "GetConfig") {
-    return { applicableTaxes: [
-      { taxID: 2, taxName: "Zero rated 0%", taxPercent: 0 }, { taxID: 3, taxName: "Standard rated 15.5%", taxPercent: 15.5 },
-    ], qrUrl: "https://fdmstest.zimra.co.zw" };
+    return { applicableTaxes: liveTaxes, qrUrl: "https://fdmstest.zimra.co.zw" };
   }
   if (endpoint === "GetStatus") {
-    return { fiscalDayStatus: device.open ? "FiscalDayOpened" : "FiscalDayClosed", lastFiscalDayNo: device.day, lastReceiptGlobalNo: device.global,
+    return { fiscalDayStatus: device.closeFailed ? "FiscalDayCloseFailed" : device.open ? "FiscalDayOpened" : "FiscalDayClosed", lastFiscalDayNo: device.day, lastReceiptGlobalNo: device.global,
       ...(!device.open && device.manualQuantities ? { fiscalDayReconciliationMode: "Manual", fiscalDayDocumentQuantities: device.manualQuantities } : {}) };
   }
   if (endpoint === "OpenDay") {
@@ -82,10 +85,13 @@ function gateway(deviceId: string, endpoint: string, data: any) {
         check(cents(line.receiptLinePrice * line.receiptLineQuantity) === cents(line.receiptLineTotal), "RCPT024", line);
       }
     }
+    for (const tax of [...r.receiptLines, ...r.receiptTaxes]) {
+      check(liveTaxes.some((live) => live.taxID === tax.taxID && live.taxPercent === tax.taxPercent), "RCPT025", [tax.taxID, tax.taxPercent]);
+    }
     // Spec 13.2.1, written out here rather than taken from the code under test.
     const signed = `${deviceId}${r.receiptType.toUpperCase()}${r.receiptCurrency}${r.receiptGlobalNo}${r.receiptDate}${cents(r.receiptTotal)}`
       + [...r.receiptTaxes].sort((a: any, b: any) => a.taxID - b.taxID)
-        .map((t: any) => `${t.taxCode}${Number(t.taxPercent).toFixed(2)}${cents(t.taxAmount)}${cents(t.salesAmountWithTax)}`).join("")
+        .map((t: any) => `${t.taxCode}${t.taxPercent == null ? "" : Number(t.taxPercent).toFixed(2)}${cents(t.taxAmount)}${cents(t.salesAmountWithTax)}`).join("")
       + (device.hash || "");
     const { hash, signature } = r.receiptDeviceSignature;
     check(crypto.createHash("sha256").update(signed).digest("base64") === hash, "RCPT020 hash", signed);
@@ -100,10 +106,14 @@ function gateway(deviceId: string, endpoint: string, data: any) {
       .map((c: any) => [`${c.fiscalCounterType}-${c.fiscalCounterMoneyType ?? c.fiscalCounterTaxID}`, cents(c.fiscalCounterValue)]).sort());
     const expected = countersOf(device.receipts);
     check(JSON.stringify(sent) === JSON.stringify(expected), "COUNTERS", { sent, expected });
+    for (const counter of data.fiscalDayCounters.filter((c: any) => c.fiscalCounterTaxID)) {
+      check(liveTaxes.some((live) => live.taxID === counter.fiscalCounterTaxID && live.taxPercent === counter.fiscalCounterTaxPercent), "COUNTER_TAX", counter);
+    }
     check(data.receiptCounter === device.counter, "CLOSE_COUNTER", [data.receiptCounter, device.counter]);
     check(data.fiscalDayDate === device.openedAt.slice(0, 10), "CLOSE_DATE", [data.fiscalDayDate, device.openedAt]);
     device.closed.push(data);
     device.open = false;
+    device.closeFailed = false;
     return { operationID: "op" };
   }
   throw new Error(`Unexpected gateway call ${endpoint}`);
@@ -194,7 +204,7 @@ describe.skipIf(!enabled)("till sales on a real database", () => {
       { companyId: company.id, name: "Own device", ...device, fdmsDeviceId: branchDevice }, { companyId: company.id, name: "Shared device" },
     ] as any).returning();
     [vat, zero] = await db.insert(schema.taxTypes).values([
-      { companyId: company.id, code: "S", name: "Standard rated", rate: "15.50", zimraTaxId: "3", effectiveFrom: "2020-01-01" },
+      { companyId: company.id, code: "S", name: "Standard rated", rate: "15.50", zimraTaxId: "515", effectiveFrom: "2020-01-01" },
       { companyId: company.id, code: "Z", name: "Zero rated", rate: "0.00", zimraTaxId: "2", effectiveFrom: "2020-01-01" },
     ] as any).returning();
     customer = await storage.createCustomer({ companyId: company.id, name: "Walk-in Customer" } as any);
@@ -227,7 +237,7 @@ describe.skipIf(!enabled)("till sales on a real database", () => {
       expect(invoice.fiscalCode).toBeTruthy();
       const receipt = deviceOf(companyDevice).receipts.at(-1);
       expect(receipt.receiptTotal).toBe(112.94);
-      expect(receipt.receiptTaxes.find((t: any) => t.taxID === 3).taxAmount).toBe(13.95);
+      expect(receipt.receiptTaxes.find((t: any) => t.taxID === 515).taxAmount).toBe(13.95);
 
       const ledger = await ledgerOf(invoice.id);
       const credit = (match: RegExp) => ledger.filter((l) => l.type === "CREDIT" && match.test(l.name)).reduce((sum, l) => sum + l.amount, 0);
@@ -253,7 +263,7 @@ describe.skipIf(!enabled)("till sales on a real database", () => {
     const bucket = (rate: number) => body.items.filter((i: any) => Number(i.taxRate) === rate).reduce((sum: number, i: any) => exactAdd2(sum, i.lineTotal), 0);
     const receiptTaxes = [
       { taxID: 2, taxCode: "B", taxPercent: 0, taxAmount: 0, salesAmountWithTax: bucket(0) },
-      { taxID: 3, taxCode: "A", taxPercent: 15.5, taxAmount: exactSub2(bucket(15.5), exactDiv2(bucket(15.5), 1.155)), salesAmountWithTax: bucket(15.5) },
+      { taxID: 515, taxCode: "A", taxPercent: 15.5, taxAmount: exactSub2(bucket(15.5), exactDiv2(bucket(15.5), 1.155)), salesAmountWithTax: bucket(15.5) },
     ];
     // A receipt must be later than the last one, whose time moves ahead when sales come fast.
     while (Date.parse(harareNow()) < Date.parse(device.receipts.at(-1).receiptDate) + 2000) await new Promise((resolve) => setTimeout(resolve, 250));
@@ -286,7 +296,7 @@ describe.skipIf(!enabled)("till sales on a real database", () => {
     try {
       await sell([[tea, 1]]);
       const receipt = deviceOf(companyDevice).receipts.at(-1);
-      expect(receipt.receiptTaxes).toEqual([expect.objectContaining({ taxID: 3, taxPercent: 15.5 })]);
+      expect(receipt.receiptTaxes).toEqual([expect.objectContaining({ taxID: 515, taxPercent: 15.5 })]);
       expect(receipt.receiptTaxes[0].taxAmount).toBeGreaterThan(0);
       expect(fdms.problems).toEqual([]);
     } finally {
@@ -352,6 +362,67 @@ describe.skipIf(!enabled)("till sales on a real database", () => {
       device.manualQuantities = undefined;
     }
   });
+
+  test("an outdated rate and an exempt item are sent as ZIMRA lists them, never as a guess", async () => {
+    const device = deviceOf(companyDevice);
+    const [exempt] = await db.insert(schema.taxTypes).values(
+      { companyId: company.id, code: "E", name: "Exempt", rate: "0.00", zimraTaxId: "3", effectiveFrom: "2020-01-01" } as any).returning();
+    const [oldRate, medicine] = await db.insert(schema.products).values([
+      { companyId: company.id, name: "Old rate", price: "23.10", taxRate: "15.00", isTracked: false, hsCode: "04021099" },
+      { companyId: company.id, name: "Medicine", price: "5.00", taxRate: "0.00", taxTypeId: exempt.id, isTracked: false, hsCode: "30049000" },
+    ] as any).returning();
+
+    await sell([[oldRate, 1], [medicine, 2], [tea, 1]]);
+    const receipt = device.receipts.at(-1);
+    expect(receipt.receiptTotal).toBe(148.6); // the price paid does not change
+    expect(receipt.receiptTaxes.map((tax: any) => [tax.taxID, tax.taxPercent, tax.salesAmountWithTax]).sort()).toEqual([[3, undefined, 10], [515, 15.5, 138.6]]);
+
+    // With VAT added on top, the rate changes what the customer owes, so the sale waits for a person.
+    const before = device.receipts.length;
+    const held = await sell([[oldRate, 1]], { inclusive: false });
+    expect(device.receipts).toHaveLength(before);
+    expect(held.syncedWithFdms).toBeFalsy();
+    expect(fdms.problems).toEqual([]);
+  });
+
+  test("the midnight job tries a refused closure again", async () => {
+    const device: any = deviceOf(companyDevice);
+    const day = device.day, closed = device.closed.length;
+    device.closeFailed = true;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const { closeAllFiscalDays } = await import("../jobs.js");
+    await closeAllFiscalDays();
+    expect(device.closed).toHaveLength(closed + 1);
+    expect(device.closed.at(-1).fiscalDayNo).toBe(day);
+    expect(await storage.getCompany(company.id)).toMatchObject({ fiscalDayOpen: false, dailyReceiptCount: 0 });
+    expect(fdms.problems).toEqual([]);
+  }, 60_000);
+
+  test("the first receipt of a day never follows the day before, whatever the till signed", async () => {
+    const device = deviceOf(companyDevice);
+    const leftover = device.hash;
+    expect(leftover).toBeTruthy();
+    const fromTill = async (receiptCounter: number, fiscalDayNo: number, offlinePreviousHash: string | null) => {
+      while (Date.parse(harareNow()) < Date.parse(device.receipts.at(-1)?.receiptDate || 0) + 2000) await new Promise((resolve) => setTimeout(resolve, 250));
+      const res = await call("POST", `/api/companies/${company.id}/invoices`, {
+        ...(await sale([[tea, 1]])), fiscalSignature: "AAAA", receiptGlobalNo: device.global + 1, receiptCounter, fiscalDayNo,
+        offlinePreviousHash, offlineDate: harareNow(), _localSigned: true,
+      });
+      expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+    };
+    // The till knows the new day but still holds yesterday's hash.
+    await fromTill(1, device.day + 1, leftover);
+    expect(device.receipts.map((receipt: any) => receipt.receiptCounter)).toEqual([1]);
+    const sequence = await call("GET", `/api/companies/${company.id}/zimra/sequence`);
+    expect(sequence.body).toMatchObject({ dailyReceiptCount: 1, lastFiscalHash: device.hash });
+
+    expect((await call("POST", `/api/companies/${company.id}/zimra/day/close`, {})).status).toBe(200);
+    expect((await call("GET", `/api/companies/${company.id}/zimra/sequence`)).body.lastFiscalHash).toBeNull();
+    // The till has not noticed that the day was closed and goes on counting.
+    await fromTill(2, device.day, device.hash);
+    expect(device.receipts.map((receipt: any) => receipt.receiptCounter)).toEqual([1]);
+    expect(fdms.problems).toEqual([]);
+  }, 40_000);
 
   test("order numbers do not repeat when sales are not fiscalized, even at once", async () => {
     // The same person cannot ring up two identical sales in one millisecond; that is a repeat.

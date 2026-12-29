@@ -4123,6 +4123,16 @@ export class DatabaseStorage implements IStorage {
     return ownDevice.length ? or(isNull(invoices.branchId), notInArray(invoices.branchId, ownDevice)) : undefined;
   }
 
+  /** The tax list ZIMRA last sent this device, for when it cannot be fetched again right now. */
+  async getLastZimraConfig(companyId: number, deviceSerialNo?: string | null): Promise<any | undefined> {
+    if (!deviceSerialNo) return undefined;
+    const [log] = await db.select({ config: zimraLogs.responsePayload }).from(zimraLogs)
+      .where(and(eq(zimraLogs.companyId, companyId), eq(zimraLogs.endpoint, "Sync Config"), eq(zimraLogs.statusCode, 200),
+        sql`${zimraLogs.responsePayload} ->> 'deviceSerialNo' = ${deviceSerialNo}`))
+      .orderBy(desc(zimraLogs.id)).limit(1);
+    return log?.config ?? undefined;
+  }
+
   /** ZIMRA device numbers whose receipts count towards the company's (or the branch's own) fiscal day. */
   private async fiscalDeviceIds(companyId: number, deviceBranchId?: number): Promise<Set<number>> {
     const companyBranches = await db.select().from(branches).where(eq(branches.companyId, companyId));
@@ -4195,9 +4205,9 @@ export class DatabaseStorage implements IStorage {
 
     const countersMap = new Map<string, any>();
 
-    const getCounter = (key: string, type: string, currency: string, taxID: number, taxPercent: number, moneyType: string | null = null) => {
+    const getCounter = (key: string, type: string, currency: string, taxID: number, taxPercent: number | null, moneyType: string | null = null) => {
       if (!countersMap.has(key)) {
-        const isExempt = taxID === 1;
+        const isExempt = taxID === 1 || taxPercent === null;
         const isBalanceCounter = type === 'BalanceByMoneyType';
         countersMap.set(key, {
           fiscalCounterType: type,
@@ -4226,7 +4236,8 @@ export class DatabaseStorage implements IStorage {
       for (const tax of receipt.receiptTaxes || []) {
         const taxID = Number(tax.taxID);
         if (!taxID) continue;
-        const taxPercent = Number(tax.taxPercent ?? 0);
+        // Exempt sales are submitted without a percent, whatever ID the device gives them.
+        const taxPercent = tax.taxPercent == null ? null : Number(tax.taxPercent);
         getCounter(`${saleType}-${currency}-${taxID}`, saleType, currency, taxID, taxPercent)
           .fiscalCounterValue += Number(tax.salesAmountWithTax ?? 0);
         getCounter(`${taxType}-${currency}-${taxID}`, taxType, currency, taxID, taxPercent)

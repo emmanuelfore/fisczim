@@ -10,7 +10,7 @@ import fs from "fs";
 import path from "path";
 import { logAction } from "../audit.js";
 import { assertReceiptPreflight, ZimraPreflightError, expectedReceiptTotal } from "./zimra-preflight.js";
-import { buildCompanyTaxMapping, resolveLineTaxID } from "./tax-mapping.js";
+import { buildCompanyTaxMapping, isExemptTax, resolveLineTaxID, standardTax } from "./tax-mapping.js";
 import { exactRound2, exactMul2, exactAdd2 } from "./fiscal-money.js";
 import { db, pool } from "../db.js";
 import { eq, and, isNotNull, ne, inArray } from "drizzle-orm";
@@ -858,7 +858,9 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
                 fiscalConfig.qrUrl = zimraConfig.qrUrl;
             }
         } catch (e) {
-            console.warn("Failed to fetch ZIMRA config, falling back to database for tax mapping");
+            console.warn("Failed to fetch ZIMRA config, using the last one received from this device");
+            zimraConfig = zimraConfigCache.get(getZimraConfigCacheKey(company.id, activeBranch))?.config
+                ?? await storage.getLastZimraConfig(company.id, fiscalConfig.fdmsDeviceSerialNo).catch(() => undefined);
         }
 
         const explicitlyNotVatRegistered = isNotVatRegistered(company, zimraConfig?.applicableTaxes);
@@ -874,6 +876,7 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
         // Map Invoice to ReceiptData
         const receiptLines = await Promise.all(currentInvoice.items.map(async (item, index) => {
             let taxPercent = parseFloat(item.taxRate as any);
+            const itemRate = taxPercent;
             let unitPrice = parseFloat(item.unitPrice as any);
             let lineTotal = parseFloat(item.lineTotal as any);
 
@@ -898,6 +901,12 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
 
             if (taxID === 0) {
                 const itemTaxTypeId = (item as any).product?.taxTypeId || (item as any).taxTypeId;
+                // An outdated rate, such as 15%, is on no device any more. With VAT included the
+                // customer's total stays the same and only the VAT inside it is restated.
+                const standard = standardTax(taxMapping.liveTaxes);
+                if (standard && currentInvoice.taxInclusive && taxPercent > 0 && !taxMapping.byRate.has(Math.round(taxPercent * 100) / 100)) {
+                    taxPercent = Number(standard.taxPercent);
+                }
                 const resolution = resolveLineTaxID(taxMapping, {
                     taxTypeId: itemTaxTypeId,
                     rate: taxPercent,
@@ -941,6 +950,13 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
                 }
             }
 
+            if (taxID === 0 && taxMapping.liveAvailable) {
+                // A guessed ID can be the device's exempt tax: ZIMRA marks that receipt Red and the day cannot close.
+                lineTaxIssues.push({
+                    code: "TAX_RATE_UNKNOWN",
+                    message: `Line ${index + 1} (${(item.description || '').trim() || 'Item'}) — ${itemRate}% is not a tax rate on this fiscal device. Update the product's tax rate.`
+                });
+            }
             if (taxID === 0) {
                 // Last resort heuristic — flagged as a warning so admins notice
                 taxID = ZimraDevice.getTaxID(taxPercent);
@@ -996,7 +1012,8 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
                 taxID: taxID,
             };
             if (unitPriceMatchesStoredLine) receiptLine.receiptLinePrice = sentPrice;
-            if (taxID !== 1) receiptLine.taxPercent = taxPercent;
+            if (isExemptTax(taxMapping.liveTaxes.find((tax) => tax.taxID === taxID))) receiptLine.taxCode = 'C';
+            else if (taxID !== 1) receiptLine.taxPercent = taxPercent;
 
             return receiptLine;
         }));
@@ -1241,7 +1258,7 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
 
         // Submit with previous hash for chaining. This is recalculated after the
         // real receipt numbers are claimed, because preflight only uses a preview.
-        let prevHash = invoice.offlinePreviousHash || ((nextReceiptCounter === 1) ? null : (fiscalState.lastFiscalHash || null));
+        let prevHash = nextReceiptCounter === 1 ? null : (invoice.offlinePreviousHash || fiscalState.lastFiscalHash || null);
         let result: any;
 
         try {
@@ -1322,7 +1339,12 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
                 const staleCollision =
                     (invoice.receiptGlobalNo ?? 0) <= liveGlobal &&
                     (invoice.receiptCounter ?? 0) <= liveCounter;
-                if (staleCollision) {
+                // The till numbered this sale in a day that has since been closed. The new day
+                // counts from 1, so only the daily number is out of step. The overall number must still
+                // be unused: a lower one may already be recorded, and must not be sent again.
+                const newDaySinceSigned = globalOk && (justOpened ||
+                    (!!invoice.fiscalDayNo && invoice.fiscalDayNo < (fiscalState.currentFiscalDayNo || 0)));
+                if (staleCollision || newDaySinceSigned) {
                     const claimed = await storage.claimNextReceiptNumbers(company.id, usesBranchFiscalState() ? activeBranch.id : undefined);
                     nextGlobalNo = claimed.receiptGlobalNo;
                     nextReceiptCounter = claimed.receiptCounter;
@@ -1337,7 +1359,7 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
             }
             if (!rebasedOfflineNumbers) {
                 const liveHash = fiscalState.lastFiscalHash || null;
-                if (invoice.offlinePreviousHash && liveHash && invoice.offlinePreviousHash !== liveHash) {
+                if (invoice.receiptCounter !== 1 && invoice.offlinePreviousHash && liveHash && invoice.offlinePreviousHash !== liveHash) {
                     throw new Error(`Offline receipt was signed against a previous hash that no longer matches the live chain. Re-issue this sale from the POS to obtain fresh numbers.`);
                 }
                 nextGlobalNo = invoice.receiptGlobalNo;
@@ -1367,9 +1389,8 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
         // Update receiptData with the REAL assigned numbers
         receiptData.receiptCounter = nextReceiptCounter;
         receiptData.receiptGlobalNo = nextGlobalNo;
-        prevHash = (rebasedOfflineNumbers || !invoice.offlinePreviousHash)
-            ? ((receiptData.receiptCounter === 1) ? null : (fiscalState.lastFiscalHash || null))
-            : invoice.offlinePreviousHash;
+        prevHash = receiptData.receiptCounter === 1 ? null
+            : (rebasedOfflineNumbers || !invoice.offlinePreviousHash) ? (fiscalState.lastFiscalHash || null) : invoice.offlinePreviousHash;
 
         // Note: The signature generation inside submitReceipt relies on these final counters!
         // The client's offline signature (if any) is intentionally NOT forwarded to

@@ -298,8 +298,12 @@ export async function closeAllFiscalDays() {
                 const status = await device.getStatus();
                 companyResult.fiscalDayNo = status.lastFiscalDayNo || null;
                 
-                if (status.fiscalDayStatus === 'FiscalDayOpened') {
+                // A refused closure is tried again: what blocked it may have been put right since.
+                if (status.fiscalDayStatus === 'FiscalDayOpened' || status.fiscalDayStatus === 'FiscalDayCloseFailed') {
                     const fiscalDayNo = status.lastFiscalDayNo!;
+                    const lastCounter = company.dailyReceiptCount || status.lastReceiptCounter ||
+                        (await storage.getInvoicesByFiscalDay(company.id, fiscalDayNo))
+                            .reduce((max, inv) => inv.syncedWithFdms ? Math.max(max, inv.receiptCounter || 0) : max, 0);
                     
                     // 2. Calculate Counters
                     const counters = await storage.calculateFiscalCounters(company.id, fiscalDayNo);
@@ -326,7 +330,7 @@ export async function closeAllFiscalDays() {
                             await device.closeDay(
                                 fiscalDayNo,
                                 fiscalDayDate,
-                                company.dailyReceiptCount || status.lastReceiptCounter || 0,
+                                lastCounter,
                                 counters
                             );
                             lastError = null;
@@ -357,10 +361,15 @@ export async function closeAllFiscalDays() {
                     );
                     let verifyStatus: any;
                     try {
-                        verifyStatus = await Promise.race([
-                            device.getStatus(),
-                            verifyTimeout(15000)
-                        ]);
+                        // ZIMRA answers later whether it accepts the closure. Until then nothing is certain.
+                        for (let check = 0; check < 6; check++) {
+                            if (check > 0) await new Promise(r => setTimeout(r, 4000));
+                            verifyStatus = await Promise.race([
+                                device.getStatus(),
+                                verifyTimeout(15000)
+                            ]);
+                            if (['FiscalDayClosed', 'FiscalDayCloseFailed'].includes(verifyStatus.fiscalDayStatus)) break;
+                        }
                     } catch (verifyErr) {
                         console.warn(`[Job] Verification timed out for ${company.name}; treating as failed.`);
                         await storage.updateCompany(company.id, {
@@ -381,6 +390,9 @@ export async function closeAllFiscalDays() {
                         console.warn(`[Job] Close day failed verification for ${company.name}; daily receipt counters preserved.`);
                         companyResult.status = 'close_failed';
                         results.closeFailed++;
+                    } else if (verifyStatus.fiscalDayStatus !== 'FiscalDayClosed') {
+                        await storage.updateCompany(company.id, { fiscalDayOpen: true, lastFiscalDayStatus: verifyStatus.fiscalDayStatus });
+                        companyResult.status = 'close_in_progress';
                     } else {
                         await storage.updateCompany(company.id, {
                             fiscalDayOpen: false,

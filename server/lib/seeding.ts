@@ -1,4 +1,5 @@
 
+import { isNotVatRegistered } from "./vat-status.js";
 import { storage } from "../storage";
 import { type Product, taxTypes, products } from "../../shared/schema";
 import { baseCurrencyOf, defaultCurrencySeeds } from "../../shared/currency";
@@ -132,7 +133,7 @@ export async function seedCompanyDefaults(companyId: number) {
 
         // Get company to check VAT registration status
         const company = await storage.getCompany(companyId);
-        const explicitlyNotVatRegistered = company?.vatRegistered === false || company?.vatEnabled === false;
+        const explicitlyNotVatRegistered = isNotVatRegistered(company);
 
         // 1. Tax Types
         const taxTypesMap = new Map<string, { id: number, rate: number }>(); // Code -> { ID, Rate }

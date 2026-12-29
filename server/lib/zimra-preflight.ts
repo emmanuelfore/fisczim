@@ -3,6 +3,7 @@ import { db } from "../db.js";
 import { storage } from "../storage.js";
 import { invoices, invoiceItems } from "../../shared/schema.js";
 import { exactAdd2, exactMul2 } from "./fiscal-money.js";
+import { isNotVatRegistered } from "./vat-status.js";
 import type { ReceiptData, ZimraConfigResponse } from "../zimra.js";
 
 export type ZimraPreflightIssue = {
@@ -191,7 +192,7 @@ export async function assertReceiptPreflight(args: {
       addIssue(issues, "RCPT024", `Line ${lineNo} total does not match price times quantity.`);
     }
 
-    const explicitlyNotVatRegistered = company.vatRegistered === false || company.vatEnabled === false;
+    const explicitlyNotVatRegistered = isNotVatRegistered(company, zimraConfig?.applicableTaxes);
 
     if (explicitlyNotVatRegistered) {
       if (taxPercent > 0) {
@@ -222,7 +223,7 @@ export async function assertReceiptPreflight(args: {
   }
 
   // Skip tax rows validation for non-VAT registered companies
-  const explicitlyNotVatRegistered = company.vatRegistered === false || company.vatEnabled === false;
+  const explicitlyNotVatRegistered = isNotVatRegistered(company, zimraConfig?.applicableTaxes);
   if (!explicitlyNotVatRegistered && (receiptData.receiptLines || []).length > 0 && expectedTaxRows === 0) {
     addIssue(issues, "RCPT017", "Taxes information is not provided for receipt lines.");
   }

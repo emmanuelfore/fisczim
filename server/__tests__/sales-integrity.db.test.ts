@@ -280,6 +280,19 @@ describe.skipIf(!enabled)("till sales on a real database", () => {
     expect(fdms.problems).toEqual([]);
   });
 
+  test("a VAT-registered company sends VAT even when VAT is not the default for new items", async () => {
+    await db.update(schema.companies).set({ vatEnabled: false }).where(eq(schema.companies.id, company.id));
+    try {
+      await sell([[tea, 1]]);
+      const receipt = deviceOf(companyDevice).receipts.at(-1);
+      expect(receipt.receiptTaxes).toEqual([expect.objectContaining({ taxID: 3, taxPercent: 15.5 })]);
+      expect(receipt.receiptTaxes[0].taxAmount).toBeGreaterThan(0);
+      expect(fdms.problems).toEqual([]);
+    } finally {
+      await db.update(schema.companies).set({ vatEnabled: true }).where(eq(schema.companies.id, company.id));
+    }
+  });
+
   test("each device closes its day with its own receipts only", async () => {
     await sell([[tea, 1]], { branchId: ownDevice.id });
     await sell([[bread, 2]], { branchId: ownDevice.id, discount: 1 });
@@ -287,6 +300,16 @@ describe.skipIf(!enabled)("till sales on a real database", () => {
     expect(deviceOf(branchDevice).day).toBe(deviceOf(companyDevice).day); // same day number, different device
     expect(deviceOf(branchDevice).receipts).toHaveLength(2);
     await new Promise((resolve) => setTimeout(resolve, 200)); // receipt logs are written in the background
+
+    // Receipts from the test device used before going live share the day number but not the day.
+    const [log] = await db.select().from(schema.zimraLogs).where(eq(schema.zimraLogs.endpoint, "Invoice Submission")).limit(1);
+    const other: any = log.requestPayload;
+    for (const receiptCounter of [1, 99]) {
+      await storage.createZimraLog({ companyId: company.id, endpoint: "Invoice Submission", responsePayload: {},
+        requestPayload: { deviceID: 1, receipt: { ...other.receipt, fiscalDayNo: 1, receiptCounter, receiptCurrency: "ZWG" } } } as any);
+    }
+    const companyCounters = await storage.calculateFiscalCounters(company.id, 1);
+    expect(companyCounters.some((counter: any) => counter.fiscalCounterCurrency === "ZWG")).toBe(false);
 
     const branchCounters = await storage.calculateFiscalCounters(company.id, 1, ownDevice.id);
     const cash = (counters: any[]) => counters.find((c) => c.fiscalCounterType === "BalanceByMoneyType")?.fiscalCounterValue;

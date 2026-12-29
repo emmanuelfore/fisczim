@@ -14,6 +14,7 @@ import { buildCompanyTaxMapping, resolveLineTaxID } from "./tax-mapping.js";
 import { exactRound2, exactMul2, exactAdd2 } from "./fiscal-money.js";
 import { db, pool } from "../db.js";
 import { eq, and, isNotNull, ne, inArray } from "drizzle-orm";
+import { isNotVatRegistered } from "./vat-status.js";
 import { getFiscalStateCarrier, getFiscalStateOwnerKey, hasDedicatedBranchFiscalDevice } from "./fiscal-state.js";
 
 const POS_VERBOSE_LOGS = process.env.POS_VERBOSE_LOGS === "1";
@@ -857,7 +858,7 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
             console.warn("Failed to fetch ZIMRA config, falling back to database for tax mapping");
         }
 
-        const explicitlyNotVatRegistered = company.vatRegistered === false || company.vatEnabled === false;
+        const explicitlyNotVatRegistered = isNotVatRegistered(company, zimraConfig?.applicableTaxes);
 
         // Build the deterministic company tax mapping ONCE from live ZIMRA
         // config + local tax types. All lines resolve through this map so a

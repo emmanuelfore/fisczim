@@ -1,6 +1,7 @@
 import { normalizeCustomFields } from "../shared/invoice-custom-fields";
 import { paidAtCutoff } from "./lib/settlement-cutoff.js";
 import { documentRate } from "./lib/document-rate.js";
+import { isNotVatRegistered } from "./lib/vat-status.js";
 import { documentLines, settlementLines, type AppliedAmount, type Settlement } from "./lib/settlement-fx.js";
 import { assertAllocation, isMoney } from "../shared/settlement.js";
 import { acquisitionLines } from "../shared/asset-acquisition.js";
@@ -3250,7 +3251,7 @@ export class DatabaseStorage implements IStorage {
     return await db.transaction(async (tx) => {
       // Get company to check VAT registration status
       const [company] = await tx.select().from(companies).where(eq(companies.id, companyId)).for("update");
-      const explicitlyNotVatRegistered = company?.vatRegistered === false || company?.vatEnabled === false;
+      const explicitlyNotVatRegistered = isNotVatRegistered(company, zimraTaxes);
 
       // Get existing tax types for this company
       const existing = await tx.select().from(taxTypes).where(eq(taxTypes.companyId, companyId));
@@ -4122,6 +4123,16 @@ export class DatabaseStorage implements IStorage {
     return ownDevice.length ? or(isNull(invoices.branchId), notInArray(invoices.branchId, ownDevice)) : undefined;
   }
 
+  /** ZIMRA device numbers whose receipts count towards the company's (or the branch's own) fiscal day. */
+  private async fiscalDeviceIds(companyId: number, deviceBranchId?: number): Promise<Set<number>> {
+    const companyBranches = await db.select().from(branches).where(eq(branches.companyId, companyId));
+    const [company] = await db.select({ fdmsDeviceId: companies.fdmsDeviceId }).from(companies).where(eq(companies.id, companyId));
+    const carriers = deviceBranchId
+      ? companyBranches.filter((branch) => branch.id === deviceBranchId)
+      : [company, ...companyBranches.filter((branch) => !hasDedicatedBranchFiscalDevice(branch))];
+    return new Set(carriers.map((carrier) => Number(carrier?.fdmsDeviceId)).filter((id) => id > 0));
+  }
+
   async calculateFiscalCounters(companyId: number, fiscalDayNo: number, deviceBranchId?: number): Promise<FiscalDayCounter[]> {
     // ZIMRA builds its fiscal day counters from the submitted receipts (per-taxID
     // sales/tax amounts, per-moneyType payment totals). Replay the exact submitted
@@ -4147,7 +4158,8 @@ export class DatabaseStorage implements IStorage {
    * submitted to ZIMRA (zimra_logs.request_payload), mirroring how ZIMRA's
    * device accumulates counters: SaleByTax/SaleTaxByTax per taxID from the
    * receipt tax rows, BalanceByMoneyType per payment moneyType. Returns null
-   * when no receipt submissions were logged for the day.
+   * when no receipt submissions were logged for the day. Receipts another device sent,
+   * such as the test device used before going live, belong to that device's own day.
    */
   private async calculateFiscalCountersFromReceiptLogs(companyId: number, fiscalDayNo: number, deviceBranchId?: number): Promise<FiscalDayCounter[] | null> {
     const receiptEndpoints = ['Invoice Submission', 'Credit Note Submission', 'Debit Note Submission'];
@@ -4162,6 +4174,8 @@ export class DatabaseStorage implements IStorage {
         await this.onFiscalDevice(companyId, deviceBranchId),
       ));
 
+    const deviceIds = await this.fiscalDeviceIds(companyId, deviceBranchId);
+
     // Dedupe re-submissions of the same receipt (same receiptCounter); keep the latest.
     const latestByCounter = new Map<number, { at: number; receipt: any }>();
     for (const row of rows) {
@@ -4169,6 +4183,7 @@ export class DatabaseStorage implements IStorage {
       const payload = row.payload as any;
       const receipt = payload?.receipt || payload;
       if (!receipt || receipt.fiscalDayNo !== fiscalDayNo || !receipt.receiptCounter) continue;
+      if (deviceIds.size && payload.deviceID != null && !deviceIds.has(Number(payload.deviceID))) continue;
       const at = row.createdAt?.getTime() || 0;
       const existing = latestByCounter.get(receipt.receiptCounter);
       if (!existing || at >= existing.at) {

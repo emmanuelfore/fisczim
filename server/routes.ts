@@ -1,3 +1,4 @@
+import { isNotVatRegistered } from "./lib/vat-status.js";
 import * as accountingOps from "./lib/accounting-operations.js";
 import { documentRate } from "./lib/document-rate.js";
 import { assertAllocation, isMoney } from "../shared/settlement.js";
@@ -13887,7 +13888,7 @@ export async function registerRoutes(
       }
 
       // Determine required SKUs based on VAT registration status
-      const explicitlyNotVatRegistered = company.vatRegistered === false || company.vatEnabled === false;
+      const explicitlyNotVatRegistered = isNotVatRegistered(company);
       const requiredSkus = explicitlyNotVatRegistered ? ["PRO-NON-VAT"] : ["PRO-VAT", "PRO-NON", "PRO-EXE"];
       const sampleProducts = requiredSkus
         .map((sku) => allProducts.find((product) => product.sku === sku))

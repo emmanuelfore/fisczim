@@ -1471,28 +1471,28 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                       />
                     </div>
 
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center sm:gap-2.5">
+                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B] sm:mb-0">
                         {isQuotation ? "Valid Until" : "Due Date"}
                       </Label>
                       <Input
                         type="date"
                         value={dueDate}
                         onChange={(e) => setDueDate(e.target.value)}
-                        className="h-11 rounded-xl bg-white px-3 py-0"
+                        className="h-10 rounded-xl bg-white px-3 py-0"
                         required
                       />
                     </div>
 
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center sm:gap-2.5">
+                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B] sm:mb-0">
                         Currency
                       </Label>
                       <Select
                         value={currencyCode}
                         onValueChange={handleCurrencyChange}
                       >
-                        <SelectTrigger className="h-11 rounded-xl bg-white px-3 py-0">
+                        <SelectTrigger className="h-10 rounded-xl bg-white px-3 py-0">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1868,41 +1868,26 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                             );
                             if (!c) return null;
                             return (
-                              <details className="text-xs text-slate-600">
-                                <summary className="cursor-pointer font-medium">Billing details</summary>
-                                <div className="mt-2 space-y-1.5 rounded-lg bg-slate-50 p-3">
-                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                    <p>
-                                      <span className="font-medium text-slate-500">
-                                        TIN:
-                                      </span>{" "}
-                                      <span className="font-mono text-slate-900">
-                                        {c.tin || "-"}
-                                      </span>
-                                    </p>
-                                    <p>
-                                      <span className="font-medium text-slate-500">
-                                        VAT:
-                                      </span>{" "}
-                                      <span className="font-mono text-slate-900">
-                                        {c.vatNumber || "-"}
-                                      </span>
-                                    </p>
-                                  </div>
-                                  <p>
-                                    <span className="font-medium text-slate-500">
-                                      Address:
-                                    </span>{" "}
-                                    {c.address || "No Address"}, {c.city}
-                                  </p>
-                                  <p>
-                                    <span className="font-medium text-slate-500">
-                                      Contact:
-                                    </span>{" "}
-                                    {c.email} {c.phone && `| ${c.phone}`}
-                                  </p>
-                                </div>
-                              </details>
+                              <div className="flex flex-wrap items-center gap-1.5 px-1 text-xs">
+                                <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-slate-600">
+                                  <span className="font-medium text-slate-400">TIN</span>
+                                  <span className="font-mono font-medium text-slate-900">{c.tin || "—"}</span>
+                                </span>
+                                <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-slate-600">
+                                  <span className="font-medium text-slate-400">VAT</span>
+                                  <span className="font-mono font-medium text-slate-900">{c.vatNumber || "—"}</span>
+                                </span>
+                                {(c.address || c.city) && (
+                                  <span className="inline-flex max-w-full items-center gap-1 truncate rounded-md border border-slate-200 bg-white px-2 py-0.5 text-slate-600">
+                                    <span className="truncate">{[c.address, c.city].filter(Boolean).join(", ")}</span>
+                                  </span>
+                                )}
+                                {(c.email || c.phone) && (
+                                  <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-slate-600">
+                                    <span>{[c.email, c.phone].filter(Boolean).join(" • ")}</span>
+                                  </span>
+                                )}
+                              </div>
                             );
                           })()}
                       </div>

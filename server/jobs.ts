@@ -3,6 +3,7 @@ import { type RecurringInvoice, type InsertJobLog } from "../shared/schema.js";
 import { addDays, addWeeks, addMonths, addYears } from "date-fns";
 import { ZimraDevice } from "./zimra.js";
 import { getZimraLogger } from "./lib/fiscalization.js";
+import { isNotVatRegistered } from "./lib/vat-status.js";
 import {
   STATUTORY_REVIEW_CRON,
   STATUTORY_REVIEW_TIME_ZONE,
@@ -163,6 +164,9 @@ async function generateInvoiceFromTemplate(template: RecurringInvoice) {
     try {
         const nextRunDate = calculateNextRunDate(template.nextRunDate, template.frequency);
 
+        // The template keeps the rates of the day it was made; the company may not charge VAT today.
+        const chargesVat = !isNotVatRegistered(await storage.getCompany(template.companyId));
+
         // Create the invoice
         const invoiceData = {
             companyId: template.companyId,
@@ -183,7 +187,7 @@ async function generateInvoiceFromTemplate(template: RecurringInvoice) {
                 description: item.description,
                 quantity: item.quantity.toString(),
                 unitPrice: item.unitPrice.toString(),
-                taxRate: item.taxRate.toString(),
+                taxRate: chargesVat ? item.taxRate.toString() : "0.00",
                 lineTotal: (Number(item.quantity) * Number(item.unitPrice)).toString()
             }))
         };

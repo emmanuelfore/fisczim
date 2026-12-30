@@ -5,7 +5,8 @@ import { z } from "zod";
 import { storage } from "../../storage.js";
 import { db } from "../../db.js";
 import { products, customers, invoices } from "../../../shared/schema.js";
-import { baseCurrencyOf } from "../../../shared/currency.js";
+import { baseCurrencyOf, isLotiFiscalAccount } from "../../../shared/currency.js";
+import { isNotVatRegistered } from "../../lib/vat-status.js";
 import { eq, and, ne, isNotNull } from "drizzle-orm";
 import { invoiceEditLevel, mayEditField, sameInvoiceValue } from "../../lib/invoice-lifecycle.js";
 import { hasInvoiceJournal } from "../../lib/invoice-journal.js";
@@ -102,6 +103,14 @@ router.post("/", async (req, res) => {
     await assertUserCompanyAccess(context, req);
     const company = context.company;
 
+    // A company without VAT registration never charges VAT, whatever its products or the
+    // caller say. A note against an older invoice that did carry VAT must still match it.
+    let chargesVat = isLotiFiscalAccount(company) || !isNotVatRegistered(company);
+    if (!chargesVat && body.relatedInvoiceId != null) {
+      const original = await storage.getInvoice(body.relatedInvoiceId);
+      chargesVat = original?.companyId === company.id && Number(original?.taxAmount) > 0;
+    }
+
     // 2. Resolve per-item tax rate and hsCode; compute lineTotals server-side
     const mappedItems: Array<{
       description: string;
@@ -164,6 +173,7 @@ router.post("/", async (req, res) => {
         taxRate = item.taxRate ?? company.defaultTaxRate ?? 15.5;
         hsCode = "99999999";
       }
+      if (!chargesVat) taxRate = 0;
 
       const discountAmount = item.discountAmount ?? 0;
       const grossLine = item.quantity * item.unitPrice;

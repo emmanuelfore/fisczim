@@ -33,6 +33,7 @@ import { checkCompanyAccess } from "../lib/company-auth.js";
 import { assertCanApproveType, assertNotSelfApproval } from "../lib/approval-policies.js";
 import { userHasPermission } from "../lib/permissions.js";
 import { APPROVAL_TYPES } from "../../shared/permissions.js";
+import { isNotVatRegistered } from "../lib/vat-status.js";
 
 // The approval executor marks a quotation "approved" before it can be turned
 // into an order; the conversion itself then moves it to "accepted". Both are
@@ -247,6 +248,10 @@ export function createCustomerFlowRouter(requireAuth: any) {
       });
       if (existingOrder) return res.json({ ...existingOrder, alreadyExists: true });
 
+      // A quotation approved earlier may still carry VAT the company cannot charge.
+      const noVat = isNotVatRegistered(await storage.getCompany(quote.companyId));
+      const quoteLinesTotal = quote.items.reduce((sum: number, item: any) => sum + Number(item.lineTotal), 0).toFixed(2);
+
       const orderData = {
         companyId: quote.companyId,
         branchId: quote.branchId || undefined,
@@ -257,9 +262,9 @@ export function createCustomerFlowRouter(requireAuth: any) {
         locationId: dimensions.locationId,
         orderNumber: `SO-${Date.now()}`,
         issueDate: new Date(),
-        subtotal: quote.subtotal,
-        taxAmount: quote.taxAmount,
-        total: quote.total,
+        subtotal: noVat ? quoteLinesTotal : quote.subtotal,
+        taxAmount: noVat ? "0.00" : quote.taxAmount,
+        total: noVat ? quoteLinesTotal : quote.total,
         status: "confirmed",
         currency: quote.currency || undefined,
         notes: quote.notes || undefined,
@@ -273,9 +278,9 @@ export function createCustomerFlowRouter(requireAuth: any) {
         invoicedQuantity: "0.00",
         pickedQuantity: "0.00",
         unitPrice: item.unitPrice,
-        taxRate: item.taxRate,
+        taxRate: noVat ? "0.00" : item.taxRate,
         lineTotal: item.lineTotal,
-        taxTypeId: item.taxTypeId,
+        taxTypeId: noVat && Number(item.taxRate) > 0 ? null : item.taxTypeId,
       }));
 
       const gate = await requireApprovalOrContinue({
@@ -658,6 +663,8 @@ export function createCustomerFlowRouter(requireAuth: any) {
       if (requestedDelivery !== undefined && (!Number.isInteger(requestedDelivery) || requestedDelivery <= 0)) {
         return res.status(400).json({ error: "Invalid delivery" });
       }
+      // An order taken while the company was registered may still carry VAT.
+      const noVat = isNotVatRegistered(await storage.getCompany(companyId));
       const result = await db.transaction(async tx => {
         const [order] = await tx.select().from(salesOrders)
           .where(and(eq(salesOrders.companyId, companyId), eq(salesOrders.id, orderId))).for("update");
@@ -699,10 +706,11 @@ export function createCustomerFlowRouter(requireAuth: any) {
           if (quantity <= 0) return [];
           const amount = Math.round(quantity * Number(line.unitPrice) * 100) / 100;
           subtotal += amount;
-          tax += Math.round(amount * Number(line.taxRate)) / 100;
+          const taxed = noVat && Number(line.taxRate) > 0 ? { taxRate: "0.00", taxTypeId: null } : { taxRate: line.taxRate, taxTypeId: line.taxTypeId };
+          tax += Math.round(amount * Number(taxed.taxRate)) / 100;
           return [{
             sourcePickListItemId: pickItemId, productId: line.productId, description: line.description, quantity: quantity.toFixed(2),
-            unitPrice: line.unitPrice, taxRate: line.taxRate, taxTypeId: line.taxTypeId, lineTotal: amount.toFixed(2),
+            unitPrice: line.unitPrice, ...taxed, lineTotal: amount.toFixed(2),
           }];
         });
         if (!items.length) throw fail("There are no delivered quantities left to invoice");
@@ -1125,13 +1133,17 @@ export function createCustomerFlowRouter(requireAuth: any) {
 
       let invoiceSubtotal = 0;
       let invoiceTax = 0;
+      // An order taken while the company was registered may still carry VAT.
+      const noVat = isNotVatRegistered(await storage.getCompany(companyId));
 
       const invoiceItemsData = linesToInvoice.map((reqItem) => {
         const orderLine = order.items.find(i => i.id === reqItem.salesOrderItemId);
         if (!orderLine) throw new Error(`Order line ${reqItem.salesOrderItemId} not found`);
 
         const lineTotal = Number(orderLine.unitPrice) * Number(reqItem.quantityToInvoice);
-        const taxAmt = lineTotal * (Number(orderLine.taxRate) / 100);
+        const dropVat = noVat && Number(orderLine.taxRate) > 0;
+        const taxRate = dropVat ? "0.00" : orderLine.taxRate;
+        const taxAmt = lineTotal * (Number(taxRate) / 100);
 
         invoiceSubtotal += lineTotal;
         invoiceTax += taxAmt;
@@ -1144,9 +1156,9 @@ export function createCustomerFlowRouter(requireAuth: any) {
           cogsAmount: (Number(fulfillment.items.find((p: any) => p.salesOrderItemId === orderLine.id)?.costPrice || 0)
             * Number(reqItem.quantityToInvoice)).toFixed(2),
           unitPrice: orderLine.unitPrice,
-          taxRate: orderLine.taxRate,
+          taxRate,
           lineTotal: lineTotal.toString(),
-          taxTypeId: orderLine.taxTypeId,
+          taxTypeId: dropVat ? null : orderLine.taxTypeId,
         };
       });
 
@@ -1790,6 +1802,8 @@ export function createCustomerFlowRouter(requireAuth: any) {
 
       let subtotal = 0;
       let taxAmount = 0;
+      // A company without VAT registration never charges VAT, whatever the form sends.
+      const noVat = isNotVatRegistered(await storage.getCompany(companyId));
 
       const newItems: Omit<typeof salesOrderItems.$inferInsert, "salesOrderId">[] = [];
       for (const item of items) {
@@ -1819,7 +1833,7 @@ export function createCustomerFlowRouter(requireAuth: any) {
         }
 
         const lineTotal = Number(unitPrice) * Number(item.quantity);
-        const taxRate = item.taxRate || 0;
+        const taxRate = noVat ? 0 : item.taxRate || 0;
         const taxAmt = lineTotal * (taxRate / 100);
 
         subtotal += lineTotal;
@@ -1833,7 +1847,7 @@ export function createCustomerFlowRouter(requireAuth: any) {
           unitPrice: unitPrice.toString(),
           taxRate: taxRate.toString(),
           lineTotal: lineTotal.toString(),
-          taxTypeId: item.taxTypeId,
+          taxTypeId: noVat && item.taxRate > 0 ? null : item.taxTypeId,
         });
       }
 

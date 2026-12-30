@@ -130,6 +130,7 @@ vi.mock("../lib/approval-gate.js", () => ({
 
 const { createCustomerFlowRouter } = await import("../routes/customer-flow.js");
 const { requireApprovalOrContinue } = await import("../lib/approval-gate.js");
+const { storage } = await import("../storage.js");
 const { APPROVAL_TYPES } = await import("../../shared/permissions.js");
 
 let app: express.Express;
@@ -243,6 +244,16 @@ describe("invoicing from a dispatched sales order", () => {
     expect(state.writes).toHaveLength(0);
     expect(state.transactionCalls).toBe(0);
     expect(state.ledgerPosts).toHaveLength(0);
+  });
+
+  test("VAT carried by an older order is left out once the company is not registered for it", async () => {
+    state.gate = { requiresApproval: true, request: { id: 78 } };
+    queueDispatchedOrder();
+    vi.mocked(storage.getCompany).mockResolvedValue({ id: 1, vatRegistered: false } as any);
+    await request(body);
+    vi.mocked(storage.getCompany).mockImplementation(async (id: number) => ({ id, name: `co-${id}` }) as any);
+    const gateInput: any = vi.mocked(requireApprovalOrContinue).mock.calls[0][0];
+    expect(gateInput.payload.invoiceData).toMatchObject({ subtotal: "20.00", taxAmount: "0.00", total: "20.00" });
   });
 
   test("a direct posting tags every GL line with the sales order department", async () => {

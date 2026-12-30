@@ -2945,6 +2945,11 @@ export function createVehiclesRouter(requireAuth: any, requireCompanyAccess: any
           if (error || !found) throw Object.assign(new Error(error || "Tax type not found"), { status: 400 });
           taxType = found;
         }
+        // A company without VAT registration never charges VAT.
+        if (taxType) {
+          const [seller] = await tx.select({ vatRegistered: companies.vatRegistered }).from(companies).where(eq(companies.id, companyId));
+          if (seller?.vatRegistered === false && Number(taxType.rate) > 0) taxType = null;
+        }
         const taxRate = taxType ? Number(taxType.rate) : 0;
         const taxAmount = round2(subtotal * (taxRate / 100));
         const total = round2(subtotal + taxAmount);

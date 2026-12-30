@@ -3,6 +3,7 @@ import { z } from "zod";
 import { storage } from "../../storage.js";
 import { getCompanyZimraConfig } from "../../lib/fiscalization.js";
 import { baseCurrencyOf, canonicalCurrency, isLotiFiscalAccount } from "../../../shared/currency.js";
+import { isNotVatRegistered } from "../../lib/vat-status.js";
 import { logAction } from "../../audit.js";
 import {
   assertUserCompanyAccess,
@@ -328,6 +329,16 @@ router.post("/", async (req, res, next) => {
     if (std?.taxPercent !== undefined) standardTaxRate = Number(std.taxPercent);
     if (zero?.taxPercent !== undefined) zeroRatedTaxRate = Number(zero.taxPercent);
     if (exe?.taxPercent !== undefined) exemptTaxRate = Number(exe.taxPercent);
+  }
+
+  // A company without VAT registration never charges VAT, whatever the till sends.
+  // A note against an older invoice that did carry VAT must still match it, and a receipt
+  // already signed at the till keeps the total that was printed.
+  if (!isLotiFiscalAccount(company) && !body.offlineSignature && isNotVatRegistered(company, liveTaxes)) {
+    const original = isCorrectionNote && body.relatedInvoiceNumber
+      ? (await storage.getInvoices(company.id)).find((inv: any) => inv.invoiceNumber === body.relatedInvoiceNumber)
+      : undefined;
+    if (!(Number(original?.taxAmount) > 0)) standardTaxRate = 0;
   }
 
   // ── 3b. Lesotho documents take their rates from the RSL tax table ─────────

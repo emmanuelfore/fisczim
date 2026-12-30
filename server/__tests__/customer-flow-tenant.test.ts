@@ -264,6 +264,21 @@ describe("delivery invoice drafts", () => {
     ]);
   });
 
+  test("leaves out VAT carried by an older order once the company is not registered for it", async () => {
+    state.companies.set(21, { id: 21, vatRegistered: false });
+    state.quoteQueue = [{ id: 7, companyId: 21, customerId: 4, currency: "USD", status: "dispatched" }];
+    state.selectQueue = [
+      [{ id: 14, locationId: 5, status: "DISPATCHED" }],
+      [],
+      [{ line: { id: 10, productId: 6, description: "Item", quantity: "8", invoicedQuantity: "1", unitPrice: "10", taxRate: "15", taxTypeId: 2 }, delivered: "3" }],
+    ];
+    const response = await request("POST", "/api/sales-orders/7/draft-invoice", {});
+    state.companies.delete(21);
+    expect(response.status).toBe(201);
+    expect(state.writes[0].values).toMatchObject({ taxAmount: "0.00", total: "30.00" });
+    expect(state.writes[1].values).toEqual([expect.objectContaining({ taxRate: "0.00", taxTypeId: null })]);
+  });
+
   test("returns the linked invoice on retry and refuses an order without a dispatch", async () => {
     const order = { id: 7, companyId: 21, customerId: 4, status: "confirmed" };
     state.quoteQueue = [order, order];

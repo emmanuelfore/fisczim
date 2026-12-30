@@ -34,8 +34,11 @@ echo "🎯 Deploying brand: $BRAND"
 
 # 4. Build the specific brand
 echo "🔨 Building $BRAND..."
-rm -rf dist
+# Vite clears its own outDir. Preserve the separate payroll client during builds.
 npm run "build:$BRAND"
+if [ "$BRAND" = "fiscalstack" ]; then
+    bash scripts/publish-payroll-client.sh
+fi
 
 # 5. Reload PM2 process
 echo "🚀 Reloading PM2 process..."

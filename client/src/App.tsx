@@ -163,14 +163,16 @@ const AccountingSegmentsPage = lazy(() => import("@/pages/accounting-segments"))
 const ApprovalsPage = lazy(() => import("@/pages/approvals"));
 const PartnershipSalesReportPage = lazy(() => import("@/pages/partnership-sales-report"));
 const HRPayrollRuns = lazy(() => import("@/pages/hr/payroll"));
+const HRRegistration = lazy(() => import("@/pages/hr/registration-report"));
 const HREmployees = lazy(() => import("@/pages/hr/employees"));
 const HRPositions = lazy(() => import("@/pages/hr/positions"));
 const HRLoans = lazy(() => import("@/pages/hr/loans"));
 const HRLeave = lazy(() => import("@/pages/hr/leave"));
 const HRSetup = lazy(() => import("@/pages/hr/setup"));
 const HrRunReport = lazy(() => import("@/pages/hr/run-report"));
-const HRPayrollReportsHub = lazy(() => import("@/pages/hr/reports-hub"));
+const HRPayrollReportsHub = isHrOnly ? lazy(() => import("@/pages/hr/direct-reports")) : lazy(() => import("@/pages/hr/reports-hub"));
 const HRPayrollReportBuilder = lazy(() => import("@/pages/hr/report-builder"));
+import { isHrOnly } from "@/lib/product-scope";
 const HRZimraReports = lazy(() => import("@/pages/hr/zimra-reports"));
 const HRStatutoryRemittances = lazy(() => import("@/pages/hr/remittances"));
 const HRSop = lazy(() => import("@/pages/hr/sop"));
@@ -995,6 +997,7 @@ function Router() {
       <Route path="/hr/payroll/:runId/report">
         {() => <ProtectedRoute component={HrRunReport} />}
       </Route>
+      {isHrOnly && <Route path="/hr/employees/registration">{() => <ProtectedRoute component={HRRegistration} />}</Route>}
       <Route path="/hr/employees">
         {() => <ProtectedRoute component={HREmployees} />}
       </Route>
@@ -1019,11 +1022,22 @@ function Router() {
       <Route path="/hr/reports">
         {() => <ProtectedRoute component={HRPayrollReportsHub} />}
       </Route>
+      <Route path="/hr/reports/net">{() => <ProtectedRoute component={HRPayrollReportsHub} />}</Route>
+      <Route path="/hr/reports/deductions">{() => <ProtectedRoute component={HRPayrollReportsHub} />}</Route>
+      <Route path="/hr/reports/tax">{() => <ProtectedRoute component={HRPayrollReportsHub} />}</Route>
+      <Route path="/hr/reports/cost">{() => <ProtectedRoute component={HRPayrollReportsHub} />}</Route>
+      <Route path="/hr/reports/ytd">{() => <ProtectedRoute component={HRPayrollReportsHub} />}</Route>
+      <Route path="/hr/reports/nssa">{() => <ProtectedRoute component={HRPayrollReportsHub} />}</Route>
+      <Route path="/hr/reports/registrations">{() => <ProtectedRoute component={HRPayrollReportsHub} />}</Route>
+      <Route path="/hr/reports/p2">{() => <ProtectedRoute component={HRPayrollReportsHub} />}</Route>
+      <Route path="/hr/reports/itf16">{() => <ProtectedRoute component={HRPayrollReportsHub} />}</Route>
+      <Route path="/hr/reports/p6">{() => <ProtectedRoute component={HRPayrollReportsHub} />}</Route>
+      <Route path="/hr/reports/zimdef">{() => <ProtectedRoute component={HRPayrollReportsHub} />}</Route>
       <Route path="/hr/reports/builder">
         {() => <ProtectedRoute component={HRPayrollReportBuilder} />}
       </Route>
       <Route path="/hr/reports/zimra">
-        {() => <ProtectedRoute component={HRZimraReports} />}
+        {() => <ProtectedRoute component={isHrOnly ? HRPayrollReportsHub : HRZimraReports} />}
       </Route>
       <Route path="/hr/reports/remittances">
         {() => <ProtectedRoute component={HRStatutoryRemittances} />}

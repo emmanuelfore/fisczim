@@ -1,4 +1,6 @@
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
+import { Link } from "wouter";
+import { isHrOnly } from "@/lib/product-scope";
 import { cn } from "@/lib/utils";
 import { useState, useRef } from "react";
 import { downloadExcel } from "@/lib/export-utils";
@@ -110,7 +112,7 @@ export default function HREmployees() {
   const canApprovePayroll = can("payroll.approve");
   const canManagePayroll = can("payroll.write");
 
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(()=>new URLSearchParams(window.location.search).get("staff") ?? "");
   const [isEmployeeModalOpen, setIsEmployeeModalOpen] = useState(false);
   const [isContractModalOpen, setIsContractModalOpen] = useState(false);
   const [isStatutoryModalOpen, setIsStatutoryModalOpen] = useState(false);
@@ -818,6 +820,7 @@ export default function HREmployees() {
             >
               <Plus className="h-4 w-4" /> Create Employee
             </Button>
+            {isHrOnly && <Button asChild variant="outline"><Link href="/hr/employees/registration">Statutory registration</Link></Button>}
             <Button variant="outline" className="gap-2" onClick={handleExport} aria-label="Export employees as CSV">
               <Download className="h-4 w-4" /> <span className="hidden sm:inline">Export CSV</span>
             </Button>

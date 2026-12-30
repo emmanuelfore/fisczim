@@ -32,6 +32,7 @@ export default function HrRunReport() {
     enabled: !!companyId && !!runId,
   });
 
+  const linesPage = useListPagination<any>(data?.lines ?? [], [companyId, runId]);
   if (isLoading) {
     return (
       <HRLayout>
@@ -49,7 +50,7 @@ export default function HrRunReport() {
   }
 
   const { run, lines, signoff } = data;
-  const linesPage = useListPagination<any>(lines, [runId]);
+
 
   // One band table for the whole register is worth a single line at the top; a run
   // where lines were calculated against different tables has to say which per line.

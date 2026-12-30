@@ -564,6 +564,7 @@ function WorkspaceShell({
     },
     { icon: Users, label: "Staff", href: "/hr/employees" },
     { icon: ClipboardCheck, label: "Staff registration", href: "/hr/employees/registration" },
+    { icon: Settings, label: "Settings", href: "/hr/settings" },
     {
       icon: Users,
       label: "People",
@@ -862,6 +863,7 @@ function WorkspaceShell({
         title: "Loans & Advances",
         subtitle: "Manage employee loans and repayments.",
       };
+    if (isHrOnly && location === "/hr/settings") return {title:"Settings",subtitle:"Employer details, employee numbers, approvals and delivery."};
     if (location.startsWith("/hr/setup"))
       return {
         title: isHrOnly ? "Payroll Setup" : "HR Setup",

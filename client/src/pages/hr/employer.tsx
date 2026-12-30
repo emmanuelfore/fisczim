@@ -129,7 +129,7 @@ export function EmployerSetup({ companyId }: { companyId: number }) {
   return (
     <section className="space-y-5">
       <div>
-        <h2 className="font-semibold text-xl">Employer & document branding</h2>
+        <h2 className="font-semibold text-xl">Employer numbers & logo</h2>
         <p className="text-sm text-muted-foreground mt-1">
           These details apply to payroll, including reprinted payslips. Blank
           fields use the company details shown as placeholders.
@@ -168,7 +168,11 @@ export function EmployerSetup({ companyId }: { companyId: number }) {
         <div className="grid gap-4 sm:grid-cols-2">
           {employerKeys.map((k) => (
             <label key={k} className="text-sm font-medium">
-              {employerLabels[k]}
+              {k === "bpNumber"
+                ? "Employer BP number"
+                : k === "nssaEmployerNumber"
+                  ? "NSSA employer registration number"
+                  : employerLabels[k]}
               <Input
                 className="mt-1"
                 placeholder={data.defaults?.[k] || "Not set"}

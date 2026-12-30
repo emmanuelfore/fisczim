@@ -643,6 +643,7 @@ export const NAV_PERMISSION_MAP: Record<string, PermissionKey | PermissionKey[]>
   "/hr/employees": "nav.payroll",
   "/hr/leave": "nav.payroll",
   "/hr/loans": "nav.payroll",
+  "/hr/settings": "nav.payroll",
   "/hr/setup": "nav.payroll",
   "/hr/operations": "payroll.approve",
   "/hr/reports": "nav.payroll",

@@ -34,6 +34,12 @@ import {
   FileCheck2,
   Sparkles,
   Inbox,
+  Activity,
+  KeyRound,
+  EyeOff,
+  Lock,
+  Unlock,
+  Radio,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
@@ -224,6 +230,152 @@ export default function FiscalBridgeOnlinePage() {
     return () => clearInterval(id);
   }, []);
 
+  // Native Fiscal Status / Day Close / Settings states
+  const [pingResult, setPingResult] = useState<{ ms: number; reportingFrequency?: number; ok: boolean; error?: string; at: string } | null>(null);
+  const [pingBusy, setPingBusy] = useState(false);
+  const [syncConfigBusy, setSyncConfigBusy] = useState(false);
+  const [dayActionBusy, setDayActionBusy] = useState<"open" | "close" | null>(null);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [retryAllBusy, setRetryAllBusy] = useState(false);
+
+  const {
+    data: zimraStatus,
+    isFetching: zimraStatusFetching,
+    error: zimraStatusError,
+    refetch: refetchZimraStatus,
+  } = useQuery({
+    queryKey: ["fiscal-bridge-zimra-status", companyId],
+    queryFn: async () => {
+      const res = await apiFetch(`/api/companies/${companyId}/zimra/status`);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.message || `HTTP ${res.status}`);
+      return body as {
+        fiscalDayStatus?: string;
+        lastFiscalDayNo?: number;
+        lastReceiptGlobalNo?: number;
+        lastReceiptCounter?: number;
+        certificateValidTill?: string | null;
+      };
+    },
+    enabled: companyId > 0 && (activePage === "fiscal" || activePage === "dayclose"),
+    retry: false,
+  });
+
+  const {
+    data: zReport,
+    isFetching: zReportFetching,
+    refetch: refetchZReport,
+  } = useQuery({
+    queryKey: ["fiscal-bridge-z-report", companyId],
+    queryFn: async () => {
+      const res = await apiFetch(`/api/companies/${companyId}/zimra/day/z-report`);
+      if (!res.ok) return null;
+      return await res.json();
+    },
+    enabled: companyId > 0 && activePage === "dayclose",
+    retry: false,
+  });
+
+  const handlePingZimra = async () => {
+    setPingBusy(true);
+    const t0 = performance.now();
+    try {
+      const res = await apiFetch(`/api/companies/${companyId}/zimra/ping`, { method: "POST" });
+      const body = await res.json().catch(() => ({}));
+      const ms = Math.round(performance.now() - t0);
+      if (!res.ok) throw new Error(body?.message || `HTTP ${res.status}`);
+      setPingResult({
+        ms,
+        reportingFrequency: body?.reportingFrequency,
+        ok: true,
+        at: new Date().toLocaleTimeString(),
+      });
+      toast({ title: "ZIMRA FDMS reachable", description: `Responded in ${ms}ms` });
+    } catch (err: any) {
+      setPingResult({
+        ms: Math.round(performance.now() - t0),
+        ok: false,
+        error: err?.message || "Ping failed",
+        at: new Date().toLocaleTimeString(),
+      });
+      toast({ title: "ZIMRA ping failed", description: err?.message, variant: "destructive" });
+    } finally {
+      setPingBusy(false);
+    }
+  };
+
+  const handleSyncZimraConfig = async () => {
+    setSyncConfigBusy(true);
+    try {
+      const res = await apiFetch(`/api/companies/${companyId}/zimra/config/sync`, { method: "POST" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.message || `HTTP ${res.status}`);
+      toast({ title: "Device config synced", description: "Updated from ZIMRA FDMS." });
+      await refetchZimraStatus();
+    } catch (err: any) {
+      toast({ title: "Config sync failed", description: err?.message, variant: "destructive" });
+    } finally {
+      setSyncConfigBusy(false);
+    }
+  };
+
+  const handleOpenFiscalDay = async () => {
+    setDayActionBusy("open");
+    try {
+      const res = await apiFetch(`/api/companies/${companyId}/zimra/day/open`, { method: "POST" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.message || `HTTP ${res.status}`);
+      toast({ title: "Fiscal day opened", description: body?.fiscalDayNo ? `Day #${body.fiscalDayNo} is now open.` : "Fiscal day is now open." });
+      await Promise.all([refetchZimraStatus(), refetch()]);
+    } catch (err: any) {
+      toast({ title: "Open day failed", description: err?.message, variant: "destructive" });
+    } finally {
+      setDayActionBusy(null);
+    }
+  };
+
+  const handleCloseFiscalDay = async () => {
+    if (!window.confirm(`Close Fiscal Day #${zimraStatus?.lastFiscalDayNo || dayNo} with ZIMRA FDMS?`)) return;
+    setDayActionBusy("close");
+    try {
+      const res = await apiFetch(`/api/companies/${companyId}/zimra/day/close`, { method: "POST" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.message || `HTTP ${res.status}`);
+      toast({ title: "Fiscal day closed", description: "Z-Report submitted to ZIMRA FDMS." });
+      await Promise.all([refetchZimraStatus(), refetchZReport(), refetch()]);
+    } catch (err: any) {
+      toast({ title: "Close day failed", description: err?.message, variant: "destructive" });
+    } finally {
+      setDayActionBusy(null);
+    }
+  };
+
+  const handleRetryAllPending = async () => {
+    const retryable = docs.filter((d) => isNeedsRetry(d));
+    if (retryable.length === 0) return;
+    setRetryAllBusy(true);
+    let ok = 0;
+    let fail = 0;
+    try {
+      for (const d of retryable) {
+        try {
+          const r = await apiFetch(`/api/invoices/${d.id}/fiscalize`, { method: "POST" });
+          if (r.ok) ok++;
+          else fail++;
+        } catch {
+          fail++;
+        }
+      }
+      toast({
+        title: "Retry complete",
+        description: `${ok} fiscalized${fail ? `, ${fail} still need attention` : ""}.`,
+      });
+      await refetch();
+    } finally {
+      setRetryAllBusy(false);
+    }
+  };
+
   const { data, isLoading, isFetching, dataUpdatedAt, refetch } = useQuery({
     queryKey: ["fiscal-bridge-documents", companyId],
     queryFn: async () => {
@@ -297,6 +449,47 @@ export default function FiscalBridgeOnlinePage() {
 
   const fiscalPct = summary.total > 0 ? Math.round((tabCounts.fiscalized / summary.total) * 100) : 0;
   const pdfPct = summary.total > 0 ? Math.round((tabCounts.stamped_pdf / summary.total) * 100) : 0;
+
+  // Automatic sequence gap detector on fiscalized documents (INV / CN / DN)
+  const sequenceGaps = useMemo(() => {
+    const byPrefix = new Map<string, Set<number>>();
+    for (const d of docs) {
+      if (!d.fiscalCode || !d.invoiceNumber) continue;
+      const m = String(d.invoiceNumber).trim().toUpperCase().match(/^([A-Z]+)-0*(\d+)$/);
+      if (!m) continue;
+      const prefix = m[1];
+      const num = parseInt(m[2], 10);
+      if (!["INV", "IN", "CN", "DN"].includes(prefix) || !Number.isFinite(num)) continue;
+      if (!byPrefix.has(prefix)) byPrefix.set(prefix, new Set());
+      byPrefix.get(prefix)!.add(num);
+    }
+    const gaps: { prefix: string; missing: string[] }[] = [];
+    for (const [prefix, set] of byPrefix.entries()) {
+      const nums = Array.from(set).sort((a, b) => a - b);
+      if (nums.length < 2) continue;
+      const min = nums[0];
+      const max = nums[nums.length - 1];
+      const missing: string[] = [];
+      for (let n = min; n <= max && missing.length < 25; n++) {
+        if (!set.has(n)) missing.push(`${prefix}-${String(n).padStart(3, "0")}`);
+      }
+      if (missing.length > 0) gaps.push({ prefix, missing });
+    }
+    return gaps;
+  }, [docs]);
+
+  const certExpiryInfo = useMemo(() => {
+    const raw = zimraStatus?.certificateValidTill;
+    if (!raw) return null;
+    const dt = new Date(raw);
+    if (Number.isNaN(dt.getTime())) return null;
+    const daysLeft = Math.ceil((dt.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
+    return {
+      dateStr: dt.toLocaleDateString(),
+      daysLeft,
+      severity: daysLeft < 7 ? "red" : daysLeft < 30 ? "amber" : "green",
+    };
+  }, [zimraStatus?.certificateValidTill]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -789,17 +982,6 @@ export default function FiscalBridgeOnlinePage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/pdf,.pdf"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              if (e.target.files?.length) handleUploadPdfFiles(e.target.files);
-              e.target.value = "";
-            }}
-          />
           <button
             type="button"
             disabled={uploadingPdfs}
@@ -1186,6 +1368,17 @@ export default function FiscalBridgeOnlinePage() {
       className="flex min-h-screen w-full transition-colors"
       style={{ background: theme.canvas, fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }}
     >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files?.length) handleUploadPdfFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
       <aside
         className="hidden md:flex md:w-[216px] shrink-0 flex-col justify-between text-[#B7C4D1]"
         style={{ background: "#0B1B2B", borderRight: "1px solid #16304A" }}
@@ -1514,41 +1707,646 @@ export default function FiscalBridgeOnlinePage() {
             </div>
           )}
 
-          {(activePage === "fiscal" || activePage === "dayclose" || activePage === "settings") && (
-            <div
-              style={{ background: theme.surface, borderColor: theme.border }}
-              className="max-w-2xl rounded-[10px] border p-5 shadow-sm space-y-3"
-            >
-              <h2 className="text-[15px] font-semibold" style={{ color: theme.text }}>
-                {pageTitle[activePage]}
-              </h2>
-              <div className="space-y-2 text-[13px]" style={{ color: theme.textMuted }}>
-                <div>
-                  <strong style={{ color: theme.text }}>Company:</strong> {company?.name || "-"}
+          {activePage === "fiscal" && (
+            <div className="space-y-4">
+              {/* Top 3 live cards: FDMS Connection, Certificate Health, Daily Counters */}
+              <div className="grid gap-4 lg:grid-cols-3">
+                <div
+                  style={{ background: theme.surface, borderColor: theme.border }}
+                  className="rounded-[10px] border p-5 shadow-sm flex flex-col justify-between gap-4"
+                >
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: theme.textMuted }}>
+                        ZIMRA FDMS Connection
+                      </span>
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[10px] font-bold uppercase"
+                        style={
+                          String((company as any)?.zimraEnvironment || "").toLowerCase() === "production"
+                            ? { background: "#D9F5EA", color: "#0B6B4D" }
+                            : { background: "#FEF3C7", color: "#8A4A06" }
+                        }
+                      >
+                        {(company as any)?.zimraEnvironment || "test"}
+                      </span>
+                    </div>
+                    <div className="mt-3 space-y-1.5 text-[13px]">
+                      <div className="flex justify-between">
+                        <span style={{ color: theme.textMuted }}>Device ID</span>
+                        <span className="font-mono font-semibold tabular-nums" style={{ color: theme.text }}>
+                          {(company as any)?.fdmsDeviceId || "—"}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span style={{ color: theme.textMuted }}>Serial No</span>
+                        <span className="font-mono text-[12px]" style={{ color: theme.text }}>
+                          {(company as any)?.fdmsDeviceSerialNo || "—"}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span style={{ color: theme.textMuted }}>Last Ping</span>
+                        <span className="font-mono text-[12px] tabular-nums" style={{ color: pingResult?.ok === false ? "#EF4444" : theme.text }}>
+                          {pingResult
+                            ? pingResult.ok
+                              ? `${pingResult.ms}ms (${pingResult.at})`
+                              : `Failed (${pingResult.at})`
+                            : "Not tested yet"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={pingBusy}
+                      onClick={handlePingZimra}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-2 text-[12px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                      style={{ background: "#0B7A5A" }}
+                    >
+                      {pingBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Radio className="h-3.5 w-3.5" />}
+                      Ping ZIMRA
+                    </button>
+                    <button
+                      type="button"
+                      disabled={syncConfigBusy}
+                      onClick={handleSyncZimraConfig}
+                      style={{ background: theme.surfaceAlt, borderColor: theme.border, color: theme.text }}
+                      className="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-[12px] font-medium hover:opacity-80 disabled:opacity-50"
+                    >
+                      {syncConfigBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                      Sync Config
+                    </button>
+                  </div>
                 </div>
-                <div>
-                  <strong style={{ color: theme.text }}>FDMS Device ID:</strong>{" "}
-                  <span className="font-mono">{(company as any)?.fdmsDeviceId || "-"}</span>
+
+                <div
+                  style={{ background: theme.surface, borderColor: theme.border }}
+                  className="rounded-[10px] border p-5 shadow-sm flex flex-col justify-between gap-4"
+                >
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: theme.textMuted }}>
+                        Device Certificate
+                      </span>
+                      <ShieldCheck
+                        className="h-4 w-4"
+                        style={{
+                          color:
+                            certExpiryInfo?.severity === "red"
+                              ? "#EF4444"
+                              : certExpiryInfo?.severity === "amber"
+                                ? "#F59E0B"
+                                : "#10B981",
+                        }}
+                      />
+                    </div>
+                    {zimraStatusFetching ? (
+                      <div className="mt-4 flex items-center gap-2 text-[12px]" style={{ color: theme.textMuted }}>
+                        <Loader2 className="h-4 w-4 animate-spin text-[#0B7A5A]" /> Querying FDMS status…
+                      </div>
+                    ) : certExpiryInfo ? (
+                      <div className="mt-3">
+                        <div
+                          className="font-mono text-[26px] font-semibold tabular-nums"
+                          style={{
+                            color:
+                              certExpiryInfo.severity === "red"
+                                ? "#EF4444"
+                                : certExpiryInfo.severity === "amber"
+                                  ? "#F59E0B"
+                                  : dark
+                                    ? "#3DDC97"
+                                    : "#0B6B4D",
+                          }}
+                        >
+                          {certExpiryInfo.daysLeft > 0 ? `${certExpiryInfo.daysLeft} days` : "Expired"}
+                        </div>
+                        <div className="mt-1 text-[12px]" style={{ color: theme.textMuted }}>
+                          Valid until <strong style={{ color: theme.text }}>{certExpiryInfo.dateStr}</strong>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mt-3 text-[12px]" style={{ color: theme.textMuted }}>
+                        {zimraStatusError
+                          ? (zimraStatusError as Error).message
+                          : "Click Sync Status to inspect live certificate expiry."}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={zimraStatusFetching}
+                    onClick={() => refetchZimraStatus()}
+                    style={{ background: theme.surfaceAlt, borderColor: theme.border, color: theme.text }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-[12px] font-medium hover:opacity-80 disabled:opacity-50"
+                  >
+                    <Activity className={`h-3.5 w-3.5 ${zimraStatusFetching ? "animate-spin" : ""}`} />
+                    Refresh Live Status
+                  </button>
                 </div>
-                <div>
-                  <strong style={{ color: theme.text }}>Current Fiscal Day:</strong>{" "}
-                  <span className="font-mono">#{dayNo}</span> ({dayStatus})
-                </div>
-                <div>
-                  <strong style={{ color: theme.text }}>Auto-Update Feed:</strong>{" "}
-                  <span className="font-mono text-[12px]">
-                    https://fiscalstack.co.zw/downloads/fiscalbridge/latest.yml
-                  </span>
+
+                <div
+                  style={{ background: theme.surface, borderColor: theme.border }}
+                  className="rounded-[10px] border p-5 shadow-sm flex flex-col justify-between gap-4"
+                >
+                  <div>
+                    <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: theme.textMuted }}>
+                      Live Counters
+                    </span>
+                    <div className="mt-3 space-y-2 text-[13px]">
+                      <div className="flex justify-between">
+                        <span style={{ color: theme.textMuted }}>Fiscal Day</span>
+                        <span className="font-mono font-semibold tabular-nums" style={{ color: theme.text }}>
+                          #{zimraStatus?.lastFiscalDayNo ?? dayNo}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span style={{ color: theme.textMuted }}>Day Status</span>
+                        <span
+                          className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                          style={
+                            (zimraStatus?.fiscalDayStatus || dayStatus) === "FiscalDayOpened"
+                              ? { background: "#D9F5EA", color: "#0B6B4D" }
+                              : { background: theme.surfaceAlt, color: theme.textMuted }
+                          }
+                        >
+                          {zimraStatus?.fiscalDayStatus || dayStatus}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span style={{ color: theme.textMuted }}>Last Global No</span>
+                        <span className="font-mono font-semibold tabular-nums" style={{ color: theme.text }}>
+                          {zimraStatus?.lastReceiptGlobalNo ?? (company as any)?.lastReceiptGlobalNo ?? "—"}
+                        </span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span style={{ color: theme.textMuted }}>Daily Receipts</span>
+                        <span className="font-mono font-semibold tabular-nums" style={{ color: theme.text }}>
+                          {zimraStatus?.lastReceiptCounter ?? (company as any)?.dailyReceiptCount ?? 0}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActivePage("dayclose")}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-[12px] font-semibold text-white hover:opacity-90"
+                    style={{ background: "#0B7A5A" }}
+                  >
+                    <CalendarClock className="h-3.5 w-3.5" /> Manage Fiscal Day
+                  </button>
                 </div>
               </div>
-              <div className="pt-2">
-                <Link
-                  href={activePage === "settings" ? "/settings?tab=zimra" : "/zimra-logs"}
-                  className="inline-flex items-center gap-1.5 rounded-md px-3.5 py-2 text-[12px] font-semibold text-white"
-                  style={{ background: "#0B7A5A" }}
+
+              {/* Automatic Sequence Gap Detector */}
+              <div
+                style={{ background: theme.surface, borderColor: theme.border }}
+                className="rounded-[10px] border p-5 shadow-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-[14px] font-semibold" style={{ color: theme.text }}>
+                      Sequence Gap Detector (ZIMRA Compliance)
+                    </h2>
+                    <p className="text-[12px]" style={{ color: theme.textMuted }}>
+                      Scans fiscalized INV / CN / DN numbers in your live ledger for skipped numbers.
+                    </p>
+                  </div>
+                  {sequenceGaps.length === 0 ? (
+                    <span
+                      className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold"
+                      style={{ background: "#D9F5EA", color: "#0B6B4D" }}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Contiguous — No Gaps
+                    </span>
+                  ) : (
+                    <span
+                      className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-semibold"
+                      style={{ background: "#FEF3C7", color: "#8A4A06" }}
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" /> {sequenceGaps.reduce((a, g) => a + g.missing.length, 0)} Gap(s) Found
+                    </span>
+                  )}
+                </div>
+
+                {sequenceGaps.length > 0 && (
+                  <div className="mt-4 space-y-2.5">
+                    {sequenceGaps.map((g) => (
+                      <div
+                        key={g.prefix}
+                        style={{ background: theme.surfaceAlt, borderColor: theme.borderSoft }}
+                        className="rounded-lg border p-3 text-[12px]"
+                      >
+                        <div className="font-semibold mb-1.5" style={{ color: theme.text }}>
+                          Prefix <span className="font-mono">{g.prefix}-*</span> — Missing {g.missing.length}:
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {g.missing.map((num) => (
+                            <span
+                              key={num}
+                              className="rounded bg-[#FEF3C7] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#8A4A06]"
+                            >
+                              {num}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activePage === "dayclose" && (
+            <div className="max-w-3xl space-y-4">
+              {/* Step 1: Pending / Failed Check */}
+              <div
+                style={{ background: theme.surface, borderColor: theme.border }}
+                className="rounded-[10px] border p-5 shadow-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-[12px] font-bold"
+                      style={
+                        summary.pendingOrFailed === 0
+                          ? { background: "#D9F5EA", color: "#0B6B4D" }
+                          : { background: "#FEE2E2", color: "#B91C1C" }
+                      }
+                    >
+                      1
+                    </div>
+                    <div>
+                      <div className="text-[14px] font-semibold" style={{ color: theme.text }}>
+                        Pending &amp; Failed Documents Check
+                      </div>
+                      <div className="text-[12px]" style={{ color: theme.textMuted }}>
+                        {summary.pendingOrFailed === 0
+                          ? "All documents are fiscalized — safe to close the fiscal day."
+                          : `${summary.pendingOrFailed} document(s) have not been fiscalized yet. Retry them before closing the day.`}
+                      </div>
+                    </div>
+                  </div>
+                  {summary.pendingOrFailed > 0 && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={retryAllBusy}
+                        onClick={handleRetryAllPending}
+                        className="inline-flex items-center gap-1.5 rounded-md bg-[#F59E0B] px-3 py-1.5 text-[12px] font-semibold text-[#0B1B2B] hover:bg-[#FBBF24] disabled:opacity-50"
+                      >
+                        <RotateCcw className={`h-3.5 w-3.5 ${retryAllBusy ? "animate-spin" : ""}`} />
+                        Retry All ({summary.pendingOrFailed})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab("needs_review");
+                          setActivePage("documents");
+                        }}
+                        style={{ background: theme.surfaceAlt, borderColor: theme.border, color: theme.text }}
+                        className="rounded-md border px-3 py-1.5 text-[12px] font-medium"
+                      >
+                        Inspect
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Step 2: Buyer Data Check */}
+              <div
+                style={{ background: theme.surface, borderColor: theme.border }}
+                className="rounded-[10px] border p-5 shadow-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-[12px] font-bold"
+                      style={
+                        summary.missingBuyerData === 0
+                          ? { background: "#D9F5EA", color: "#0B6B4D" }
+                          : { background: "#FEF3C7", color: "#8A4A06" }
+                      }
+                    >
+                      2
+                    </div>
+                    <div>
+                      <div className="text-[14px] font-semibold" style={{ color: theme.text }}>
+                        Buyer Data Compliance Check
+                      </div>
+                      <div className="text-[12px]" style={{ color: theme.textMuted }}>
+                        {summary.missingBuyerData === 0
+                          ? "All fiscalized invoices include buyer TIN/VAT details."
+                          : `${summary.missingBuyerData} fiscalized document(s) were sent without buyer data (informational).`}
+                      </div>
+                    </div>
+                  </div>
+                  {summary.missingBuyerData > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTab("missing_buyer");
+                        setActivePage("documents");
+                      }}
+                      style={{ background: theme.surfaceAlt, borderColor: theme.border, color: theme.text }}
+                      className="rounded-md border px-3 py-1.5 text-[12px] font-medium"
+                    >
+                      View Missing Buyer
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Step 3: Open / Close Fiscal Day + Z-Report Summary */}
+              <div
+                style={{ background: theme.surface, borderColor: theme.border }}
+                className="rounded-[10px] border p-5 shadow-sm space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <div
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-[12px] font-bold"
+                      style={{ background: "#E0F2FE", color: "#0369A1" }}
+                    >
+                      3
+                    </div>
+                    <div>
+                      <div className="text-[14px] font-semibold" style={{ color: theme.text }}>
+                        {(zimraStatus?.fiscalDayStatus || dayStatus) === "FiscalDayOpened"
+                          ? `Close Fiscal Day #${zimraStatus?.lastFiscalDayNo ?? dayNo}`
+                          : "Open New Fiscal Day"}
+                      </div>
+                      <div className="text-[12px]" style={{ color: theme.textMuted }}>
+                        Current status:{" "}
+                        <strong style={{ color: theme.text }}>
+                          {zimraStatus?.fiscalDayStatus || dayStatus}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  {(zimraStatus?.fiscalDayStatus || dayStatus) === "FiscalDayOpened" ? (
+                    <button
+                      type="button"
+                      disabled={dayActionBusy !== null}
+                      onClick={handleCloseFiscalDay}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#DC2626] px-4 py-2 text-[12px] font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-50"
+                    >
+                      {dayActionBusy === "close" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Lock className="h-3.5 w-3.5" />
+                      )}
+                      Close Fiscal Day #{zimraStatus?.lastFiscalDayNo ?? dayNo}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={dayActionBusy !== null}
+                      onClick={handleOpenFiscalDay}
+                      className="inline-flex items-center gap-1.5 rounded-md px-4 py-2 text-[12px] font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                      style={{ background: "#0B7A5A" }}
+                    >
+                      {dayActionBusy === "open" ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Unlock className="h-3.5 w-3.5" />
+                      )}
+                      Open Fiscal Day
+                    </button>
+                  )}
+                </div>
+
+                {/* Live Z-Report Preview */}
+                <div
+                  style={{ background: theme.surfaceAlt, borderColor: theme.borderSoft }}
+                  className="rounded-lg border p-4 text-[12px]"
                 >
-                  Open in FiscalStack Admin
-                </Link>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="font-semibold" style={{ color: theme.text }}>
+                      Current Day Z-Report Summary
+                    </span>
+                    <button
+                      type="button"
+                      disabled={zReportFetching}
+                      onClick={() => refetchZReport()}
+                      className="text-[11px] font-medium text-[#0B7A5A] hover:underline"
+                    >
+                      {zReportFetching ? "Loading…" : "Refresh"}
+                    </button>
+                  </div>
+                  {zReport && Array.isArray(zReport.docStats) && zReport.docStats.length > 0 ? (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {zReport.docStats.map((st: any, i: number) => (
+                        <div
+                          key={i}
+                          style={{ background: theme.surface, borderColor: theme.border }}
+                          className="rounded border p-2.5 space-y-1 tabular-nums"
+                        >
+                          <div className="font-mono font-semibold" style={{ color: theme.text }}>
+                            {st.currency || "USD"}
+                          </div>
+                          <div className="flex justify-between" style={{ color: theme.textMuted }}>
+                            <span>Invoices ({st.invoiceCount || 0})</span>
+                            <span className="font-mono" style={{ color: theme.text }}>
+                              {Number(st.invoiceTotal || 0).toFixed(2)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between" style={{ color: theme.textMuted }}>
+                            <span>Credit Notes ({st.creditNoteCount || 0})</span>
+                            <span className="font-mono" style={{ color: theme.text }}>
+                              {Number(st.creditNoteTotal || 0).toFixed(2)}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ color: theme.textMuted }}>
+                      No Z-Report totals recorded for this fiscal day yet.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activePage === "settings" && (
+            <div className="max-w-3xl space-y-4">
+              {/* Desktop API Connection Card */}
+              <div
+                style={{ background: theme.surface, borderColor: theme.border }}
+                className="rounded-[10px] border p-5 shadow-sm space-y-4"
+              >
+                <div className="flex items-center gap-2">
+                  <KeyRound className="h-4 w-4 text-[#0B7A5A]" />
+                  <h2 className="text-[14px] font-semibold" style={{ color: theme.text }}>
+                    FiscalBridge Desktop Connection
+                  </h2>
+                </div>
+                <div className="space-y-3 text-[12px]">
+                  <div>
+                    <div className="mb-1 font-medium" style={{ color: theme.textMuted }}>
+                      API Endpoint
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <code
+                        style={{ background: theme.inputBg, borderColor: theme.border, color: theme.text }}
+                        className="flex-1 rounded-md border px-3 py-2 font-mono text-[12px] truncate"
+                      >
+                        https://fiscalstack.co.zw/api/zimra/transact
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => copyCode("https://fiscalstack.co.zw/api/zimra/transact")}
+                        style={{ background: theme.surfaceAlt, borderColor: theme.border, color: theme.text }}
+                        className="inline-flex items-center gap-1 rounded-md border px-3 py-2 font-medium hover:opacity-80"
+                      >
+                        <Copy className="h-3.5 w-3.5" /> Copy
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1 font-medium" style={{ color: theme.textMuted }}>
+                      Company API Key (`x-api-key`)
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <code
+                        style={{ background: theme.inputBg, borderColor: theme.border, color: theme.text }}
+                        className="flex-1 rounded-md border px-3 py-2 font-mono text-[12px] truncate"
+                      >
+                        {(company as any)?.apiKey
+                          ? showApiKey
+                            ? (company as any).apiKey
+                            : "•".repeat(28) + String((company as any).apiKey).slice(-6)
+                          : "Not generated yet — generate in FiscalStack Admin"}
+                      </code>
+                      {(company as any)?.apiKey && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setShowApiKey((v) => !v)}
+                            style={{ background: theme.surfaceAlt, borderColor: theme.border, color: theme.text }}
+                            className="inline-flex items-center rounded-md border p-2 hover:opacity-80"
+                            title={showApiKey ? "Hide API key" : "Reveal API key"}
+                          >
+                            {showApiKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => copyCode(String((company as any).apiKey))}
+                            style={{ background: theme.surfaceAlt, borderColor: theme.border, color: theme.text }}
+                            className="inline-flex items-center gap-1 rounded-md border px-3 py-2 font-medium hover:opacity-80"
+                          >
+                            <Copy className="h-3.5 w-3.5" /> Copy
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Auto-Update & Stamped PDF Sync Card */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div
+                  style={{ background: theme.surface, borderColor: theme.border }}
+                  className="rounded-[10px] border p-5 shadow-sm flex flex-col justify-between gap-4"
+                >
+                  <div>
+                    <div className="text-[14px] font-semibold" style={{ color: theme.text }}>
+                      Desktop Auto-Updater
+                    </div>
+                    <div className="mt-2 space-y-1.5 text-[12px]" style={{ color: theme.textMuted }}>
+                      <div>
+                        Latest Release:{" "}
+                        <strong className="font-mono" style={{ color: dark ? "#3DDC97" : "#0B6B4D" }}>
+                          v{data?.version || "1.0.7"}
+                        </strong>
+                      </div>
+                      <div className="break-all font-mono text-[11px]">
+                        https://fiscalstack.co.zw/downloads/fiscalbridge/latest.yml
+                      </div>
+                    </div>
+                  </div>
+                  <a
+                    href={data?.downloadUrl || "https://fiscalstack.co.zw/download/fiscalbridge"}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-[12px] font-semibold text-white hover:opacity-90"
+                    style={{ background: "#0B7A5A" }}
+                  >
+                    <Download className="h-3.5 w-3.5" /> Download Installer v{data?.version || "1.0.7"}
+                  </a>
+                </div>
+
+                <div
+                  style={{ background: theme.surface, borderColor: theme.border }}
+                  className="rounded-[10px] border p-5 shadow-sm flex flex-col justify-between gap-4"
+                >
+                  <div>
+                    <div className="text-[14px] font-semibold" style={{ color: theme.text }}>
+                      Stamped PDF Archive
+                    </div>
+                    <div className="mt-2 text-[12px]" style={{ color: theme.textMuted }}>
+                      <strong className="font-mono tabular-nums" style={{ color: theme.text }}>
+                        {tabCounts.stamped_pdf}
+                      </strong>{" "}
+                      of{" "}
+                      <strong className="font-mono tabular-nums" style={{ color: theme.text }}>
+                        {summary.total}
+                      </strong>{" "}
+                      documents have an archived stamped PDF. Desktop v1.0.7+ uploads automatically on startup and after every stamp.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={uploadingPdfs}
+                    onClick={() => fileInputRef.current?.click()}
+                    style={{ background: theme.surfaceAlt, borderColor: theme.border, color: theme.text }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-md border px-3.5 py-2 text-[12px] font-medium hover:opacity-80 disabled:opacity-50"
+                  >
+                    {uploadingPdfs ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                    Upload Historical PDFs
+                  </button>
+                </div>
+              </div>
+
+              {/* Appearance + Admin Shortcut */}
+              <div
+                style={{ background: theme.surface, borderColor: theme.border }}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border px-5 py-4 shadow-sm"
+              >
+                <div>
+                  <div className="text-[13px] font-semibold" style={{ color: theme.text }}>
+                    Console Appearance &amp; Advanced Device Registration
+                  </div>
+                  <div className="text-[12px]" style={{ color: theme.textMuted }}>
+                    Switch theme or manage ZIMRA device certificates in FiscalStack Admin.
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDark((d) => !d)}
+                    style={{ background: theme.surfaceAlt, borderColor: theme.border, color: theme.text }}
+                    className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[12px] font-medium"
+                  >
+                    {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+                    {dark ? "Light Mode" : "Dark Mode"}
+                  </button>
+                  <Link
+                    href="/settings?tab=zimra"
+                    style={{ background: theme.surfaceAlt, borderColor: theme.border, color: theme.text }}
+                    className="inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[12px] font-medium"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" /> ZIMRA Settings
+                  </Link>
+                </div>
               </div>
             </div>
           )}

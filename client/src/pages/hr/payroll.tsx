@@ -1,3 +1,4 @@
+import {overtimeRows,overtimeEntries,reviewRoster} from "@shared/payroll-inputs";
 import {BankExportDialog} from "./bank-export-dialog";
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useEffect, useState } from "react";
@@ -126,7 +127,7 @@ export default function HRPayrollRuns() {
 
   const { data: activeEmployees = [] as any[] } = useQuery<any[]>({
     queryKey: [`/api/companies/${companyId}/payroll/employees`],
-    enabled: !!companyId && isAddModalOpen && formData.runType === "BONUS",
+    enabled: !!companyId && isAddModalOpen,
   });
 
   const { data: pendingSalaryChanges = [] as any[] } = useQuery<any[]>({
@@ -243,6 +244,23 @@ export default function HRPayrollRuns() {
     }
   });
 
+  const [raw,setRaw]=useState("");
+  useEffect(()=>{if(!isAddModalOpen)setRaw("")},[isAddModalOpen,companyId]);
+  const review=reviewRoster(activeEmployees,formData);
+  const included=review.filter(e=>!e.reason);
+  const regular=formData.runType==="REGULAR";
+  const entered=raw.trim().split(/\r?\n/).filter(Boolean).map(line=>{
+    const [number,date,hours,rate,factor,...extra]=line.split(/[,\t]/).map(v=>v.trim());
+    return {number,date,hours:Number(hours),rate:Number(rate),factor:extra.length?0:Number(factor)}
+  });
+  const checked=overtimeRows.safeParse(entered);
+  let problem="",preview:ReturnType<typeof overtimeEntries>=[];
+  if(regular&&raw.trim()){
+    if(!checked.success)problem="Check overtime row "+(Number(checked.error.issues[0].path[0])+1)+". Enter all five values.";
+    else try{preview=overtimeEntries(checked.data,formData.periodStart,formData.periodEnd);
+      if(preview.some(r=>!included.some(e=>r.number===e.number)))problem="Some staff numbers are not in this roster.";
+    }catch(err:any){problem=err.message}
+  }
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     const payload: any = {
@@ -253,7 +271,12 @@ export default function HRPayrollRuns() {
         ? Object.entries(formData.bonuses).filter(([, v]) => v > 0).map(([employeeId, amount]) => ({ employeeId: Number(employeeId), amount }))
         : undefined,
     };
-    if (payload.runType !== "BONUS") delete payload.bonuses;
+    if (regular) {
+      if(problem||!included.length)return;
+      delete payload.bonuses;
+      payload.employeeIds=included.map(e=>e.id);
+      if(checked.success&&checked.data.length)payload.overtime=checked.data;
+    }
     createRunMutation.mutate(payload);
   };
 
@@ -413,7 +436,15 @@ export default function HRPayrollRuns() {
                     )}
                   </div>
                 )}
-                <Button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700" disabled={createRunMutation.isPending}>
+                {regular&&<>
+                  <details className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Review roster · {included.length} included · {review.length-included.length} excluded</summary>
+                  <div className="max-h-48 overflow-auto">{review.map(e=><div className="flex justify-between border-b py-2" key={e.id}><span>{e.number} · {e.name}</span><span>{e.reason||"Included"}</span></div>)}</div></details>
+                  <details className="rounded-lg border p-3 text-sm"><summary className="cursor-pointer font-medium">Overtime · {preview.length} rows · {preview.reduce((n,r)=>n+r.amount,0).toFixed(2)} {formData.currency==="SPLIT"?"USD":formData.currency}</summary>
+                  <p className="my-2">Paste spreadsheet rows without headings. Employee number, date, hours, hourly rate, multiplier. One taxable entry per employee per day.</p>
+                  <textarea aria-label="Overtime rows" className="w-full rounded border p-2" placeholder={"DEMO-001,"+formData.periodStart+",4,6.25,1.5"} value={raw} onChange={e=>setRaw(e.target.value)}/>
+                  {preview.slice(0,10).map(r=><p key={r.number+r.date}>{r.number} · {r.date} · {r.hours}h × {r.rate} × {r.factor} = {r.amount.toFixed(2)}</p>)}</details>
+                  {problem&&<p role="alert" className="text-red-700">{problem}</p>}</>}
+                <Button type="submit" className="w-full bg-[#702261] hover:bg-purple-950" disabled={createRunMutation.isPending||(regular&&(!!problem||!included.length))}>
                   {createRunMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : "Create Payroll Run"}
                 </Button>
               </form>

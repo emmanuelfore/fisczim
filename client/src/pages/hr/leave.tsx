@@ -111,7 +111,7 @@ export default function LeaveManagement() {
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Leave Management</h1>
           <p className="text-sm text-slate-500">Track and approve employee leave requests</p>
         </div>
-        <Button onClick={() => setIsModalOpen(true)} className="bg-blue-600 hover:bg-blue-700 text-white">
+        <Button onClick={() => setIsModalOpen(true)} className="bg-purple-800 hover:bg-blue-700 text-white">
           <Plus className="mr-2 h-4 w-4" /> Log Leave Request
         </Button>
       </div>
@@ -120,7 +120,7 @@ export default function LeaveManagement() {
         <Card className="bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 shadow-sm">
           <CardContent className="p-6 flex items-center gap-4">
             <div className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
-              <Calendar className="h-6 w-6 text-blue-600 dark:text-blue-400" />
+              <Calendar className="h-6 w-6 text-purple-800 dark:text-blue-400" />
             </div>
             <div>
               <p className="text-sm font-medium text-slate-500">Pending Requests</p>
@@ -305,12 +305,12 @@ export default function LeaveManagement() {
               <Input placeholder="Enter brief reason..." value={formData.reason} onChange={(e) => setFormData({...formData, reason: e.target.value})} />
             </div>
             <div className="p-3 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-lg flex justify-between items-center">
-              <span className="text-sm font-medium">Estimated Days:</span>
-              <span className="text-lg font-bold text-blue-600">{calculateDays(formData.startDate, formData.endDate)}</span>
+              <span className="text-sm font-medium">Calendar days (inclusive)</span>
+              <span className="text-lg font-bold text-purple-800">{calculateDays(formData.startDate, formData.endDate)}</span>
             </div>
             <div className="flex justify-end gap-2 pt-4 border-t">
               <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={createRequestMutation.isPending || calculateDays(formData.startDate, formData.endDate) <= 0} className="bg-blue-600 hover:bg-blue-700 text-white">
+              <Button type="submit" disabled={createRequestMutation.isPending || calculateDays(formData.startDate, formData.endDate) <= 0} className="bg-purple-800 hover:bg-blue-700 text-white">
                 {createRequestMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Submit Request
               </Button>

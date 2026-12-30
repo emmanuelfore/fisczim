@@ -227,7 +227,7 @@ beforeEach(() => {
   state.queues.clear();
   state.reads = [];
   state.writes = [];
-  state.permissions = new Set(["payroll.view", "payroll.write", "payroll.approve"]);
+  state.permissions = new Set(["payroll.view", "payroll.write", "payroll.approve","payroll.bank","payroll.export","payroll.audit"]);
   state.user = { id: "user-1", isSuperAdmin: false };
 });
 
@@ -242,7 +242,7 @@ describe("statutory exports refuse the returns a market does not file", () => {
     expect(body.message).toMatch(/not a .* return/);
     // Nothing past the refusal is read or written.
     expect(readSqlFor("payroll_runs")).toHaveLength(0);
-    expect(state.writes).toHaveLength(0);
+    expect(state.writes.map(w=>w.table)).toEqual(["audit_logs"]);
   });
 
   test("ITF16 is refused for the same tenant", async () => {
@@ -1215,6 +1215,19 @@ describe("payroll payment reconciliation", () => {
     expect(status).toBe(422);
     expect(body.error).toBe("RUN_NOT_LOCKED");
     expect(readSqlFor("bank_statement_lines")).toHaveLength(0);
-    expect(state.writes).toHaveLength(0);
+    expect(state.writes.map(w=>w.table)).toEqual(["audit_logs"]);
+  });
+});
+
+describe("payroll segregation of duties",()=>{
+  test.each(["runs/9/bank-export","runs/9/payment-reconciliation","exports/p2","report/csv","report/payslip/1","employees/export","controls/audit"])("view alone cannot request %s",async path=>{
+    state.permissions=new Set(["payroll.view"]);
+    expect((await call("GET","/api/companies/12/payroll/"+path)).status).toBe(403);
+  });
+  test("a bank operator has no statutory or assignment authority",async()=>{
+    state.permissions=new Set(["payroll.view","payroll.bank"]);
+    const base="/api/companies/12/payroll/controls/";
+    expect((await call("GET",base+"access")).body).toMatchObject({bank:true,export:false,approve:false,audit:false});
+    expect((await call("POST",base+"methods",{})).status).toBe(403);
   });
 });

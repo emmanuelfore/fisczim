@@ -1,3 +1,5 @@
+import {overtimeEntries,overtimeRows} from "../../../shared/payroll-inputs.js";
+import {taxInputs,type TaxMethod} from "../../lib/payroll-fds.js";
 import {employerSchema,resolveEmployer} from "../../../shared/payroll-employer.js"
 import {employerProfile} from "../../services/payrollEmployer.js"
 import { bankTemplates, paymentFile } from "../../../shared/payroll-bank-templates.js";
@@ -216,11 +218,11 @@ export async function resolvePayrollRole(req: any, companyId: number): Promise<s
   if (req.user?.isSuperAdmin) return "owner";
   const userId = req.user?.id;
   if (!userId) return null;
-  const [membership] = await db.select({ role: companyUsers.role })
+  const [membership] = await db.select({ role: companyUsers.role, custom:companyUsers.companyRoleId })
     .from(companyUsers)
     .where(and(eq(companyUsers.companyId, companyId), eq(companyUsers.userId, userId)))
     .limit(1);
-  return membership?.role || null;
+  return membership?.custom && membership.role!=="owner" ? null : membership?.role || null;
 }
 
 // --- PROCEDURES (registered BEFORE the payroll.view gate) ---
@@ -259,6 +261,37 @@ router.use(async (req: any, res, next) => {
       return res.status(403).json({ error: "FORBIDDEN", message: "You do not have payroll access for this company" });
     }
     req.payrollRole = role;
+    // View-only users receive no unmasked account numbers through JSON reports.
+    if(req.method==="GET"&&!req.user.isSuperAdmin&&!(role&&PAYROLL_WRITE_ROLES.has(role))&&
+      !await userHasPermission(userId,companyId,"payroll.write",false)&&!await userHasPermission(userId,companyId,"payroll.bank",false)){
+      const send=res.json.bind(res);
+      res.json=((data:any)=>send(data==null?data:JSON.parse(JSON.stringify(data,(key,value)=>
+        ["bankAccountNumber","ecocashNumber","bankAccount","accountNumber"].includes(key)?null:value)))) as typeof res.json;
+    }
+    const approved = Boolean(role && PAYROLL_APPROVAL_ROLES.has(role));
+    const scope=async(key:"payroll.export"|"payroll.bank"|"payroll.audit"|"payroll.approve"|"payroll.write")=>
+      Boolean(req.user.isSuperAdmin || await userHasPermission(userId,companyId,key,false));
+    const resource=req.path.replace(/\/+$/,"").toLowerCase();
+    const info=resource==="/controls/access"||resource==="/controls/export";
+    const bank=resource==="/employees/export"||/^\/runs\/[^/]+\/(bank-export|payment-reconciliation)$/.test(resource);
+    const file=/^\/(exports\/|report\/|employees\/export$)/.test(resource);
+    const audit=resource==="/controls/audit";
+    if(info||bank||file||audit){
+      const canApprove=approved||await scope("payroll.approve");
+      req.payrollScopes={
+        approve:canApprove,write:Boolean(role && PAYROLL_WRITE_ROLES.has(role))||await scope("payroll.write"),
+        bank:approved||await scope("payroll.bank"),
+        export:approved||await scope("payroll.export"),
+        audit:approved||await scope("payroll.audit")
+      };
+      if(bank||file||audit){
+        const allowed=resource==="/employees/export"?req.payrollScopes.bank&&req.payrollScopes.export:bank?req.payrollScopes.bank:file?req.payrollScopes.export:req.payrollScopes.audit;
+        const action=allowed?(bank?"PAYROLL_BANK_REQUEST":file?"PAYROLL_EXPORT_REQUEST":"PAYROLL_AUDIT_VIEW"):"PAYROLL_ACCESS_DENIED";
+        await auditPayroll(req,action,"payroll_access",resource.split("/")[2],{path:resource.slice(0,120),verb:req.method,runId:Number(req.query.runId)||undefined});
+        if(!allowed)return res.status(403).json({message:"Ask your administrator for payroll "+(bank?"banking":file?"export":"audit")+" permission."});
+      }
+    }
+
     next();
   } catch (err: any) {
     respondPayrollError(res, err);
@@ -1857,6 +1890,188 @@ router.post("/pay-grades", requirePayrollWrite, async (req, res) => {
 });
 
 // --- 4. EMPLOYEE DIRECTORY & CONTRACTS ENDPOINTS ---
+router.get("/controls/alerts",async(req:any,res)=>{
+ try{
+  const companyId=getTargetCompanyId(req);
+  const settings=await db.execute(sql`SELECT details FROM audit_logs WHERE company_id=${companyId} AND action='PAYROLL_ALERT_POLICY' ORDER BY id DESC LIMIT 1`);
+  const days=Number((settings.rows[0]?.details as any)?.days??30);
+  const result=await db.execute(sql`SELECT
+   (SELECT count(*)::int FROM employee_contracts c JOIN employees e ON e.id=c.employee_id
+     WHERE e.company_id=${companyId} AND e.status='ACTIVE' AND c.is_active AND c.end_date<=current_date+${days}::int) AS contracts,
+   (SELECT count(*)::int FROM employee_documents d WHERE d.company_id=${companyId} AND d.expiry_date<=current_date+${days}::int) AS documents,
+   (SELECT count(*)::int FROM leave_requests WHERE company_id=${companyId} AND status='PENDING') AS leave,
+   (SELECT count(*)::int FROM employee_loans WHERE company_id=${companyId} AND status IN ('PENDING','APPROVED')) AS loans,
+   (SELECT count(*)::int FROM employees WHERE company_id=${companyId} AND status='ACTIVE'
+    AND (nullif(trim(nssa_number),'') IS NULL OR nullif(trim(zimra_tax_number),'') IS NULL)) AS registration`);
+  res.json({days,...result.rows[0]});
+ }catch(err){respondPayrollError(res,err)}
+});
+router.post("/controls/alerts",requirePayrollApproval,async(req:any,res)=>{
+ try{
+  const details=z.object({days:z.number().int().min(1).max(180)}).strict().parse(req.body);
+  await db.insert(auditLogs).values({companyId:getTargetCompanyId(req),userId:req.user.id,entityType:"alert_policy",action:"PAYROLL_ALERT_POLICY",details});
+  res.json(details);
+ }catch(err){respondPayrollError(res,err)}
+});
+router.get("/controls/templates",async(req:any,res)=>{
+ try{
+  const companyId=getTargetCompanyId(req);
+  const items=await db.execute(sql`SELECT id,created_at AS stamp,details AS layout FROM audit_logs
+    WHERE company_id=${companyId} AND user_id=${req.user.id} AND action='PAYROLL_LAYOUT_SAVED'
+    ORDER BY id DESC LIMIT 100`);
+  res.json(items.rows);
+ }catch(err){respondPayrollError(res,err)}
+});
+router.post("/controls/templates",async(req:any,res)=>{
+ try{
+  const layout=z.object({name:z.string().trim().min(2).max(60),preset:z.string().max(60),
+    selected:z.array(z.string().min(1).max(60)).min(1).max(100),
+    filters:z.object({branchId:z.string(),departmentId:z.string(),positionId:z.string(),registration:z.string(),
+      pay:z.string(),min:z.string(),max:z.string(),sort:z.string()}).strict()}).strict().parse(req.body);
+  await db.insert(auditLogs).values({companyId:getTargetCompanyId(req),userId:req.user.id,
+    entityType:"report_layout",action:"PAYROLL_LAYOUT_SAVED",details:layout});
+  res.status(201).json({ok:true});
+ }catch(err){respondPayrollError(res,err)}
+});
+
+router.get("/controls/people/:section",async(req,res)=>{
+ try{
+  const companyId=getTargetCompanyId(req);
+  const staff=sql`SELECT id,employee_number,first_name||' '||last_name AS name,status,payroll_archived_at FROM employees WHERE company_id=${companyId}`;
+  const sections={
+   staff:sql`SELECT e.id,e.employee_number,e.name,e.status,e.payroll_archived_at AS archived,
+     CASE WHEN e.payroll_archived_at IS NOT NULL THEN 'Archived' WHEN c.id IS NULL THEN 'No active contract'
+       WHEN c.base_salary=0 THEN 'Zero salary' ELSE 'On file' END AS review
+     FROM staff e LEFT JOIN LATERAL(SELECT id,base_salary FROM employee_contracts WHERE employee_id=e.id AND is_active ORDER BY id DESC LIMIT 1)c ON true ORDER BY e.name`,
+   contracts:sql`SELECT c.id,e.employee_number,e.name,c.contract_type AS type,c.start_date AS start,c.end_date AS expiry,
+     CASE WHEN NOT c.is_active THEN 'Previous' WHEN c.end_date<current_date THEN 'Expired'
+       WHEN c.end_date<=current_date+30 THEN 'Due within 30 days' WHEN c.start_date>current_date THEN 'Upcoming' ELSE 'Active' END AS state
+     FROM employee_contracts c JOIN staff e ON e.id=c.employee_id ORDER BY c.end_date NULLS LAST,e.name`,
+   documents:sql`SELECT d.id,e.employee_number,e.name,d.document_type AS type,d.file_name AS file,d.payroll_folder AS folder,d.expiry_date AS expiry,
+     CASE WHEN d.expiry_date<current_date THEN 'Expired' WHEN d.expiry_date<=current_date+30 THEN 'Due within 30 days' ELSE 'On file' END AS state
+     FROM employee_documents d JOIN staff e ON e.id=d.employee_id WHERE d.company_id=${companyId} ORDER BY d.expiry_date NULLS LAST,e.name`,
+   balances:sql`SELECT b.id,e.employee_number,e.name,b.leave_type AS type,b.accrued_days AS accrued,b.used_days AS taken,
+    (SELECT coalesce(sum(total_days),0) FROM leave_requests WHERE company_id=${companyId} AND employee_id=e.id AND leave_type=b.leave_type AND status='PENDING') AS pending,
+    b.available_days AS available FROM leave_balances b JOIN staff e ON e.id=b.employee_id ORDER BY e.name`,
+   history:sql`SELECT v.id,e.employee_number,e.name,v.leave_type AS type,v.period,v.days,v.reason,v.created_at::date AS recorded,
+    CASE WHEN v.reverses IS NOT NULL THEN 'Reversal' WHEN EXISTS(SELECT 1 FROM payroll_leave_events x WHERE x.reverses=v.id) THEN 'Reversed' ELSE 'Accrual' END AS event
+    FROM payroll_leave_events v JOIN staff e ON e.id=v.employee_id WHERE v.company_id=${companyId}
+    UNION ALL SELECT -r.id,e.employee_number,e.name,r.leave_type,to_char(r.start_date,'YYYY-MM'),-r.total_days,NULL,r.approved_at::date,'Approved leave'
+      FROM leave_requests r JOIN staff e ON e.id=r.employee_id WHERE r.company_id=${companyId} AND r.status='APPROVED' ORDER BY recorded DESC`,
+   repayments:sql`SELECT i.id,e.employee_number,e.name,l.loan_type AS type,i.repayment_date::date AS paid,i.amount_paid AS amount,i.remaining_balance_after AS remaining,
+     p.payroll_run_id AS run FROM loan_installments i JOIN employee_loans l ON l.id=i.loan_id JOIN staff e ON e.id=l.employee_id
+     LEFT JOIN payroll_run_employees p ON p.id=i.payroll_run_employee_id WHERE l.company_id=${companyId} ORDER BY i.id DESC`
+  };
+  if(!Object.prototype.hasOwnProperty.call(sections,req.params.section))return res.sendStatus(404);
+  res.json((await db.execute(sql`WITH staff AS (${staff}) ${sections[req.params.section as keyof typeof sections]}`)).rows);
+ }catch(err){respondPayrollError(res,err)}
+});
+
+router.post("/controls/people",requirePayrollApproval,async(req:any,res)=>{
+ try{
+  const companyId=getTargetCompanyId(req),actor=req.user.id;
+  const {action,id,reason,period,days}=z.object({id:z.number().int().positive(),action:z.enum(["archive","restore","folder","accrue","undo","disburse","pause","resume"]),
+    reason:z.string().trim().min(2).max(150),period:z.string().regex(/^20\d\d-(0[1-9]|1[012])$/).optional(),days:z.number().positive().max(31).optional()}).parse(req.body);
+  await db.transaction(async tx=>{
+   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"payroll-run-"+companyId}))`);
+   let changed:any;
+   if(action==="archive"||action==="restore"){
+    const archive=action==="archive";
+    changed=await tx.execute(sql`UPDATE employees e SET status=${archive?"INACTIVE":"ACTIVE"},payroll_archived_at=${archive?sql`now()`:sql`NULL`}
+      WHERE e.company_id=${companyId} AND e.id=${id} AND e.status=${archive?"ACTIVE":"INACTIVE"}
+      AND (e.payroll_archived_at IS NULL)=${archive}
+      AND NOT EXISTS(SELECT 1 FROM payroll_run_employees l JOIN payroll_runs r ON r.id=l.payroll_run_id WHERE l.employee_id=e.id AND r.status NOT IN ('LOCKED','REVERSED','REJECTED','CANCELLED'))
+      AND NOT EXISTS(SELECT 1 FROM employee_loans WHERE employee_id=e.id AND status IN ('PENDING','APPROVED','ACTIVE','PAUSED'))
+      AND NOT EXISTS(SELECT 1 FROM leave_requests WHERE employee_id=e.id AND status='PENDING') RETURNING id`);
+   }else if(action==="folder"){
+    changed=await tx.execute(sql`UPDATE employee_documents SET payroll_folder=${reason} WHERE company_id=${companyId} AND id=${id} RETURNING id`);
+   }else if(action==="disburse"||action==="pause"||action==="resume"){
+    const from=action==="disburse"?"APPROVED":action==="pause"?"ACTIVE":"PAUSED";
+    changed=await tx.execute(sql`UPDATE employee_loans l SET status=${action==="pause"?"PAUSED":"ACTIVE"},
+      disbursed_date=CASE WHEN ${from}='APPROVED' THEN current_date ELSE disbursed_date END
+      WHERE l.company_id=${companyId} AND l.id=${id} AND l.status=${from}
+      AND NOT EXISTS(SELECT 1 FROM payroll_run_employees x JOIN payroll_runs r ON r.id=x.payroll_run_id
+       WHERE x.employee_id=l.employee_id AND r.status NOT IN ('LOCKED','REVERSED','REJECTED','CANCELLED'))
+      AND NOT EXISTS(SELECT 1 FROM employee_loans s WHERE s.employee_id=l.employee_id AND s.status='ACTIVE' AND s.id<>l.id) RETURNING id`);
+   }else{
+    const undo=action==="undo";
+    if(!undo&&(!days||!period||Math.round(days*100)/100!==days))throw new PayrollHttpError(422,"Select month and enter days to two decimal places.");
+    const result=await tx.execute(undo?sql`INSERT INTO payroll_leave_events(company_id,employee_id,leave_type,period,days,reason,actor,reverses)
+      SELECT company_id,employee_id,leave_type,period,-days,${reason},${actor},id FROM payroll_leave_events WHERE company_id=${companyId} AND id=${id} AND reverses IS NULL
+      ON CONFLICT DO NOTHING RETURNING *`:sql`INSERT INTO payroll_leave_events(company_id,employee_id,leave_type,period,days,reason,actor)
+      SELECT e.company_id,e.id,b.leave_type,${period},${days},${reason},${actor} FROM leave_balances b JOIN employees e ON e.id=b.employee_id
+      WHERE b.id=${id} AND e.company_id=${companyId} AND e.status='ACTIVE' ON CONFLICT DO NOTHING RETURNING *`);
+    const row=result.rows[0];
+    if(!row)throw new PayrollHttpError(409,"No eligible balance or this month has already been processed.");
+    changed=await tx.execute(sql`UPDATE leave_balances SET accrued_days=accrued_days+${row.days},available_days=available_days+${row.days},last_accrued_at=now()
+      WHERE employee_id=${row.employee_id} AND leave_type=${row.leave_type} AND available_days+${row.days}>=0 RETURNING id`);
+   }
+   if(changed.rows.length!==1)throw new PayrollHttpError(409,"Check the latest status, open runs, loan obligations and available balance.");
+   await tx.insert(auditLogs).values({companyId,userId:actor,action:"PAYROLL_"+action.toUpperCase(),entityType:"staff_operations",entityId:String(id),details:{reason,days,period}});
+  });
+  res.json({ok:true});
+ }catch(err){respondPayrollError(res,err)}
+});
+
+router.get("/controls/methods",async(req,res)=>{
+  try {
+    const companyId=getTargetCompanyId(req);
+    const year=z.coerce.number().int().min(2000).max(2100).parse(req.query.year);
+    const result=await db.execute(sql`SELECT e.id,e.employee_number AS number,e.first_name||' '||e.last_name AS name,
+      t.method,t.created_at AS assigned,EXISTS(SELECT 1 FROM payroll_run_employees l JOIN payroll_runs r ON r.id=l.payroll_run_id
+      WHERE r.company_id=e.company_id AND l.employee_id=e.id AND extract(year FROM r.period_end)=${year}
+      AND r.status NOT IN ('REVERSED','CANCELLED','REJECTED')) AS started
+      FROM employees e LEFT JOIN payroll_tax_elections t ON t.company_id=e.company_id AND t.employee_id=e.id AND t.tax_year=${year}
+      WHERE e.company_id=${companyId} AND e.status='ACTIVE' ORDER BY e.last_name,e.first_name`);
+    res.json(result.rows);
+  }catch(error){respondPayrollError(res,error)}
+});
+router.post("/controls/methods",requirePayrollApproval,async(req:any,res)=>{
+  try {
+    const companyId=getTargetCompanyId(req);
+    const {employeeId,year,method,reason}=z.object({employeeId:z.number().int().positive(),
+      year:z.number().int().min(2000).max(2100),method:z.enum(["NON_FDS","AVERAGING","FORECASTING"]),
+      reason:z.string().trim().min(5).max(300)}).strict().parse(req.body);
+    if((await payrollJurisdiction(companyId)).countryCode!=="ZW")throw new PayrollHttpError(422,"Zimbabwe payroll only");
+    await db.transaction(async tx=>{
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${"payroll-run-"+companyId}))`);
+      const result=await tx.execute(sql`INSERT INTO payroll_tax_elections(company_id,employee_id,tax_year,method,reason,actor)
+        SELECT e.company_id,e.id,${year},${method},${reason},${req.user.id} FROM employees e
+        WHERE e.company_id=${companyId} AND e.id=${employeeId} AND e.status='ACTIVE'
+        AND NOT EXISTS (SELECT 1 FROM payroll_runs r JOIN payroll_run_employees l ON l.payroll_run_id=r.id
+          WHERE r.company_id=e.company_id AND l.employee_id=e.id AND extract(year FROM r.period_end)=${year}
+          AND r.status NOT IN ('REVERSED','CANCELLED','REJECTED'))
+        ON CONFLICT DO NOTHING RETURNING employee_id`);
+      if(!result.rows.length) throw new PayrollHttpError(409,"Check the employee, existing assignment and current-year payrolls. A started year cannot be reassigned.");
+      await tx.insert(auditLogs).values({companyId,userId:req.user.id,action:"PAYROLL_TAX_METHOD_SET",entityType:"employees",entityId:String(employeeId),details:{method,year,reason}});
+    });
+    res.status(201).json({method,year});
+  }catch(error){respondPayrollError(res,error)}
+});
+
+router.get("/controls/audit",async(req:any,res)=>{
+  try{
+    const companyId=getTargetCompanyId(req);
+    if(!req.payrollScopes.audit)return res.status(403).json({message:"Payroll audit access required"});
+    const before=z.coerce.number().int().positive().parse(req.query.before||2147483647);
+    const result=await db.execute(sql`SELECT a.id,a.created_at AS stamp,a.action,a.entity_type AS entity,a.entity_id AS reference,
+       coalesce(u.email,'System') AS actor,
+       CASE WHEN a.action='PAYROLL_TAX_METHOD_SET' THEN concat(a.details->>'method',' ',a.details->>'year',' · ',a.details->>'reason') END AS method
+       FROM audit_logs a LEFT JOIN users u ON u.id=a.user_id WHERE a.company_id=${companyId} AND a.action LIKE 'PAYROLL%'
+       AND a.id<${before} ORDER BY a.id DESC LIMIT 51`);
+    res.json(result.rows);
+  }catch(error){respondPayrollError(res,error)}
+});
+router.post("/controls/export",async(req:any,res)=>{
+ try{
+  if(!req.payrollScopes.export)return res.sendStatus(403);
+  const {runId,preset,count}=z.object({runId:z.number().int().positive(),preset:z.string().max(60),count:z.number().int().nonnegative()}).parse(req.body);
+  await auditPayroll(req,"PAYROLL_REPORT_DOWNLOAD","payroll_runs",runId,{preset,count});
+  res.json({ok:true});
+ }catch(err){respondPayrollError(res,err)}
+});
+router.get("/controls/access",(req:any,res)=>res.json(req.payrollScopes));
+
 router.get("/employees", async (req, res) => {
   try {
     const companyId = getTargetCompanyId(req);
@@ -2478,6 +2693,8 @@ router.put("/employees/:id", requirePayrollWrite, async (req, res) => {
       .where(and(eq(employees.id, id), eq(employees.companyId, companyId)))
       .limit(1);
     if (!emp) return res.status(404).json({ message: "Employee not found" });
+    if(req.body?.status && req.body.status!==emp.status && emp.payrollArchivedAt)
+      throw new PayrollHttpError(409,"Restore this employee from Employee records before editing their status.");
 
     const ALLOWED = [
       "title", "firstName", "lastName", "dateOfBirth", "gender", "maritalStatus",
@@ -3527,7 +3744,7 @@ router.post("/leave/requests", requirePayrollWrite, async (req, res) => {
     leaveType: z.string(),
     startDate: z.string(),
     endDate: z.string(),
-    totalDays: z.coerce.number().int(),
+    totalDays: z.coerce.number().int().positive(),
     reason: z.string().optional().nullable(),
     encashmentDays: z.coerce.number().int().default(0),
   });
@@ -3553,6 +3770,12 @@ router.post("/leave/requests", requirePayrollWrite, async (req, res) => {
   try {
     const companyId = getTargetCompanyId(req);
     const userId = (req as any).user?.id;
+    const {startDate, endDate, totalDays}=parsed.data;
+    const valid=(d:string)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+    if(!valid(startDate)||!valid(endDate)||endDate<startDate||totalDays!==(Date.parse(endDate)-Date.parse(startDate))/86400000+1)
+      throw new PayrollHttpError(422,"Check dates and inclusive calendar days.");
+    const [staff]=await db.select({id:employees.id}).from(employees).where(and(eq(employees.companyId,companyId),eq(employees.id,parsed.data.employeeId),eq(employees.status,"ACTIVE")));
+    if(!staff) throw new PayrollHttpError(404,"Active employee not found");
     const gate = await requireApprovalOrContinue({
       userId,
       companyId,
@@ -3613,8 +3836,9 @@ router.post("/leave/requests/:id/approve", requirePayrollApproval, async (req, r
           approvedBy: userId || null,
           approvedAt: new Date()
         })
-        .where(eq(leaveRequests.id, id))
+        .where(and(eq(leaveRequests.id,id),eq(leaveRequests.companyId,companyId),eq(leaveRequests.status,"PENDING")))
         .returning();
+      if(!updated)throw new PayrollHttpError(409,"This request has already been decided.");
 
       // 2. Adjust leave balances if approved
       if (status === "APPROVED") {
@@ -3623,7 +3847,7 @@ router.post("/leave/requests/:id/approve", requirePayrollApproval, async (req, r
             eq(leaveBalances.employeeId, request.employeeId),
             eq(leaveBalances.leaveType, request.leaveType)
           ))
-          .limit(1);
+          .limit(1).for("update");
 
         if (balance) {
           const used = parseFloat(balance.usedDays) + request.totalDays;
@@ -3693,9 +3917,18 @@ router.post("/loans", requirePayrollWrite, async (req, res) => {
     const monthlyRepaymentAmount = monthly > 0
       ? parsed.data.monthlyRepaymentAmount as string
       : roundMoney(principal / termMonths).toFixed(2);
+    if(Number(parsed.data.interestRate)!==0||Number(monthlyRepaymentAmount)<=0)throw new PayrollHttpError(422,"Use a positive, interest-free installment. Interest-bearing schedules require separate review.");
+    const [contract]=await db.select({currency:employeeContracts.currency}).from(employees)
+      .innerJoin(employeeContracts,eq(employees.id,employeeContracts.employeeId))
+      .where(and(eq(employees.id,parsed.data.employeeId),eq(employees.companyId,companyId),eq(employees.status,"ACTIVE"),eq(employeeContracts.isActive,true)));
+    if(!contract)throw new PayrollHttpError(404,"No active employee contract");
+    if(monthly>principal||!Number.isFinite(Number(monthlyRepaymentAmount))||!Number.isFinite(Number(parsed.data.principalAmount)))
+      throw new PayrollHttpError(422,"Check the loan amount and monthly installment.");
     const [loan] = await db.insert(employeeLoans)
       .values({
         ...parsed.data,
+        payrollRequestedBy:(req as any).user.id,
+        payrollCurrency:contract.currency==="SPLIT"?"USD":contract.currency,
         repaymentTermMonths: termMonths,
         monthlyRepaymentAmount,
         companyId,
@@ -3721,14 +3954,15 @@ router.post("/loans/:id/approve", requirePayrollApproval, async (req, res) => {
     const [loan] = await db.select().from(employeeLoans).where(and(eq(employeeLoans.id, id), eq(employeeLoans.companyId, companyId))).limit(1);
     if (!loan) return res.status(404).json({ message: "Loan not found" });
 
+    if(loan.payrollRequestedBy===userId)return res.status(403).json({message:"Another approver must review this loan."});
     const [updated] = await db.update(employeeLoans)
       .set({
-        status: "ACTIVE",
-        disbursedDate: new Date().toISOString().slice(0, 10),
+        status: "APPROVED",
         approvedBy: userId || null
       })
-      .where(eq(employeeLoans.id, id))
+      .where(and(eq(employeeLoans.id,id),eq(employeeLoans.companyId,companyId),eq(employeeLoans.status,"PENDING")))
       .returning();
+    if(!updated)throw new PayrollHttpError(409,"Loan has already been decided.");
 
     await auditPayroll(req, "PAYROLL_LOAN_APPROVED", "employee_loans", updated.id, {
       employeeId: updated.employeeId,
@@ -4874,6 +5108,7 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
     currency: z.string().default("USD"),
     exchangeRate: z.coerce.string().optional(),
     splitUsdPercent: z.coerce.number().min(0).max(100).optional(),
+    overtime:overtimeRows.optional(),
     employeeIds: z.array(z.number().int().positive()).min(1).max(10000).optional(),
     branchId: z.coerce.number().int().optional().nullable(),
     runType: z.enum(["REGULAR", "BONUS"]).default("REGULAR"),
@@ -4938,6 +5173,11 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
     }
     
     const roster = parsed.data.employeeIds;
+    if(isBonusRun&&parsed.data.overtime?.length)throw new PayrollHttpError(422,"Use regular runs for overtime.");
+    let overtime;
+    try{overtime=overtimeEntries(parsed.data.overtime??[],parsed.data.periodStart,parsed.data.periodEnd)}
+    catch(error:any){throw new PayrollHttpError(422,error.message)}
+    const applied=new Set<typeof overtime[number]>();
     if (roster) employeeConditions.push(inArray(employees.id, roster));
     const activeEmployees = await db.query.employees.findMany({
       where: and(...employeeConditions),
@@ -5018,9 +5258,20 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
       const standardsRule = statutoryRules["STANDARDS_LEVY"] || statutoryRules["STANDARDS"];
 
       // 3. For each employee, fetch contract details and perform payroll calculations
+      const taxYear=Number(parsed.data.periodEnd.slice(0,4));
+      const elections=jurisdiction.countryCode==="ZW" ? await tx.execute(sql`
+        SELECT employee_id,method FROM payroll_tax_elections WHERE company_id=${companyId} AND tax_year=${taxYear}`) : {rows:[]};
+      const choices=new Map<number,TaxMethod>((elections.rows??[]).map((row:any)=>[row.employee_id,row.method]));
+      const history=Array.from(choices.values()).some(v=>v!=="NON_FDS") ? await tx.execute(sql`
+        SELECT l.employee_id,r.id,r.period_end::text AS end,r.status,r.currency,r.pay_frequency AS frequency,
+          r.run_type AS kind,l.paye,l.snapshot_data AS snapshot
+        FROM payroll_run_employees l JOIN payroll_runs r ON r.id=l.payroll_run_id
+        WHERE r.company_id=${companyId} AND r.id<>${newRun.id}
+          AND extract(year FROM r.period_end)=${taxYear} AND r.status NOT IN ('REVERSED','CANCELLED','REJECTED')`) : {rows:[]};
       for (const emp of activeEmployees) {
         const contract = emp.contracts[0];
         if (!contract) continue; // Skip if no active contract
+        if(!isBonusRun && contract.payFrequency && contract.payFrequency!==parsed.data.payFrequency)continue;
 
         // A one-run split explicitly includes USD contracts, leaving the contract unchanged.
         if (contract.currency !== parsed.data.currency && !(split && override !== undefined && contract.currency === "USD")) continue;
@@ -5136,11 +5387,13 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
         const [activeLoan] = await tx.select()
           .from(employeeLoans)
           .where(and(
-            eq(employeeLoans.employeeId, emp.id),
+            eq(employeeLoans.employeeId, emp.id),eq(employeeLoans.companyId,companyId),
             eq(employeeLoans.status, "ACTIVE")
           ))
           .limit(1);
         
+        if(!isBonusRun&&activeLoan?.payrollCurrency&&activeLoan.payrollCurrency!==(split?"USD":parsed.data.currency))
+          throw new PayrollHttpError(422,"Loan currency does not match payroll for "+emp.employeeNumber);
         const loanDeduction = activeLoan
           ? centsToMoney(Math.min(centsOf(activeLoan.remainingBalance), centsOf(activeLoan.monthlyRepaymentAmount)))
           : 0;
@@ -5150,7 +5403,15 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
         // engine received elements: [] and the recurring amounts only appeared
         // as side rows on the payslip without affecting the calculation.)
         // Bonus runs contain only the bonus payment - no recurring items/loans.
+        const worked=overtime.filter(row=>row.number===emp.employeeNumber);
+        for(const row of worked){
+          if(applied.has(row)||row.date<emp.joiningDate||(emp.terminationDate&&row.date>emp.terminationDate))
+            throw new PayrollHttpError(422,"Review overtime dates and employee number for "+row.number);
+          applied.add(row);
+        }
         const elements: PayrollElementInput[] = isBonusRun ? [] : [
+          ...worked.map(row=>({type:"EARNING" as const,name:"Overtime "+row.date+" "+row.hours+"h x "+row.rate+" x "+row.factor,
+             calculationMethod:"FIXED" as const,amount:row.amount,isTaxable:true,isRecurring:false})),
           ...recurringItems
             .filter((item: any) => item.type === "ALLOWANCE")
             .map((item: any) => ({
@@ -5249,7 +5510,13 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
           : engineStatutoryRules;
 
         // Perform calculation
+        const taxMethod=choices.get(emp.id)??"NON_FDS";
+        const prior=taxMethod==="NON_FDS"?[]:history.rows.filter((r:any)=>r.employee_id===emp.id);
+        let taxEvidence;
+        try{taxEvidence=taxInputs(taxMethod,parsed.data,prior)}
+        catch(err:any){throw new PayrollHttpError(422,emp.employeeNumber+" · "+err.message,"FDS_HISTORY")}
         const calcs = ZimbabwePayrollEngine.calculateEmployeeLine({
+          ...taxEvidence,
           baseSalary: engineBaseSalary,
           payFrequency: parsed.data.payFrequency as "MONTHLY" | "WEEKLY" | "FORTNIGHTLY" | "DAILY",
           bonusAmount: isBonusRun ? bonusAmount : undefined,
@@ -5331,7 +5598,7 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
             totalAllowances: calcs.totalAllowances.toFixed(2),
             totalDeductions: calcs.totalDeductions.toFixed(2),
             snapshotData: buildPayrollSnapshot({
-              ...calcs,
+              ...calcs, overtime:worked,taxMethod,taxEvidence,priorRunIds:prior.map((r:any)=>r.id),
               taxConfigId: taxConfig.id,
               contractId: contract.id,
               salaryHistoryId: effectiveSalary.historyId,
@@ -5412,6 +5679,7 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
 
       // 4. Update run metrics totals
       const lines = await tx.select().from(payrollRunEmployees).where(eq(payrollRunEmployees.payrollRunId, newRun.id));
+      if(applied.size!==overtime.length)throw new PayrollHttpError(422,"Some overtime rows did not match eligible employees. Check the period, currency and staff numbers.");
       if (roster && lines.length !== roster.length) throw new PayrollHttpError(422, "Selected employees must each have one eligible contract for this period.", "ROSTER_MISMATCH");
       if (!lines.length) throw new PayrollHttpError(422, "No eligible contracts in this currency and period.", "NO_ELIGIBLE_EMPLOYEES");
       if (split || parsed.data.currency === "USD") {
@@ -5593,7 +5861,7 @@ router.put("/runs/:id/adjustments", requirePayrollWrite, async (req, res) => {
           calculationMethod: "FIXED" as const,
           amount: toMoney(a.amount),
           isTaxable: !!a.isTaxable,
-          isRecurring: false,
+          isRecurring: !!runSnapshot(runLine.snapshotData).processedEarnings?.find((e:any)=>e.name===a.name&&e.isRecurring),
         })),
         ...currentDeductions
           .filter((d) => !ENGINE_DEDUCTION_TYPES.has(d.deductionType))
@@ -5627,6 +5895,7 @@ router.put("/runs/:id/adjustments", requirePayrollWrite, async (req, res) => {
       const standardsRule = statutoryRules["STANDARDS_LEVY"] || statutoryRules["STANDARDS"];
 
       const snapshot = runSnapshot(runLine.snapshotData);
+      if(snapshot.overtime?.length&&parsed.data.allowances)throw new PayrollHttpError(409,"Keep the imported overtime evidence intact. Recreate the draft to change these earnings.");
       let necRate = "0.0000";
       let necEmployerRate = "0.0000";
       let necFixedAmount = "0.00";
@@ -5668,6 +5937,7 @@ router.put("/runs/:id/adjustments", requirePayrollWrite, async (req, res) => {
             : rule)
         : engineStatutoryRules;
       const calcs = ZimbabwePayrollEngine.calculateEmployeeLine({
+        ...(snapshot.taxEvidence as any || {}),
         baseSalary: isBonusLine ? 0 : toMoney(runLine.basicSalary),
         payFrequency: run.payFrequency as "MONTHLY" | "WEEKLY" | "FORTNIGHTLY" | "DAILY",
         bonusAmount: isBonusLine ? toMoney(snapshot.bonusAmount) : undefined,
@@ -6076,9 +6346,8 @@ router.post("/runs/:id/lock", requirePayrollApproval, async (req, res) => {
 
         const [loan] = await tx.select().from(employeeLoans)
           .where(and(eq(employeeLoans.id, loanId), eq(employeeLoans.companyId, companyId)))
-          .limit(1);
-        if (!loan) continue;
-
+          .limit(1).for("update");
+        if (!loan||loan.status!=="ACTIVE"||loan.employeeId!==line.employeeId||loanRepaymentCents>centsOf(loan.remainingBalance))throw new PayrollHttpError(409,"Loan has changed. Review the repayment before locking.");
         const balanceCents = Math.round(toMoney(loan.remainingBalance) * 100);
         const nextBalanceCents = Math.max(0, balanceCents - loanRepaymentCents);
         const nextBalance = (nextBalanceCents / 100).toFixed(2);

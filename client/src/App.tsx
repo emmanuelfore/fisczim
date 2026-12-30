@@ -168,6 +168,7 @@ const HREmployees = lazy(() => import("@/pages/hr/employees"));
 const HRPositions = lazy(() => import("@/pages/hr/positions"));
 const HRLoans = lazy(() => import("@/pages/hr/loans"));
 const HRLeave = lazy(() => import("@/pages/hr/leave"));
+const HRPeople = lazy(() => import("@/pages/hr/people"));
 const HREmployerSettings = lazy(() => import("@/pages/hr/settings"));
 const HRSetup = lazy(() => import("@/pages/hr/setup"));
 const HrRunReport = lazy(() => import("@/pages/hr/run-report"));
@@ -1014,6 +1015,7 @@ function Router() {
       <Route path="/hr/leave">
         {() => <ProtectedRoute component={HRLeave} />}
       </Route>
+      {isHrOnly && <Route path="/hr/people">{() => <ProtectedRoute component={HRPeople} />}</Route>}
       {isHrOnly && <Route path="/hr/settings">{() => <ProtectedRoute component={HREmployerSettings} />}</Route>}
       <Route path="/hr/setup">
         {() => <ProtectedRoute component={HRSetup} />}

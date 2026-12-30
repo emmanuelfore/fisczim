@@ -1,3 +1,4 @@
+import {Governance} from "./governance";
 import { Link, useSearch } from "wouter";
 import { Building2, Hash, ShieldCheck, Landmark, Mail } from "lucide-react";
 import { useActiveCompany } from "@/hooks/use-active-company";
@@ -8,10 +9,14 @@ import { PayrollEmailSetup } from "./email-setup";
 import { BankExportSettingsModal } from "@/components/hr/BankExportSettingsModal";
 
 const sections = [
+  ["methods","PAYE methods",Landmark],
+  ["access","Permissions",ShieldCheck],
+  ["audit","Audit trail",ShieldCheck],
   ["employer", "Employer numbers & logo", Building2],
   ["numbering", "Employee numbers", Hash],
   ["approvals", "Approval policy", ShieldCheck],
   ["bank", "Bank templates", Landmark],
+  ["alerts","Dashboard alerts",Mail],
   ["email", "Payslip email", Mail],
 ] as const;
 
@@ -53,6 +58,8 @@ export default function PayrollSettings() {
         >
           {!id ? (
             <p>Select a company to manage payroll settings.</p>
+          ) : ["methods","access","audit","alerts"].includes(tab) ? (
+            <Governance companyId={id} tab={tab}/>
           ) : tab === "employer" ? (
             <EmployerSetup companyId={id} />
           ) : tab === "email" ? (

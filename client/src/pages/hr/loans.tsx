@@ -1,3 +1,4 @@
+import {StaffAction} from "./people";
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -31,7 +32,7 @@ export default function LoansAdvances() {
   // Loans are repaid through the payslip, so they are held in the currency the
   // company books in - not a dollar assumed by this page.
   const currency = String(activeCompany?.currency || "USD");
-  const sign = currencySign(currency);
+
   const money = (value: unknown) => formatMoney(value, currency);
   const [isModalOpen, setIsModalOpen] = useState(false);
 
@@ -55,9 +56,14 @@ export default function LoansAdvances() {
   });
 
   // Balances arrive as decimal strings, so the book is totalled in cents.
+  const chosen=employees.find((e:any)=>String(e.id)===String(formData.employeeId))?.contracts?.[0]?.currency;
+  const sign=currencySign(chosen==="SPLIT"?"USD":chosen||currency);
   const totalOutstanding = loans
-    .filter((l: any) => l.status === "ACTIVE")
-    .reduce((cents: number, l: any) => cents + Math.round(Number(l.remainingBalance || 0) * 100), 0) / 100;
+    .filter((l:any)=>["ACTIVE","PAUSED"].includes(l.status))
+    .reduce((acc:Record<string,number>,l:any)=>{
+      const code=l.payrollCurrency||currency;
+      acc[code]=(acc[code]||0)+Math.round(Number(l.remainingBalance)*100);return acc;
+    },{} as Record<string,number>);
 
   const createLoanMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
@@ -103,7 +109,7 @@ export default function LoansAdvances() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/payroll/loans`] });
-      toast({ title: "Loan approved & activated" });
+      toast({ title: "Approved. Record disbursement once funds have been released." });
     },
     onError: (err: any) => {
       toast({ title: "Failed to approve", description: err.message, variant: "destructive" });
@@ -167,7 +173,7 @@ export default function LoansAdvances() {
             <div>
               <p className="text-sm font-medium text-slate-500">Total Outstanding</p>
               <h3 className="text-2xl font-bold text-slate-900 dark:text-white">
-                {money(totalOutstanding)}
+                {Object.keys(totalOutstanding).length?Object.entries(totalOutstanding).map(([code,n])=><span key={code} className="block">{formatMoney(Number(n)/100,code)}</span>):money(0)}
               </h3>
             </div>
           </CardContent>
@@ -219,10 +225,10 @@ export default function LoansAdvances() {
                             {loan.loanType}
                           </Badge>
                         </TableCell>
-                        <TableCell>{money(loan.principalAmount)}</TableCell>
-                        <TableCell>{money(loan.monthlyRepaymentAmount)}</TableCell>
+                        <TableCell>{formatMoney(loan.principalAmount,loan.payrollCurrency||currency)}</TableCell>
+                        <TableCell>{formatMoney(loan.monthlyRepaymentAmount,loan.payrollCurrency||currency)}</TableCell>
                         <TableCell className="font-semibold">
-                          {money(loan.remainingBalance)}
+                          {formatMoney(loan.remainingBalance,loan.payrollCurrency||currency)}
                         </TableCell>
                         <TableCell>
                           <Badge className={loan.status === "ACTIVE" ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-700"}>
@@ -230,6 +236,7 @@ export default function LoansAdvances() {
                           </Badge>
                         </TableCell>
                         <TableCell>
+                          {canApprove && ["APPROVED","ACTIVE","PAUSED"].includes(loan.status) && <StaffAction key={loan.status} companyId={companyId} row={loan} action={loan.status==="APPROVED"?"disburse":loan.status==="ACTIVE"?"pause":"resume"}/> }
                           {loan.status === "PENDING" && canApprove && (
                             <Button 
                               size="sm" 

@@ -1,3 +1,4 @@
+import {apiRequest} from "@/lib/queryClient";
 import { EmployerHeader, PrintReport } from "./employer";
 import { useBranchContext } from "@/lib/branch-context";
 import {
@@ -268,6 +269,18 @@ export default function PayrollReportBuilder({
   const [search, setSearch] = useState("");
   const [scope, setScope] = useState({ companyId, filters: emptyFilters });
   const filters = scope.companyId === companyId ? scope.filters : emptyFilters;
+  const [layoutName,setName]=useState("");
+  const [hint,showHint]=useState("");
+  const [saving,setSaving]=useState(false);
+  const layoutPath="/api/companies/"+companyId+"/payroll/controls/templates";
+  const layouts=useQuery<any[]>({queryKey:[layoutPath,user?.id],queryFn:async()=>(await apiRequest("GET",layoutPath)).json(),enabled:!!companyId&&!fixed&&isHrOnly,staleTime:0});
+  async function saveLayout(){
+    setSaving(true);
+    try{
+      await apiRequest("POST",layoutPath,{name:layoutName,preset,selected,filters});
+      await layouts.refetch();showHint("Version saved. Run selection and employee search are excluded.");
+    }catch(e:any){showHint(e.message)}finally{setSaving(false)}
+  }
   const change = (key: keyof Filters, value: string) =>
     setScope({ companyId, filters: { ...filters, [key]: value } });
   function clear() {
@@ -380,7 +393,9 @@ export default function PayrollReportBuilder({
     JSON.stringify(filters),
   ]);
   const currency = displayCurrency(data?.run?.currency ?? "USD");
-  const exportCsv = () => {
+  const exportCsv = async () => {
+    try{await apiRequest("POST","/api/companies/"+companyId+"/payroll/controls/export",{runId:Number(runId),preset,count:lines.length})}
+    catch(err:any){window.alert(err.message);return}
     const csv = [
       visible.map((c) => csvCell(c.title)).join(","),
       ...lines.map((l: any) =>
@@ -420,6 +435,19 @@ export default function PayrollReportBuilder({
           {title ?? "Payroll report builder"}
         </h1>
         <EmployerHeader companyId={companyId} />
+        {!fixed&&isHrOnly&&<div className="rounded-xl border p-3 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select className="max-w-full rounded-md border p-2 text-sm bg-background" value="" aria-label="My report versions" onChange={e=>{
+            const row=layouts.data?.find(r=>String(r.id)===e.target.value);
+            if(!row)return;
+            const layout=row.layout;
+            setSelected(layout.selected.filter((key:string)=>available.some(c=>c.key===key)));
+            setPreset(layout.preset);setScope({companyId,filters:layout.filters});setSearch("");setName(layout.name);
+            showHint("Loaded version #"+row.id+" for the selected run.");
+          }}><option value="">My saved layouts</option>{layouts.data?.map(r=><option key={r.id} value={r.id}>{r.layout.name} · #{r.id} · {new Date(r.stamp).toLocaleDateString()}</option>)}</select>
+          <input className="rounded-md border p-2 text-sm bg-background" placeholder="Layout name" value={layoutName} maxLength={60} onChange={e=>setName(e.target.value)}/>
+          <Button variant="outline" disabled={saving||layoutName.trim().length<2||!selected.length||invalidRange(filters)} onClick={saveLayout}>Save new version</Button>
+        </div><p className="text-sm text-muted-foreground">{layouts.isError?"Unable to load saved layouts.":hint||"Private to your account and company. Saves columns and filters without employee data."}</p></div>}
         {fixed === "ytd" && (
           <p className="text-sm text-muted-foreground">
             All non-reversed runs in the selected tax year and currency,

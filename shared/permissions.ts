@@ -179,6 +179,9 @@ export const ALL_PERMISSIONS: PermissionDefinition[] = [
   // Payroll & HR
   { key: "payroll.view", label: "View Payroll", description: "View employee profiles, contracts, payroll runs, and pay slips", group: "HR & Payroll" },
   { key: "payroll.write", label: "Manage Payroll", description: "Create and edit employee profiles, contract settings, and run payroll", group: "HR & Payroll" },
+  { key: "payroll.bank", label: "Payroll banking", description: "Access bank files and reconciliation", group: "HR & Payroll" },
+  { key: "payroll.export", label: "Payroll exports", description: "Download staff, statutory and salary files and individual PDFs", group: "HR & Payroll" },
+  { key: "payroll.audit", label: "Payroll audit", description: "Review payroll activity and access requests", group: "HR & Payroll" },
   { key: "payroll.approve", label: "Approve Payroll", description: "Lock/approve payroll runs and manage payroll integrations/credentials", group: "HR & Payroll" },
   { key: "payroll.leave.request", label: "Request Leave", description: "Submit employee leave requests for approval", group: "HR & Payroll" },
   { key: "payroll.leave.approve.direct", label: "Approve Leave Directly", description: "Approve leave requests without a second approval", group: "HR & Payroll", allowsDirect: true },
@@ -641,6 +644,7 @@ export const NAV_PERMISSION_MAP: Record<string, PermissionKey | PermissionKey[]>
   "/hr": "nav.payroll",
   "/hr/payroll": "nav.payroll",
   "/hr/employees": "nav.payroll",
+  "/hr/people": "nav.payroll",
   "/hr/leave": "nav.payroll",
   "/hr/loans": "nav.payroll",
   "/hr/settings": "nav.payroll",

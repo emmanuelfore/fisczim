@@ -411,6 +411,7 @@ export default function HrRunReport() {
                           {l.employee.firstName} {l.employee.lastName}
                         </div>
                         <div className="text-xs text-slate-500">{l.employee.employeeNumber}</div>
+                        {l.snapshot?.taxMethod && <details className="text-xs text-muted-foreground mt-1"><summary className="cursor-pointer text-[#702261]">{l.snapshot.taxMethod.replace("_","-")} · PAYE calculation</summary><div className="space-y-1 py-2"><p>Period taxable {l.snapshot.taxableIncome}</p><p>Prior taxable {l.snapshot.taxEvidence?.ytdTaxableIncome ?? 0} · prior PAYE {l.snapshot.taxEvidence?.priorPaye ?? 0}</p><p>Prior credits {l.snapshot.taxEvidence?.priorCredits ?? 0} · adjustment {l.snapshot.fdsAdjustment}</p><p>Current credits {l.snapshot.taxCreditApplied} · PAYE {l.runData.paye}</p><p>Basis {l.snapshot.calculationBasis}</p></div></details>}
                         {/* Lines taxed against different tables name their own; a shared
                             table is stated once above the register instead. */}
                         {!sharedTaxTableLabel && (

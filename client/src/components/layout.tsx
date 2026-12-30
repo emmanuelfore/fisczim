@@ -563,6 +563,7 @@ function WorkspaceShell({
       ],
     },
     { icon: Users, label: "Staff", href: "/hr/employees" },
+    ...(isHrOnly ? [{icon:Users,label:"Employee records",href:"/hr/people"}] : []),
     { icon: ClipboardCheck, label: "Staff registration", href: "/hr/employees/registration" },
     { icon: Settings, label: "Settings", href: "/hr/settings" },
     {

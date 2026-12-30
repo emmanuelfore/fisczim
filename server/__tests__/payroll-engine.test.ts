@@ -185,3 +185,43 @@ describe("ZimbabwePayrollEngine", () => {
     expect(weekly.payeRaw).toBeCloseTo(303.65, 2);
   });
 });
+
+import {taxInputs} from "../lib/payroll-fds";
+describe("Annual PAYE evidence",()=>{
+  const run={periodStart:"2027-02-01",periodEnd:"2027-02-28",currency:"SPLIT",payFrequency:"MONTHLY",runType:"REGULAR"};
+  const jan={end:"2027-01-31",kind:"REGULAR",frequency:"MONTHLY",status:"LOCKED",currency:"USD",paye:80,
+    snapshot:{taxMethod:"AVERAGING",taxableIncome:500,taxCreditApplied:20,rolledOverCredits:0}};
+  test.each(["AVERAGING","FORECASTING","NON_FDS"] as const)("applies %s to changing income with prior credits",method=>{
+    const inputs=taxInputs(method,run,[{...jan,snapshot:{...jan.snapshot,taxMethod:method}}]);
+    const line=ZimbabwePayrollEngine.calculateEmployeeLine({...inputs,baseSalary:1000,elements:[],pensionEmployeeRate:0,pensionEmployerRate:0,
+      necRate:0,necEmployerRate:0,necFixedAmount:0,usdPercentage:70,zigPercentage:30,exchangeRate:25,
+      taxConfig:{brackets:[{min:0,max:null,rate:20,deduction:0}]},statutoryConfig:{...STATUTORY,nssaRateEmployee:0}});
+    expect(line.payeRaw).toBe(200);
+    expect(inputs.useFds).toBe(method!=="NON_FDS");
+  });
+  test.each([[],[jan,jan],[{...jan,status:"DRAFT"}],[{...jan,currency:"ZIG"}],[{...jan,snapshot:null}]])("rejects inconsistent periods %#",(...rows)=>{
+    expect(()=>taxInputs("AVERAGING",run,rows)).toThrow();
+  });
+  test("refuses method switches and annualizing a weekly run",()=>{
+    expect(()=>taxInputs("FORECASTING",run,[jan])).toThrow();
+    expect(()=>taxInputs("AVERAGING",{...run,payFrequency:"WEEKLY"},[jan])).toThrow();
+  });
+});
+
+test.each(["AVERAGING","FORECASTING"] as const)("reconciles 12 changing monthly incomes to annual tax for %s",method=>{
+ const history:any[]=[];
+ let taxable=0,paid=0;
+ for(let m=1;m<=12;m++){
+   const month="2027-"+String(m).padStart(2,"0");
+   const args=taxInputs(method,{periodStart:month+"-01",periodEnd:month+"-28",currency:"USD",payFrequency:"MONTHLY",runType:"REGULAR"},history);
+   const line=ZimbabwePayrollEngine.calculateEmployeeLine({...args,baseSalary:m===1?300:1200,
+    elements:m===2?[{type:"EARNING",name:"Overtime",amount:37.5,calculationMethod:"FIXED",isTaxable:true,isRecurring:false}]:[],
+    pensionEmployeeRate:0,pensionEmployerRate:0,necRate:0,necEmployerRate:0,necFixedAmount:0,
+    usdPercentage:100,zigPercentage:0,exchangeRate:1,taxConfig:{brackets:[{min:0,max:500,rate:0,deduction:0},{min:500.01,max:null,rate:20,deduction:100}]},statutoryConfig:{...STATUTORY,nssaRateEmployee:0}});
+   if(m===2) expect(line.payeRaw).toBeCloseTo(method==="AVERAGING"?107.50:137.05,2);
+   taxable+=line.taxableIncome;
+   paid+=line.payeAfterCredit;
+   history.push({end:month+"-28",status:"LOCKED",currency:"USD",kind:"REGULAR",frequency:"MONTHLY",paye:line.payeAfterCredit,snapshot:{...line,taxMethod:method}});
+ }
+ expect(paid).toBeCloseTo(taxable*0.2-1200,2);
+});

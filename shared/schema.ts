@@ -4325,6 +4325,7 @@ export const payrollPayGrades = pgTable("payroll_pay_grades", {
 
 // 4. Employee Directory
 export const employees = pgTable("employees", {
+  payrollArchivedAt: timestamp("payroll_archived_at",{withTimezone:true}),
   id: serial("id").primaryKey(),
   companyId: integer("company_id").references(() => companies.id).notNull(),
   branchId: integer("branch_id").references(() => branches.id).notNull(),
@@ -4902,6 +4903,8 @@ export const employeeLoans = pgTable("employee_loans", {
   id: serial("id").primaryKey(),
   companyId: integer("company_id").references(() => companies.id).notNull(),
   employeeId: integer("employee_id").references(() => employees.id).notNull(),
+  payrollRequestedBy: uuid("payroll_requested_by"),
+  payrollCurrency: text("payroll_currency"),
   loanType: text("loan_type").default("LOAN").notNull(), // LOAN or ADVANCE
   principalAmount: decimal("principal_amount", { precision: 15, scale: 2 }).notNull(),
   interestRate: decimal("interest_rate", { precision: 5, scale: 2 }).default("0.00").notNull(), // Annual interest rate

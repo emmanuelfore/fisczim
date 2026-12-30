@@ -419,8 +419,9 @@ export class ZimbabwePayrollEngine {
         const taxBalance = Math.max(0, annualPAYE - ytdPaid);
         payeRaw = r2(taxBalance / (remainingMonths + 1));
       } else { // AVERAGING
-        const averageTaxable = r2((ytdTaxable + taxableIncome) / monthNum);
-        const annualizedTaxable = r2(averageTaxable * 12);
+        // Preserve fractional cents through averaging. Rounding the monthly mean can change the final annual PAYE.
+        const averageTaxable = (ytdTaxable + taxableIncome) / monthNum;
+        const annualizedTaxable = averageTaxable * 12;
         const annualPAYE = ZimbabwePayrollEngine.computeAnnualPAYE(annualizedTaxable, brackets, periodsPerYear);
         
         const cumulativeTaxToDate = r2((annualPAYE / 12) * monthNum);

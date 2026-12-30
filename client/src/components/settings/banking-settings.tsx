@@ -22,7 +22,7 @@ export function BankingSettings({
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <div>
-        <h2 className="text-xl font-bold text-slate-900">Banking Details</h2>
+        <h2 className="text-xl font-bold text-slate-900">Default Banking Details</h2>
         <p className=" text-muted-foreground">
           This information will appear on your invoices for customer payments
         </p>
@@ -100,13 +100,22 @@ export function BankingSettings({
         <CardHeader>
           <CardTitle className="flex items-center text-lg text-indigo-600">
             <ScrollText className="w-5 h-5 mr-2" />
-            Default Invoice Notes &amp; Terms
+            Default Notes &amp; Terms
           </CardTitle>
           <CardDescription>
-            Prefilled on new invoices, and printed at the bottom of customer invoices and quotations
+            Default notes prefill new invoices. Terms print below the invoice payment details.
           </CardDescription>
         </CardHeader>
         <CardContent className="pt-4">
+          <Label htmlFor="default-invoice-notes">Default Invoice Notes</Label>
+          <Textarea
+            id="default-invoice-notes"
+            value={formData.defaultInvoiceNotes || ""}
+            onChange={(e) => setFormData({ ...formData, defaultInvoiceNotes: e.target.value })}
+            placeholder="Thank you for your business."
+            className="min-h-[120px] mb-4"
+          />
+          <Label htmlFor="invoice-terms">Default Terms &amp; Conditions</Label>
           <Textarea
             id="invoice-terms"
             value={formData.invoiceTerms || ""}

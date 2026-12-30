@@ -215,11 +215,23 @@ export class ZimbabwePayrollEngine {
   // PAYE uses the published table for the run's own frequency. The API only
   // loads a table whose pay_frequency matches the run, so weekly/daily bands are
   // never derived by dividing a monthly table.
-  private static computePAYE(periodIncome: number, brackets: TaxBracket[]): number {
+  private static computePAYE(periodIncome: number, brackets: TaxBracket[], roundPeriod = false): number {
     if (!brackets?.length || periodIncome <= 0) return 0;
     const income = Number(periodIncome);
     const bracket = selectBracket(income, brackets);
     if (!bracket) return 0;
+    if (roundPeriod) {
+      // Period taxable income is already in cents. Keep fractional cents until
+      // after the bracket deduction, then round half up once. In binary floats
+      // 2168.50 * 0.35 - 185 can land just below the 573.975 midpoint.
+      // FDS annualization still uses the unrounded path below.
+      const scale = 100_000_000n;
+      const cents = BigInt(Math.round(income * 100));
+      const rate = BigInt(Math.round(rateAsFraction(bracket.rate) * Number(scale)));
+      const deduction = BigInt(Math.round(Number(bracket.deduction) * Number(scale))) * 100n;
+      const tax = cents * rate - deduction;
+      return tax <= 0n ? 0 : Number((tax + scale / 2n) / scale) / 100;
+    }
     return Math.max(0, income * rateAsFraction(bracket.rate) - Number(bracket.deduction));
   }
 
@@ -395,7 +407,7 @@ export class ZimbabwePayrollEngine {
     let fdsAdjustment = 0;
     const periodsPerYear = payPeriodsPerYear(input.payFrequency, input.statutoryConfig.workingDaysPerMonth);
     // The brackets are already the published table for this pay frequency.
-    const standalonePaye = r2(ZimbabwePayrollEngine.computePAYE(taxableIncome, brackets));
+    const standalonePaye = ZimbabwePayrollEngine.computePAYE(taxableIncome, brackets, true);
 
     if (useFds && monthNum > 0) {
       if (fdsMethod === "FORECASTING") {

@@ -132,8 +132,12 @@ describe("ZimbabwePayrollEngine", () => {
 
     // tax-free band: $100/mo pays nothing
     at(100, 0);
-    // $3,000/mo: taxable 2968.5 (after NSSA 31.50) at 35% − 185 = 853.97
-    at(3000, 853.97);
+    // The 35% bracket includes exact half cents. Check both sides of the tie.
+    at(2199.99, 573.97);
+    at(2200, 573.98);
+    at(2200.01, 573.98);
+    at(2650, 731.48);
+    at(3000, 853.98);
     // $4,000/mo: taxable 3968.5 at 40% − 335 = 1252.40
     at(4000, 1252.4);
   });

@@ -1730,18 +1730,18 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                     </details>
                     <div className="min-w-0">
                       <div className="space-y-3">
-                        <div className="space-y-2">
-                          <Label className="block text-xs font-medium text-slate-600">
+                        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[100px_minmax(0,1fr)] sm:items-center sm:gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3.5 py-2.5">
+                          <Label className="text-xs font-semibold uppercase tracking-wide text-slate-600 sm:mb-0">
                             Customer
                           </Label>
-                          <div className="flex gap-2">
+                          <div className="flex min-w-0 gap-2">
                             <Popover open={open} onOpenChange={setOpen}>
                               <PopoverTrigger asChild>
                                 <Button
                                   variant="outline"
                                   role="combobox"
                                   aria-expanded={open}
-                                  className="h-10 min-w-0 flex-1 justify-between overflow-hidden rounded-lg border-slate-200 bg-white"
+                                  className="h-10 min-w-0 flex-1 justify-between overflow-hidden rounded-xl border-slate-200 bg-white px-3 font-medium text-slate-900 shadow-xs transition-colors hover:border-blue-300 hover:bg-white"
                                 >
                                   <span className="min-w-0 truncate">
                                     {selectedCustomer?.name || "Select customer"}

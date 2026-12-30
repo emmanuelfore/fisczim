@@ -40,6 +40,7 @@ const API_KEY_PATH_ALLOWLIST = [
   // before dispatch, so the tenant cannot be influenced by the caller.
   /^\/api\/fiscal(?:\/|$)/,
   /^\/api\/companies\/\d+\/zimra(?:\/|$)/,
+  /^\/api\/companies\/\d+\/fiscal-bridge(?:\/|$)/,
 ];
 
 function normalizePath(req: Pick<Request, "originalUrl" | "path">): string {

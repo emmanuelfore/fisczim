@@ -15642,6 +15642,56 @@ export async function registerRoutes(
     }
   });
 
+  // API-key-scoped shortcut for FiscalBridge desktop clients (company resolved from x-api-key)
+  app.get("/api/zimra/fiscal-bridge/documents", requireAuthOrApiKey, async (req, res) => {
+    const companyId = Number((req as any).apiKeyCompanyId || (req.user as any)?.companyId);
+    if (!Number.isInteger(companyId) || companyId <= 0) {
+      return res.status(400).json({ message: "Unable to resolve company for API key" });
+    }
+    const limit = Math.min(Math.max(parseInt(String(req.query.limit || "150"), 10) || 150, 1), 500);
+    try {
+      const result = await db.execute(sql`
+        SELECT
+          i.id,
+          i.invoice_number AS "invoiceNumber",
+          i.transaction_type AS "transactionType",
+          i.issue_date AS "issueDate",
+          i.created_at AS "createdAt",
+          i.currency,
+          i.total,
+          i.status,
+          i.fdms_status AS "fdmsStatus",
+          i.fiscal_day_no AS "fiscalDayNo",
+          i.receipt_counter AS "receiptCounter",
+          i.receipt_global_no AS "receiptGlobalNo",
+          i.fiscal_code AS "fiscalCode",
+          i.qr_code_data AS "qrCodeData",
+          i.notes,
+          c.name AS "customerName",
+          c.tin AS "customerTin",
+          c.vat_number AS "customerVat",
+          (
+            SELECT (zl.request_payload::jsonb -> 'receipt' -> 'buyerData') IS NOT NULL
+            FROM zimra_logs zl
+            WHERE zl.company_id = i.company_id
+              AND zl.endpoint = 'Invoice Submission'
+              AND zl.request_payload::jsonb -> 'receipt' ->> 'invoiceNo' = i.invoice_number
+            ORDER BY zl.id DESC
+            LIMIT 1
+          ) AS "buyerDataSent"
+        FROM invoices i
+        LEFT JOIN customers c ON c.id = i.customer_id
+        WHERE i.company_id = ${companyId}
+        ORDER BY i.id DESC
+        LIMIT ${limit}
+      `);
+      res.json({ version: "1.0.5", documents: result.rows || [] });
+    } catch (err: any) {
+      console.error("[FiscalBridge] api-key documents feed error:", err);
+      res.status(500).json({ message: err.message || "Failed to load documents" });
+    }
+  });
+
   app.get("/api/companies/:id/payments", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = req.params.id ? Number(req.params.id) : (req as any).apiKeyCompanyId;

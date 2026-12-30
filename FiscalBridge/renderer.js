@@ -1639,8 +1639,59 @@ async function handleReceiptFile(data, existingDocId = null) {
   inFlightFiles.delete(data.filePath);
 }
 
+async function fetchServerDocumentsForBridge() {
+  try {
+    if (!config || !config.apiEndpoint || !config.apiKey) return [];
+    const base = String(config.apiEndpoint).replace(/\/api\/.*$/i, '');
+    if (!/^https?:\/\//i.test(base)) return [];
+    const resp = await fetch(`${base}/api/zimra/fiscal-bridge/documents?limit=200`, {
+      headers: { 'x-api-key': config.apiKey }
+    });
+    if (!resp.ok) return [];
+    const payload = await resp.json();
+    const rows = Array.isArray(payload.documents) ? payload.documents : [];
+    return rows.map((r) => ({
+      id: `srv-${r.id}`,
+      serverId: r.id,
+      fileName: `${r.invoiceNumber || r.id}.pdf`,
+      invoiceNumber: r.invoiceNumber || '',
+      transactionType: r.transactionType || 'FiscalInvoice',
+      customerName: r.customerName || '',
+      customerTin: r.customerTin || '',
+      customerVat: r.customerVat || '',
+      currency: r.currency || 'USD',
+      total: Number(r.total || 0),
+      amount: Number(r.total || 0),
+      status: r.fiscalCode ? 'fiscalized' : (String(r.fdmsStatus || '').toLowerCase() === 'failed' ? 'failed' : 'pending'),
+      fiscalCode: r.fiscalCode || null,
+      fiscalDayNo: r.fiscalDayNo || null,
+      receiptGlobalNo: r.receiptGlobalNo || null,
+      qrCodeData: r.qrCodeData || null,
+      buyerDataSent: r.buyerDataSent === true,
+      notes: r.notes || '',
+      timestamp: r.issueDate || r.createdAt || new Date().toISOString(),
+      source: 'server'
+    }));
+  } catch (_e) {
+    return [];
+  }
+}
+
 async function reloadDocuments() {
-  documents = await window.fiscalBridgeAPI.getDocuments() || [];
+  const localDocs = await window.fiscalBridgeAPI.getDocuments() || [];
+  const serverDocs = await fetchServerDocumentsForBridge();
+  if (serverDocs.length > 0) {
+    const localKeys = new Set(
+      localDocs.map((d) => `${String(d.transactionType || '').toLowerCase()}:${String(d.invoiceNumber || '').trim().toUpperCase()}`)
+    );
+    const missingFromLocal = serverDocs.filter((s) => {
+      const k = `${String(s.transactionType || '').toLowerCase()}:${String(s.invoiceNumber || '').trim().toUpperCase()}`;
+      return s.invoiceNumber && !localKeys.has(k);
+    });
+    documents = [...missingFromLocal, ...localDocs];
+  } else {
+    documents = localDocs;
+  }
   updateBadges();
   if (currentPage === 'dashboard') renderDashboard();
   if (currentPage === 'documents') renderDocumentsTable();

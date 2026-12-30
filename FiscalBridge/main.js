@@ -984,6 +984,30 @@ function registerIpcHandlers() {
       return null;
     }
   });
+  ipcMain.handle('read-file-base64', async (_event, filePath) => {
+    try {
+      if (!filePath || !fs.existsSync(filePath)) return { success: false, error: 'File not found' };
+      const stat = fs.statSync(filePath);
+      if (stat.size <= 0 || stat.size > 7 * 1024 * 1024) {
+        return { success: false, error: 'File size out of range (max 7 MB)' };
+      }
+      const buf = fs.readFileSync(filePath);
+      return { success: true, base64: buf.toString('base64'), size: buf.length };
+    } catch (e) {
+      return { success: false, error: e.message };
+    }
+  });
+  ipcMain.handle('list-stamped-pdfs', async (_event, folderPath) => {
+    try {
+      if (!folderPath || !fs.existsSync(folderPath)) return [];
+      const entries = fs.readdirSync(folderPath, { withFileTypes: true });
+      return entries
+        .filter((e) => e.isFile() && /^FISCAL_.*\.pdf$/i.test(e.name))
+        .map((e) => ({ name: e.name, path: path.join(folderPath, e.name) }));
+    } catch (e) {
+      return [];
+    }
+  });
   ipcMain.handle('file-exists', async (_event, filePath) => {
     try { return fs.existsSync(filePath); } catch (e) { return false; }
   });

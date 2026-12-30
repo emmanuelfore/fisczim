@@ -12,6 +12,7 @@ import {
   Search,
   Copy,
   ExternalLink,
+  Eye,
   ArrowLeft,
   CheckCircle2,
   AlertTriangle,
@@ -20,7 +21,6 @@ import {
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { useCompany } from "@/hooks/use-companies";
-import { useBranding } from "@/hooks/use-branding";
 
 type NavPage = "dashboard" | "documents" | "fiscal" | "dayclose" | "settings";
 type FilterTab = "all" | "invoices" | "credit_notes" | "missing_buyer" | "needs_review";
@@ -60,7 +60,6 @@ export default function FiscalBridgeOnlinePage() {
   const { toast } = useToast();
   const companyId = parseInt(localStorage.getItem("selectedCompanyId") || "0", 10);
   const { data: company } = useCompany(companyId, false);
-  const { brand } = useBranding();
   const [activePage, setActivePage] = useState<NavPage>("dashboard");
   const [tab, setTab] = useState<FilterTab>("all");
   const [search, setSearch] = useState("");
@@ -196,6 +195,11 @@ export default function FiscalBridgeOnlinePage() {
                           <AlertTriangle className="h-2.5 w-2.5" /> No buyer sent
                         </span>
                       )}
+                      {doc.stampedPdfUrl && (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-[#D9F5EA] px-1.5 py-0.5 font-sans text-[10px] font-semibold text-[#0B6B4D]">
+                          Stamped PDF
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td className="px-4 py-2.5 text-right font-mono font-semibold text-[#0B1B2B]">
@@ -225,12 +229,25 @@ export default function FiscalBridgeOnlinePage() {
                           <Copy className="h-3.5 w-3.5" />
                         </button>
                       )}
-                      <Link href={`/invoices/${doc.id}`} title="View & download PDF" className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium text-white hover:opacity-90" style={{ background: "#0B7A5A" }}>
-                        <Download className="h-3 w-3" /> PDF
-                      </Link>
-                      <Link href={`/invoices/${doc.id}`} title="Open invoice details" className="inline-flex items-center gap-1 rounded-md border border-[#C5CED8] bg-white px-2 py-1 text-[12px] font-medium text-[#0B1B2B] hover:bg-[#F3F5F7]">
-                        <ExternalLink className="h-3 w-3" />
-                      </Link>
+                      {doc.stampedPdfUrl ? (
+                        <>
+                          <a href={doc.stampedPdfUrl} target="_blank" rel="noreferrer" title="View stamped PDF" className="inline-flex items-center gap-1 rounded-md border border-[#C5CED8] bg-white px-2 py-1 text-[12px] font-medium text-[#0B1B2B] hover:bg-[#F3F5F7]">
+                            <Eye className="h-3 w-3" /> View
+                          </a>
+                          <a href={`${doc.stampedPdfUrl}?download=1`} download title="Download stamped PDF" className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium text-white hover:opacity-90" style={{ background: "#0B7A5A" }}>
+                            <Download className="h-3 w-3" /> PDF
+                          </a>
+                        </>
+                      ) : Number(doc.id) > 0 ? (
+                        <Link href={`/invoices/${doc.id}`} title="View & download PDF" className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium text-white hover:opacity-90" style={{ background: "#0B7A5A" }}>
+                          <Download className="h-3 w-3" /> PDF
+                        </Link>
+                      ) : null}
+                      {Number(doc.id) > 0 && (
+                        <Link href={`/invoices/${doc.id}`} title="Open invoice details" className="inline-flex items-center gap-1 rounded-md border border-[#C5CED8] bg-white px-2 py-1 text-[12px] font-medium text-[#0B1B2B] hover:bg-[#F3F5F7]">
+                          <ExternalLink className="h-3 w-3" />
+                        </Link>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -246,12 +263,9 @@ export default function FiscalBridgeOnlinePage() {
     <div className="flex min-h-screen w-full" style={{ background: "#F3F5F7", fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }}>
       <aside className="hidden md:flex md:w-[216px] shrink-0 flex-col justify-between text-[#B7C4D1]" style={{ background: "#0B1B2B", borderRight: "1px solid #16304A" }}>
         <div>
-          <div className="flex items-center gap-2.5 px-4 py-5" style={{ borderBottom: "1px solid #16304A" }}>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white p-1"><img src={brand.loadingLogo || brand.logo} alt={brand.name} className="h-full w-full object-contain" /></div>
-            <div>
-              <div className="text-[14px] font-semibold text-white leading-tight">FiscalBridge</div>
-              <div className="text-[11px] text-[#8A9BAE]">Online Console • v{data?.version || "1.0.6"}</div>
-            </div>
+          <div className="px-4 py-5" style={{ borderBottom: "1px solid #16304A" }}>
+            <div className="text-[16px] font-semibold tracking-tight text-white leading-tight">FiscalBridge</div>
+            <div className="mt-0.5 text-[11px] text-[#8A9BAE]">Online Console • v{data?.version || "1.0.7"}</div>
           </div>
           <nav className="mt-3 space-y-0.5 px-2">
             {navItems.map((item) => {
@@ -297,7 +311,7 @@ export default function FiscalBridgeOnlinePage() {
               <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} /> Refresh
             </button>
             <a href={data?.downloadUrl || "https://fiscalstack.co.zw/download/fiscalbridge"} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-semibold text-white" style={{ background: "#0B7A5A" }}>
-              <Download className="h-3.5 w-3.5" /> Download v{data?.version || "1.0.6"}
+              <Download className="h-3.5 w-3.5" /> Download v{data?.version || "1.0.7"}
             </a>
           </div>
         </header>

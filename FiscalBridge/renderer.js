@@ -127,6 +127,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Start refresh loop after config is loaded
   if (config.apiEndpoint && config.apiKey) {
     startRefreshLoop();
+    setTimeout(() => { syncHistoricalStampedPdfs().catch(() => {}); }, 4000);
   }
   // Recover documents left queued/retrying by a crash or transient API failure,
   // then keep retrying on a slow cadence while the app is open.
@@ -1677,6 +1678,143 @@ async function fetchServerDocumentsForBridge() {
   }
 }
 
+let _historicalUploadRunning = false;
+
+async function uploadStampedPdfToServer({
+  filePath,
+  invoiceNumber,
+  transactionType,
+  customerName,
+  customerTin,
+  customerVat,
+  total,
+  currency,
+  fiscalCode,
+  fiscalDayNo,
+  receiptGlobalNo,
+  qrCodeData,
+  timestamp,
+}) {
+  try {
+    if (!config || !config.apiEndpoint || !config.apiKey) return { ok: false, skipped: true };
+    if (!filePath || !/\.pdf$/i.test(filePath)) return { ok: false, skipped: true };
+    const base = String(config.apiEndpoint).replace(/\/api\/.*$/i, '');
+    if (!/^https?:\/\//i.test(base)) return { ok: false, skipped: true };
+    if (!window.fiscalBridgeAPI.readFileBase64) return { ok: false, skipped: true };
+
+    const fileRes = await window.fiscalBridgeAPI.readFileBase64(filePath);
+    if (!fileRes || !fileRes.success || !fileRes.base64) {
+      return { ok: false, error: (fileRes && fileRes.error) || 'Read failed' };
+    }
+    const fileName = String(filePath).split(/[\\/]/).pop() || 'document.pdf';
+    const inv = String(invoiceNumber || fileName.replace(/^FISCAL_/i, '').replace(/\.pdf$/i, '')).trim();
+    const resp = await fetch(`${base}/api/zimra/fiscal-bridge/stamped-pdf`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': config.apiKey },
+      body: JSON.stringify({
+        invoiceNumber: inv,
+        transactionType: transactionType || 'FiscalInvoice',
+        fileName,
+        pdfBase64: fileRes.base64,
+        customerName: customerName || '',
+        customerTin: customerTin || '',
+        customerVat: customerVat || '',
+        total: Number(total || 0),
+        currency: currency || 'USD',
+        fiscalCode: fiscalCode || null,
+        fiscalDayNo: fiscalDayNo || null,
+        receiptGlobalNo: receiptGlobalNo || null,
+        qrCodeData: qrCodeData || null,
+        timestamp: timestamp || new Date().toISOString(),
+      }),
+    });
+    if (!resp.ok) return { ok: false, error: `HTTP ${resp.status}` };
+    const data = await resp.json();
+    console.log('[PdfSync] Uploaded stamped PDF:', inv, data && data.fileName);
+    return { ok: true, url: data && data.url, fileName: data && data.fileName };
+  } catch (e) {
+    console.warn('[PdfSync] Upload error:', e.message);
+    return { ok: false, error: e.message };
+  }
+}
+
+async function syncHistoricalStampedPdfs() {
+  if (_historicalUploadRunning) return;
+  if (!config || !config.apiEndpoint || !config.apiKey) return;
+  _historicalUploadRunning = true;
+  try {
+    const uploadedKeysRaw = localStorage.getItem('fb_uploaded_pdfs_v1') || '[]';
+    const uploadedSet = new Set(JSON.parse(uploadedKeysRaw));
+    const saveSet = () => {
+      try { localStorage.setItem('fb_uploaded_pdfs_v1', JSON.stringify(Array.from(uploadedSet))); } catch (_e) {}
+    };
+
+    const localDocs = (await window.fiscalBridgeAPI.getDocuments()) || [];
+    let uploadedCount = 0;
+
+    // 1. Upload stamped PDFs from existing local documentStore records
+    for (const d of localDocs) {
+      if (!d || d.pdfUploadedAt) continue;
+      if (!['fiscalised', 'fiscalized', 'duplicate'].includes(String(d.status || '').toLowerCase())) continue;
+      if (!d.filePath || !/\.pdf$/i.test(d.filePath)) continue;
+      const inv = (d.invoiceData && d.invoiceData.invoiceNumber) || d.invoiceNumber || '';
+      const res = await uploadStampedPdfToServer({
+        filePath: d.filePath,
+        invoiceNumber: inv,
+        transactionType: (d.invoiceData && d.invoiceData.transactionType) || d.transactionType || 'FiscalInvoice',
+        customerName: (d.invoiceData && d.invoiceData.customerName) || d.customerName || '',
+        customerTin: (d.invoiceData && d.invoiceData.customerTin) || d.customerTin || '',
+        customerVat: (d.invoiceData && d.invoiceData.customerVat) || d.customerVat || '',
+        total: (d.invoiceData && d.invoiceData.total) || d.total || d.amount || 0,
+        currency: (d.invoiceData && d.invoiceData.currency) || d.currency || 'USD',
+        fiscalCode: (d.fiscal && d.fiscal.fiscalCode) || d.fiscalCode || null,
+        fiscalDayNo: (d.fiscal && d.fiscal.fiscalDayNo) || d.fiscalDayNo || null,
+        receiptGlobalNo: (d.fiscal && d.fiscal.receiptGlobalNo) || d.receiptGlobalNo || null,
+        qrCodeData: (d.fiscal && (d.fiscal.qrCodeData || d.fiscal.qrCode)) || d.qrCodeData || null,
+        timestamp: d.timestamp || new Date().toISOString(),
+      });
+      if (res.ok) {
+        uploadedCount++;
+        uploadedSet.add(String(d.filePath).toLowerCase());
+        if (d.id && window.fiscalBridgeAPI.updateDocument) {
+          await window.fiscalBridgeAPI.updateDocument(d.id, { pdfUploadedAt: new Date().toISOString(), stampedPdfUrl: res.url });
+        }
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+
+    // 2. Also scan targetFolder for any historical FISCAL_*.pdf files not tracked in documentStore
+    if (config.targetFolder && window.fiscalBridgeAPI.listStampedPdfs) {
+      const files = await window.fiscalBridgeAPI.listStampedPdfs(config.targetFolder);
+      for (const f of files || []) {
+        const key = String(f.path).toLowerCase();
+        if (uploadedSet.has(key)) continue;
+        const res = await uploadStampedPdfToServer({
+          filePath: f.path,
+          invoiceNumber: f.name.replace(/^FISCAL_/i, '').replace(/\.pdf$/i, '').replace(/\s*\(\d+\)$/, ''),
+        });
+        if (res.ok) {
+          uploadedCount++;
+          uploadedSet.add(key);
+        }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    }
+
+    saveSet();
+    if (uploadedCount > 0) {
+      console.log(`[PdfSync] Synced ${uploadedCount} historical stamped PDF(s) to FiscalStack`);
+      if (typeof showToast === 'function') {
+        showToast(`Synced ${uploadedCount} stamped PDF${uploadedCount === 1 ? '' : 's'} to FiscalBridge Online`, 'success');
+      }
+    }
+  } catch (e) {
+    console.warn('[PdfSync] Historical sync failed:', e.message);
+  } finally {
+    _historicalUploadRunning = false;
+  }
+}
+
 async function reloadDocuments() {
   const localDocs = await window.fiscalBridgeAPI.getDocuments() || [];
   const serverDocs = await fetchServerDocumentsForBridge();
@@ -1840,6 +1978,26 @@ async function archiveFiscalisedDocument({ sourcePath, invoiceData, fiscal, file
   const moved = await window.fiscalBridgeAPI.moveReceiptFile(sourcePath, originalFolder);
   const movedOk = !!(moved && moved.success);
   const copiedOnly = !!(moved && !moved.success && moved.copied);
+  // Automatically upload newly stamped/generated fiscal PDF to FiscalBridge Online (non-blocking)
+  if (fiscalPath && /\.pdf$/i.test(fiscalPath)) {
+    const f = fiscal || {};
+    uploadStampedPdfToServer({
+      filePath: fiscalPath,
+      invoiceNumber: (invoiceData && invoiceData.invoiceNumber) || '',
+      transactionType: (invoiceData && invoiceData.transactionType) || f.transactionType || 'FiscalInvoice',
+      customerName: (invoiceData && invoiceData.customerName) || '',
+      customerTin: (invoiceData && invoiceData.customerTin) || '',
+      customerVat: (invoiceData && invoiceData.customerVat) || '',
+      total: (invoiceData && (invoiceData.total || invoiceData.amount)) || 0,
+      currency: (invoiceData && invoiceData.currency) || 'USD',
+      fiscalCode: f.fiscalCode || f.verificationCode || f.receiptVerificationCode || null,
+      fiscalDayNo: f.fiscalDayNo ?? config.fiscalDayNo ?? null,
+      receiptGlobalNo: f.receiptGlobalNo ?? null,
+      qrCodeData: f.qrCodeData || f.qrCode || null,
+      timestamp: new Date().toISOString(),
+    }).catch(() => {});
+  }
+
   return {
     filePath: fiscalPath,
     outputMode,

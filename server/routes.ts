@@ -15568,6 +15568,130 @@ export async function registerRoutes(
   });
 
   // Company-wide payments list with invoice + customer info
+  // Helpers for FiscalBridge stamped PDF storage (no extra DB migration needed)
+  const fbPdfDir = (companyId: number) => path.join(process.cwd(), "uploads", "fiscal-bridge", String(companyId));
+  const fbNormKey = (invoiceNumber?: string | null) =>
+    String(invoiceNumber || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+  const fbSafeFileName = (raw: string) => {
+    const clean = path.basename(String(raw || "document.pdf")).replace(/[^a-zA-Z0-9._-]/g, "_");
+    return clean.toLowerCase().endsWith(".pdf") ? clean : `${clean}.pdf`;
+  };
+  const fbReadManifest = (companyId: number): Record<string, any> => {
+    try {
+      const mPath = path.join(fbPdfDir(companyId), "manifest.json");
+      if (!fs.existsSync(mPath)) return {};
+      return JSON.parse(fs.readFileSync(mPath, "utf8")) || {};
+    } catch {
+      return {};
+    }
+  };
+  const fbWriteManifest = (companyId: number, manifest: Record<string, any>) => {
+    const dir = fbPdfDir(companyId);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
+  };
+
+  // Upload a stamped PDF from FiscalBridge desktop (automatic on first run & after each stamp)
+  app.post("/api/zimra/fiscal-bridge/stamped-pdf", requireAuthOrApiKey, async (req, res) => {
+    try {
+      const companyId = Number((req as any).apiKeyCompanyId || (req.user as any)?.companyId);
+      if (!Number.isInteger(companyId) || companyId <= 0) {
+        return res.status(400).json({ message: "Unable to resolve company for API key" });
+      }
+      const {
+        invoiceNumber,
+        transactionType,
+        fileName,
+        pdfBase64,
+        customerName,
+        customerTin,
+        customerVat,
+        total,
+        currency,
+        fiscalCode,
+        fiscalDayNo,
+        receiptGlobalNo,
+        qrCodeData,
+        timestamp,
+      } = req.body || {};
+
+      if (!pdfBase64 || typeof pdfBase64 !== "string") {
+        return res.status(400).json({ message: "Missing pdfBase64" });
+      }
+      const rawB64 = pdfBase64.replace(/^data:application\/pdf;base64,/i, "");
+      const buf = Buffer.from(rawB64, "base64");
+      if (buf.length < 16 || buf.length > 7 * 1024 * 1024) {
+        return res.status(400).json({ message: "Invalid PDF size (max 7 MB)" });
+      }
+      if (buf[0] !== 0x25 || buf[1] !== 0x50 || buf[2] !== 0x44 || buf[3] !== 0x46) {
+        return res.status(400).json({ message: "Uploaded file is not a valid PDF" });
+      }
+
+      const normInv = fbNormKey(invoiceNumber || String(fileName || "").replace(/^FISCAL_/i, "").replace(/\.pdf$/i, ""));
+      if (!normInv) {
+        return res.status(400).json({ message: "Missing invoiceNumber or fileName" });
+      }
+      const txPrefix = String(transactionType || "").toLowerCase().includes("credit") ? "CN_" : "";
+      const storedName = fbSafeFileName(`${txPrefix}${normInv}.pdf`);
+      const dir = fbPdfDir(companyId);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, storedName), buf);
+
+      const manifest = fbReadManifest(companyId);
+      manifest[normInv] = {
+        fileName: storedName,
+        originalFileName: fileName || storedName,
+        invoiceNumber: String(invoiceNumber || normInv).trim(),
+        transactionType: transactionType || (txPrefix ? "CreditNote" : "FiscalInvoice"),
+        customerName: customerName || "",
+        customerTin: customerTin || "",
+        customerVat: customerVat || "",
+        total: Number(total || 0),
+        currency: currency || "USD",
+        fiscalCode: fiscalCode || null,
+        fiscalDayNo: fiscalDayNo || null,
+        receiptGlobalNo: receiptGlobalNo || null,
+        qrCodeData: qrCodeData || null,
+        timestamp: timestamp || new Date().toISOString(),
+        size: buf.length,
+        uploadedAt: new Date().toISOString(),
+      };
+      fbWriteManifest(companyId, manifest);
+
+      const url = `/api/companies/${companyId}/fiscal-bridge/stamped-pdf/${encodeURIComponent(storedName)}`;
+      res.json({ ok: true, fileName: storedName, url, size: buf.length });
+    } catch (err: any) {
+      console.error("[FiscalBridge] stamped-pdf upload error:", err);
+      res.status(500).json({ message: err.message || "Failed to store stamped PDF" });
+    }
+  });
+
+  // View or download a stored stamped PDF from FiscalBridge Online
+  app.get("/api/companies/:companyId/fiscal-bridge/stamped-pdf/:fileName", requireAuthOrApiKey, async (req, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const userCompanyId = Number((req as any).apiKeyCompanyId || (req.user as any)?.companyId);
+      const isSuperAdmin = Boolean((req.user as any)?.isSuperAdmin);
+      if (!Number.isInteger(companyId) || companyId <= 0) {
+        return res.status(400).json({ message: "Invalid companyId" });
+      }
+      if (!isSuperAdmin && userCompanyId && userCompanyId !== companyId) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+      const safeName = fbSafeFileName(req.params.fileName);
+      const fullPath = path.join(fbPdfDir(companyId), safeName);
+      if (!fs.existsSync(fullPath)) {
+        return res.status(404).json({ message: "Stamped PDF not found" });
+      }
+      const asDownload = String(req.query.download || "") === "1";
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader("Content-Disposition", `${asDownload ? "attachment" : "inline"}; filename="${safeName}"`);
+      fs.createReadStream(fullPath).pipe(res);
+    } catch (err: any) {
+      res.status(500).json({ message: err.message || "Failed to read stamped PDF" });
+    }
+  });
+
   // Online FiscalBridge documents feed (live PostgreSQL view with ZIMRA buyerData check)
   app.get("/api/companies/:companyId/fiscal-bridge/documents", requireAuthOrApiKey, async (req, res) => {
     try {
@@ -15626,6 +15750,56 @@ export async function registerRoutes(
         );
       }
 
+      const manifest = fbReadManifest(companyId);
+      const matchedKeys = new Set<string>();
+      rows = rows.map((r) => {
+        const key = fbNormKey(r.invoiceNumber);
+        const m = key ? manifest[key] : undefined;
+        if (m && m.fileName) {
+          matchedKeys.add(key);
+          return {
+            ...r,
+            stampedPdfFile: m.fileName,
+            stampedPdfUrl: `/api/companies/${companyId}/fiscal-bridge/stamped-pdf/${encodeURIComponent(m.fileName)}`,
+          };
+        }
+        return { ...r, stampedPdfFile: null, stampedPdfUrl: null };
+      });
+
+      // Include historical stamped PDFs uploaded from desktop that aren't in PostgreSQL invoices
+      const extraDocs: any[] = [];
+      for (const [key, m] of Object.entries(manifest)) {
+        if (matchedKeys.has(key)) continue;
+        if (search && ![m.invoiceNumber, m.customerName, m.customerTin, m.customerVat].some((v) => String(v || "").toLowerCase().includes(search))) {
+          continue;
+        }
+        extraDocs.push({
+          id: `pdf-${key}`,
+          invoiceNumber: m.invoiceNumber || key,
+          transactionType: m.transactionType || "FiscalInvoice",
+          issueDate: m.timestamp || m.uploadedAt,
+          createdAt: m.uploadedAt,
+          currency: m.currency || "USD",
+          total: Number(m.total || 0),
+          status: m.fiscalCode ? "fiscalized" : "uploaded",
+          fdmsStatus: m.fiscalCode ? "Submitted" : "Uploaded",
+          fiscalDayNo: m.fiscalDayNo || null,
+          receiptGlobalNo: m.receiptGlobalNo || null,
+          fiscalCode: m.fiscalCode || null,
+          qrCodeData: m.qrCodeData || null,
+          customerName: m.customerName || "",
+          customerTin: m.customerTin || "",
+          customerVat: m.customerVat || "",
+          buyerDataSent: Boolean(m.customerTin),
+          stampedPdfFile: m.fileName,
+          stampedPdfUrl: `/api/companies/${companyId}/fiscal-bridge/stamped-pdf/${encodeURIComponent(m.fileName)}`,
+          source: "uploaded_pdf",
+        });
+      }
+      if (extraDocs.length > 0) {
+        rows = [...rows, ...extraDocs];
+      }
+
       const summary = {
         total: rows.length,
         invoices: rows.filter((r) => r.transactionType !== "CreditNote" && r.transactionType !== "DebitNote").length,
@@ -15635,7 +15809,7 @@ export async function registerRoutes(
         pendingOrFailed: rows.filter((r) => !r.fiscalCode || ["pending", "failed", "warning"].includes(String(r.fdmsStatus || "").toLowerCase())).length,
       };
 
-      res.json({ version: "1.0.6", downloadUrl: "https://fiscalstack.co.zw/download/fiscalbridge", summary, documents: rows });
+      res.json({ version: "1.0.7", downloadUrl: "https://fiscalstack.co.zw/download/fiscalbridge", summary, documents: rows });
     } catch (err: any) {
       console.error("[FiscalBridge] documents feed error:", err);
       res.status(500).json({ message: err.message || "Failed to load FiscalBridge documents" });
@@ -15685,7 +15859,7 @@ export async function registerRoutes(
         ORDER BY i.id DESC
         LIMIT ${limit}
       `);
-      res.json({ version: "1.0.6", documents: result.rows || [] });
+      res.json({ version: "1.0.7", documents: result.rows || [] });
     } catch (err: any) {
       console.error("[FiscalBridge] api-key documents feed error:", err);
       res.status(500).json({ message: err.message || "Failed to load documents" });

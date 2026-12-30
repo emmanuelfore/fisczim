@@ -39,6 +39,8 @@ contextBridge.exposeInMainWorld('fiscalBridgeAPI', {
   extractPdfText: (filePath) => ipcRenderer.invoke('extract-pdf-text', filePath),
   renderPdfPages: (filePath, opts) => ipcRenderer.invoke('render-pdf-pages', filePath, opts),
   fileExists: (filePath) => ipcRenderer.invoke('file-exists', filePath),
+  readFileBase64: (filePath) => ipcRenderer.invoke('read-file-base64', filePath),
+  listStampedPdfs: (folderPath) => ipcRenderer.invoke('list-stamped-pdfs', folderPath),
   moveReceiptFile: (sourcePath, targetPath) =>
     ipcRenderer.invoke('move-receipt-file', sourcePath, targetPath),
   deleteFile: (filePath) => ipcRenderer.invoke('delete-file', filePath),

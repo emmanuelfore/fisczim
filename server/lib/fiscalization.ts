@@ -404,8 +404,8 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
     }
     if ((invoice.transactionType === "CreditNote" || invoice.transactionType === "DebitNote") && !String(invoice.notes || "").trim()) {
         invoice.notes = invoice.transactionType === "CreditNote"
-            ? "Credit note issued via API"
-            : "Debit note issued via API";
+            ? "Correction of mistake"
+            : "Correction of mistake";
     }
     const reasonError = getAdjustmentNoteReasonError(invoice.transactionType, invoice.notes);
     if (reasonError) throw Object.assign(new Error(reasonError), { statusCode: 422, code: "RCPT034" });
@@ -1257,9 +1257,9 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
             creditDebitNote: creditDebitNote,
             receiptNotes: invoice.notes?.trim() || (
                 receiptType === 'CreditNote'
-                    ? 'Credit note issued via API'
+                    ? 'Correction of mistake'
                     : receiptType === 'DebitNote'
-                        ? 'Debit note issued via API'
+                        ? 'Correction of mistake'
                         : undefined
             ),
             receiptPrintForm: (isPos || invoice.isPos) ? 'Receipt48' : 'InvoiceA4',
@@ -1789,9 +1789,9 @@ export const processInvoiceFiscalizationLEKUKA = async (
             buyerData, creditDebitNote,
             receiptNotes: invoice.notes?.trim() || (
                 receiptType === 'CreditNote'
-                    ? 'Credit note issued via API'
+                    ? 'Correction of mistake'
                     : receiptType === 'DebitNote'
-                        ? 'Debit note issued via API'
+                        ? 'Correction of mistake'
                         : undefined
             ),
             // Spec TaxRoundingType — stored per company, stable per fiscal day.

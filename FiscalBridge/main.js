@@ -8,6 +8,10 @@ try {
   autoUpdater = require('electron-updater').autoUpdater;
   autoUpdater.logger = log;
   autoUpdater.autoDownload = true;
+  autoUpdater.setFeedURL({
+    provider: 'generic',
+    url: 'https://fiscalstack.co.zw/downloads/fiscalbridge/'
+  });
 } catch (e) {
   log.warn('[Updater] electron-updater not available (dev mode):', e.message);
 }

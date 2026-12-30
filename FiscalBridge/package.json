@@ -44,9 +44,8 @@
       ],
       "publish": [
         {
-          "provider": "github",
-          "owner": "emmanuelfore",
-          "repo": "fisczim"
+          "provider": "generic",
+          "url": "https://fiscalstack.co.zw/downloads/fiscalbridge/"
         }
       ]
     },
@@ -57,9 +56,8 @@
       ],
       "publish": [
         {
-          "provider": "github",
-          "owner": "emmanuelfore",
-          "repo": "fisczim"
+          "provider": "generic",
+          "url": "https://fiscalstack.co.zw/downloads/fiscalbridge/"
         }
       ]
     }

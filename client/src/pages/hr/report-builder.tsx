@@ -1,3 +1,13 @@
+import { EmployerHeader, PrintReport } from "./employer";
+import { useBranchContext } from "@/lib/branch-context";
+import {
+  dimensions,
+  emptyFilters,
+  filterRows,
+  invalidRange,
+  type Field,
+  type Filters,
+} from "./report-filters";
 import { useState } from "react";
 import { isHrOnly } from "@/lib/product-scope";
 import { Redirect, useSearch } from "wouter";
@@ -255,6 +265,56 @@ export default function PayrollReportBuilder({
   const [preset, setPreset] = useState(initialPreset);
   const [selected, setSelected] = useState<string[]>(presets[initialPreset]);
   const [search, setSearch] = useState("");
+  const [scope, setScope] = useState({ companyId, filters: emptyFilters });
+  const filters = scope.companyId === companyId ? scope.filters : emptyFilters;
+  const change = (key: keyof Filters, value: string) =>
+    setScope({ companyId, filters: { ...filters, [key]: value } });
+  function clear() {
+    setScope({ companyId, filters: emptyFilters });
+    setSearch("");
+  }
+  const { branches } = useBranchContext();
+  const { data: departments = [] } = useQuery<any[]>({
+    queryKey: [`/api/companies/${companyId}/payroll/departments`],
+    enabled: !!companyId && isHrOnly,
+  });
+  const { data: positions = [] } = useQuery<any[]>({
+    queryKey: [`/api/companies/${companyId}/payroll/positions`],
+    enabled: !!companyId && isHrOnly,
+  });
+  const branchNames = new Map<number, string>(
+    branches.map((b) => [b.id, b.name]),
+  );
+  const groupNames: Record<Field, Map<number, string>> = {
+    branchId: branchNames,
+    departmentId: new Map(departments.map((d) => [d.id, d.name])),
+    positionId: new Map(positions.map((p) => [p.id, p.title])),
+  };
+  const groupLabels: Record<Field, string> = {
+    branchId: "Branch",
+    departmentId: "Department",
+    positionId: "Position",
+  };
+  const groupKeys = Object.keys(groupLabels) as Field[];
+  const available: Column[] = isHrOnly
+    ? [
+        ...columns,
+        ...groupKeys.map((k) => ({
+          key: k,
+          title: groupLabels[k],
+          value: (l: any) =>
+            l.employee?.[k] == null
+              ? "Unassigned"
+              : (groupNames[k].get(l.employee[k]) ?? "#" + l.employee[k]),
+        })),
+        {
+          key: "tinStatus",
+          title: "ZIMRA TIN status",
+          value: (l: any) =>
+            l.employee?.zimraTaxNumber?.trim() ? "Recorded" : "Missing",
+        },
+      ]
+    : columns;
   const {
     data: runs = [],
     isLoading: waiting,
@@ -273,18 +333,38 @@ export default function PayrollReportBuilder({
     enabled: !!companyId && !!runId,
   });
   const visible = selected
-    .map((key) => columns.find((c) => c.key === key)!)
+    .map((key) => available.find((c) => c.key === key)!)
     .filter(Boolean);
-  const lines = (data?.lines ?? []).filter((l: any) =>
-    `${l.employee?.employeeNumber ?? ""} ${l.employee?.firstName ?? ""} ${l.employee?.lastName ?? ""}`
-      .toLowerCase()
-      .includes(search.toLowerCase()),
-  );
+  const source = data?.lines ?? [];
+  const lines = filterRows(source, search, filters);
+  const activeCount =
+    Object.keys(filters).filter(
+      (k) => filters[k as keyof Filters] !== emptyFilters[k as keyof Filters],
+    ).length + Number(!!search.trim());
+  function picker(key: keyof Filters, label: string, options: string[][]) {
+    return (
+      <label className="flex flex-col gap-1 text-sm font-medium" key={key}>
+        {label}
+        <select
+          value={filters[key]}
+          onChange={(e) => change(key, e.target.value)}
+          className="h-10 w-full min-w-0 rounded-md border bg-background px-2 font-normal"
+        >
+          {options.map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
   const page = useListPagination<any>(lines, [
     companyId,
     runId,
     search,
     selected.join(","),
+    JSON.stringify(filters),
   ]);
   const currency = displayCurrency(data?.run?.currency ?? "USD");
   const exportCsv = () => {
@@ -326,6 +406,7 @@ export default function PayrollReportBuilder({
         <h1 className="text-2xl font-bold">
           {title ?? "Payroll report builder"}
         </h1>
+        <EmployerHeader companyId={companyId} />
         {fixed === "ytd" && (
           <p className="text-sm text-muted-foreground">
             All non-reversed runs in the selected tax year and currency,
@@ -356,16 +437,27 @@ export default function PayrollReportBuilder({
                 <label className="mb-1 block text-sm font-medium">
                   Pay run
                 </label>
-                <Select value={runId} onValueChange={setRunId}>
+                <Select
+                  value={runId}
+                  onValueChange={(id) => {
+                    setRunId(id);
+                    clear();
+                  }}
+                >
                   <SelectTrigger>
                     <SelectValue placeholder="Choose a pay run" />
                   </SelectTrigger>
                   <SelectContent>
                     {runs.map((r: any) => (
                       <SelectItem key={r.id} value={String(r.id)}>
-                        {String(r.periodStart).slice(0, 10)} –{" "}
+                        #{r.id} · {String(r.periodStart).slice(0, 10)} –{" "}
                         {String(r.periodEnd).slice(0, 10)} · {r.currency} ·{" "}
-                        {r.status}
+                        {r.runType === "BONUS" ? "Bonus" : "Regular"} ·{" "}
+                        {r.branchId
+                          ? (branchNames.get(r.branchId) ??
+                            "Branch #" + r.branchId)
+                          : "All branches"}{" "}
+                        · {String(r.status).replaceAll("_", " ")}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -414,30 +506,119 @@ export default function PayrollReportBuilder({
                 />
               </div>
             </div>
+            {isHrOnly && data?.run && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-medium">
+                    {lines.length} of {source.length} employees
+                  </span>
+                  <button
+                    className="text-sm font-semibold text-[#702261] dark:text-purple-300 disabled:opacity-50"
+                    type="button"
+                    disabled={!activeCount}
+                    onClick={clear}
+                  >
+                    Reset filters
+                  </button>
+                </div>
+                <details className="rounded-lg border p-3">
+                  <summary className="cursor-pointer text-sm font-medium">
+                    Filters and sorting
+                    {activeCount ? " (" + activeCount + ")" : ""} · Branch,
+                    position, registration and pay
+                  </summary>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    {groupKeys.map((k) =>
+                      picker(k, groupLabels[k], [
+                        ["", "All"],
+                        ...dimensions(source, k, groupNames[k]).map((x) => [
+                          x.id,
+                          x.name,
+                        ]),
+                      ]),
+                    )}
+                    {picker("registration", "Registration", [
+                      ["", "All employees"],
+                      ["either", "Missing either number"],
+                      ["nssa", "Missing NSSA"],
+                      ["tin", "Missing ZIMRA TIN"],
+                      ["both", "Missing both"],
+                      ["complete", "Both recorded"],
+                    ])}
+                    {picker("pay", "Amount to filter", [
+                      ["netSalary", "Net pay"],
+                      ["grossSalary", "Gross pay"],
+                      ["basicSalary", "Basic salary"],
+                      ["totalDeductions", "Total deductions"],
+                      ["paye", "PAYE"],
+                    ])}
+                    {(["min", "max"] as const).map((k) => (
+                      <label key={k} className="text-sm font-medium">
+                        {k === "min" ? "Minimum" : "Maximum"} ({currency})
+                        <Input
+                          className="mt-1"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={filters[k]}
+                          placeholder="No limit"
+                          onChange={(e) => change(k, e.target.value)}
+                        />
+                      </label>
+                    ))}
+                    {picker("sort", "Sort by", [
+                      ["", "Default order"],
+                      ["surname", "Surname"],
+                      ["number", "Employee number"],
+                      ["desc", "Amount ↓"],
+                      ["asc", "Amount ↑"],
+                    ])}
+                  </div>
+                  {invalidRange(filters) && (
+                    <p className="mt-2 text-sm text-red-600" role="alert">
+                      Enter a nonnegative range with the minimum at or below the
+                      maximum.
+                    </p>
+                  )}
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    Amounts come from this pay run. Staff assignments and
+                    registration use current records. Totals and CSV include all
+                    matching pages.
+                  </p>
+                </details>
+              </>
+            )}
             {!fixed && (
               <div>
-                <p className="mb-2 text-sm font-medium">Columns</p>
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                  {columns.map((c) => (
-                    <label
-                      key={c.key}
-                      className="flex items-center gap-2 text-sm"
-                    >
-                      <Checkbox
-                        checked={selected.includes(c.key)}
-                        onCheckedChange={(yes) => {
-                          setPreset("custom");
-                          setSelected((current) =>
-                            yes
-                              ? [...current, c.key]
-                              : current.filter((k) => k !== c.key),
-                          );
-                        }}
-                      />
-                      {c.title}
-                    </label>
-                  ))}
-                </div>
+                <details>
+                  <summary className="cursor-pointer mb-3 text-sm font-medium">
+                    Choose columns ({selected.length})
+                  </summary>
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    {available.map((c) => (
+                      <label
+                        key={c.key}
+                        className="flex items-center gap-2 text-sm"
+                      >
+                        <Checkbox
+                          checked={selected.includes(c.key)}
+                          onCheckedChange={(yes) => {
+                            setPreset("custom");
+                            setSelected((current) =>
+                              yes
+                                ? [...current, c.key]
+                                : current.filter((k) => k !== c.key),
+                            );
+                          }}
+                        />
+                        {c.title}
+                      </label>
+                    ))}
+                  </div>
+                </details>
+                {!selected.length && (
+                  <p role="alert">Select at least one column.</p>
+                )}
               </div>
             )}
           </CardContent>
@@ -469,6 +650,20 @@ export default function PayrollReportBuilder({
               >
                 Export CSV
               </Button>
+              {!!lines.length && !!visible.length && (
+                <PrintReport
+                  companyId={companyId}
+                  title={[
+                    title || "Payroll report",
+                    data.run.periodStart,
+                    data.run.periodEnd,
+                    currency,
+                    data.run.status,
+                  ].join(" · ")}
+                  columns={visible.map((c) => c.title)}
+                  rows={() => lines.map((l) => visible.map((c) => c.value(l)))}
+                />
+              )}
             </CardHeader>
             <CardContent>
               <div

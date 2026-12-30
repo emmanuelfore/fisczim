@@ -1,3 +1,5 @@
+import {EmployerSetup} from "./employer"
+import {PayrollControls} from "./payroll-controls";
 import { useState } from "react";
 import { useSearch } from "wouter";
 import { CalendarDays, Calculator, Briefcase, DollarSign, MinusCircle, Scale, Mail, Landmark, Settings2 } from "lucide-react";
@@ -16,6 +18,11 @@ import { StatutoryTab } from "./statutory-setup";
 import { PayrollEmailSetup } from "./email-setup";
 
 const groups = [
+  { title: "Administration", items: [
+    { id: "employer", label: "Employer & logo",description:"Payroll identity",icon:Briefcase },
+    { id: "numbering", label: "Employee numbers", description: "Staff number sequence", icon: Settings2 },
+    { id: "approvals", label: "Approval policy", description: "Payroll approvals", icon: Settings2 },
+  ] },
   { title: "Payroll operations", items: [
     { id: "calendar", label: "Calendar & pay dates", description: "Frequency, pay day and cut-offs", icon: CalendarDays },
     { id: "pay-grades", label: "Pay grades", description: "Salary bands and structures", icon: Briefcase },
@@ -29,7 +36,7 @@ const groups = [
     { id: "credits", label: "Tax credits & exemptions", description: "Relief applied against tax", icon: Scale },
   ] },
   { title: "Delivery", items: [
-    { id: "bank", label: "Bank export", description: "Payroll payment file layout", icon: Landmark },
+    { id: "bank", label: "Bank templates", description: "Payroll payment file layout", icon: Landmark },
     { id: "email", label: "Payslip email", description: "Sender and delivery credentials", icon: Mail },
   ] },
 ];
@@ -51,6 +58,7 @@ export default function HRSetup() {
       <div className="flex flex-wrap gap-2 px-3 py-3 sm:px-5">{activeGroup.items.map(item => <button key={item.id} type="button" onClick={() => select(item.id)} aria-current={tab === item.id ? "page" : undefined} className={cn("inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold", tab === item.id ? "bg-[#f6edf4] text-[#702261]" : "text-muted-foreground hover:bg-slate-50")}><item.icon className="h-4 w-4" />{item.label}</button>)}</div>
     </nav>
     <main className="min-w-0 rounded-2xl border bg-white p-4 shadow-sm dark:bg-slate-950 sm:p-6">
+        {tab==="employer"&&activeCompany&&<EmployerSetup key={activeCompany.id} companyId={activeCompany.id}/>}
         {tab === "calendar" && <PayrollCalendarTab />}
         {tab === "taxes" && <TaxTablesTab />}
         {tab === "pay-grades" && <PayGradesTab />}
@@ -60,7 +68,8 @@ export default function HRSetup() {
         {tab === "employer-rules" && <StatutoryTab category="EMPLOYER_CONTRIBUTION" />}
         {tab === "credits" && <StatutoryTab category="TAX_CREDIT" />}
         {tab === "email" && <PayrollEmailSetup />}
-        {tab === "bank" && <Card><CardHeader><CardTitle>Bank export format</CardTitle><CardDescription>Configure the columns used for payroll payment files.</CardDescription></CardHeader><CardContent>{activeCompany && <BankExportSettingsModal companyId={activeCompany.id} />}</CardContent></Card>}
+        {activeCompany && ["bank","numbering","approvals"].includes(tab) && <PayrollControls key={tab+activeCompany.id} companyId={activeCompany.id} section={tab}/>}
+        {tab === "bank" && <Card><CardHeader><CardTitle>Company default CSV</CardTitle><CardDescription>Configure the columns used for payroll payment files.</CardDescription></CardHeader><CardContent>{activeCompany && <BankExportSettingsModal companyId={activeCompany.id} />}</CardContent></Card>}
     </main>
   </div></HRLayout>;
 }

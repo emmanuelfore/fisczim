@@ -4347,6 +4347,7 @@ export const employees = pgTable("employees", {
   nationalId: text("national_id").notNull(), // ID number in format: 12-345678X90
   nssaNumber: text("nssa_number"),
   zimraTaxNumber: text("zimra_tax_number"),
+  employeeBpNumber: text("employee_bp_number"),
   
   // Banking details
   bankName: text("bank_name"),
@@ -5041,6 +5042,8 @@ export const payrollAttendanceImports = pgTable("payroll_attendance_imports", {
 // choices each employer makes for itself - a bakery numbers people BAK001, an auditor
 // uses 0001 - so they cannot be constants in the code that generates them.
 export const payrollCompanySettings = pgTable("payroll_company_settings", {
+  allowRunSelfApproval: boolean("allow_run_self_approval").default(false).notNull(),
+  bankTemplates: jsonb("bank_templates").$type<import("./payroll-bank-templates").BankTemplate[]>().default([]).notNull(),
   id: serial("id").primaryKey(),
   companyId: integer("company_id").references(() => companies.id).notNull(),
   // employee_number = prefix + zero-padded counter, e.g. "FS" + 0007.

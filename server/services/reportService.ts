@@ -1,3 +1,5 @@
+import {employerProfile,payrollLogo} from "./payrollEmployer.js"
+import {employerLines} from "../../shared/payroll-employer.js"
 import { generatePayrollSummaryCsv, PayrollCsvRecord } from '../utils/csvHelper.js';
 import { generatePayslipPdf, PayslipData } from '../utils/pdfHelper.js';
 import { storage } from '../storage.js';
@@ -227,8 +229,12 @@ export class ReportService {
       num(runEmployee.pensionEmployer),
     ]) - sumMoney([num(runEmployee.nssaEmployee), num(runEmployee.necEmployee), num(runEmployee.pensionEmployee)]);
 
+    const {employer}=await employerProfile(companyId)
     const payslipData: PayslipData = {
-      companyName: company.name,
+      companyName: employer.name,
+      logo:await payrollLogo(employer.logoUrl),
+      employerInfo:employerLines(employer),
+      employeeBpNumber:employee.employeeBpNumber,
       employeeName: `${employee.firstName} ${employee.lastName}`,
       employeeId: employee.employeeNumber || employee.id.toString(),
       period: period,

@@ -169,7 +169,7 @@ export default function HREmployees() {
   const [statutoryData, setStatutoryData] = useState({
     nationalId: "",
     nssaNumber: "",
-    zimraTaxNumber: ""
+    employeeBpNumber: "", zimraTaxNumber: ""
   });
 
   const [newRecurringItem, setNewRecurringItem] = useState({
@@ -236,6 +236,7 @@ export default function HREmployees() {
       emergencyContactPhone: cleanText(formData.emergencyContactPhone),
       emergencyContactRelation: cleanText(formData.emergencyContactRelation),
       nssaNumber: cleanText(statutoryData.nssaNumber),
+      employeeBpNumber: cleanText(statutoryData.employeeBpNumber),
       zimraTaxNumber: cleanText(statutoryData.zimraTaxNumber),
       contract: {
         contractType: contractData.contractType || "PERMANENT",
@@ -700,6 +701,7 @@ export default function HREmployees() {
       setStatutoryData({
         nationalId: employee.nationalId || "",
         nssaNumber: employee.nssaNumber || "",
+        employeeBpNumber: employee.employeeBpNumber || "",
         zimraTaxNumber: employee.zimraTaxNumber || "",
       });
       const contract = employee.contracts?.[0];
@@ -730,7 +732,7 @@ export default function HREmployees() {
         emergencyContactName: "", emergencyContactPhone: "", emergencyContactRelation: "",
         terminationType: "", terminationReason: ""
       });
-      setStatutoryData({ nationalId: "", nssaNumber: "", zimraTaxNumber: "" });
+      setStatutoryData({ nationalId: "", nssaNumber: "", employeeBpNumber: "", zimraTaxNumber: "" });
       setContractData({
         contractType: "PERMANENT", startDate: new Date().toISOString().slice(0, 10), endDate: "",
         probationEndDate: "",
@@ -1104,6 +1106,7 @@ export default function HREmployees() {
                     <Input id="tax-number" value={statutoryData.zimraTaxNumber} onChange={(e) => setStatutoryData({...statutoryData, zimraTaxNumber: e.target.value})} placeholder="BP Number" aria-describedby="tax-number-help" />
                     <p id="tax-number-help" className="text-xs text-slate-500">Required before P2, P6 or ITF16 reports can be submitted.</p>
                   </div>
+              <div className="space-y-2"><Label>Employee BP number</Label><Input maxLength={32} value={statutoryData.employeeBpNumber} onChange={e=>setStatutoryData({...statutoryData,employeeBpNumber:e.target.value})}/></div>
                 </div>
                 {selectedEmployeeId && (
                   <div className="border-t border-slate-200 dark:border-slate-700 pt-4 mt-4">
@@ -1709,6 +1712,7 @@ export default function HREmployees() {
                 <Label>{fa.authorityShortName} Tax Number</Label>
                 <Input value={statutoryData.zimraTaxNumber} onChange={(e) => setStatutoryData({...statutoryData, zimraTaxNumber: e.target.value})} placeholder="e.g. 020000000" />
               </div>
+              <div className="space-y-2"><Label>Employee BP number</Label><Input maxLength={32} value={statutoryData.employeeBpNumber} onChange={e=>setStatutoryData({...statutoryData,employeeBpNumber:e.target.value})}/></div>
               <div className="space-y-2">
                 <Label>NSSA Number</Label>
                 <Input value={statutoryData.nssaNumber} onChange={(e) => setStatutoryData({...statutoryData, nssaNumber: e.target.value})} />

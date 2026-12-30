@@ -1,3 +1,6 @@
+import {useEmployer, EmployerHeader} from "./employer"
+import {employerLines} from "@shared/payroll-employer"
+import {BankExportDialog} from "./bank-export-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, Link } from "wouter";
 import { HRLayout } from "@/pages/hr/layout";
@@ -43,6 +46,9 @@ export default function HRPayslips() {
   const { runId } = useParams();
   const { activeCompany: company } = useActiveCompany();
   const companyId = company?.id;
+  const [bankOpen,setBankOpen]=useState(false);
+  const [selected,select]=useState<number[]>([]);
+  const employer=useEmployer(companyId).data?.employer;
   const fa = useFiscalAuthority();
 
   const { data, isLoading } = useQuery<any>({
@@ -95,6 +101,7 @@ export default function HRPayslips() {
   }
 
   const { run, payslips } = data;
+  const batch=payslips.filter((p:any)=>selected.includes(p.runData.id));
 
   const jurisdiction = jurisdictionForCountry(company?.country);
   const levies = (ruleCode: string) => jurisdictionLevies(jurisdiction, ruleCode);
@@ -139,7 +146,7 @@ export default function HRPayslips() {
   const totalTaxes = fromCents(payslips.reduce((acc: number, p: any) => acc + cents(taxesOf(p)), 0));
 
   // The server refuses a bank file for anything else; the button says so first.
-  const isPayable = ["APPROVED", "LOCKED"].includes(run.status);
+  const isPayable = ["APPROVED", "LOCKED","PENDING_GL"].includes(run.status);
 
   const buildPayslipHtml = (p: any) => {
     const money = (value: unknown) => escapeHtml(runMoney(value));
@@ -151,9 +158,11 @@ export default function HRPayslips() {
     return `
       <div class="payslip">
         <div class="header">
+          ${employer?.logoUrl ? '<img style="max-width:140px;max-height:54px" alt="" src="'+escapeHtml(employer.logoUrl)+'">' : ""}
           <h1 class="title">PAYSLIP</h1>
-          <p class="company">${escapeHtml(company?.name || "Company Name")}</p>
-          <p class="company">${escapeHtml(format(new Date(run.periodStart), "MMMM yyyy"))}</p>
+          <p class="company">${escapeHtml(employer?.name || company?.name || "Company Name")}</p>
+          ${employer?employerLines(employer).map(line=>'<div style="font-size:11px;margin-top:3px">'+escapeHtml(line)+'</div>').join(""):""}
+          <p class="company">${escapeHtml(run.periodStart)} – ${escapeHtml(run.periodEnd)}</p>
         </div>
 
         <div class="grid">
@@ -171,6 +180,7 @@ export default function HRPayslips() {
           </div>
         </div>
 
+        <div style="font-size:11px;margin-bottom:8px">${escapeHtml([p.employee.employeeBpNumber&&"Employee BP "+p.employee.employeeBpNumber,p.employee.zimraTaxNumber&&"Employee TIN "+p.employee.zimraTaxNumber,p.employee.nssaNumber&&"Employee NSSA "+p.employee.nssaNumber].filter(Boolean).join(" | "))}</div>
         <table>
           <thead>
             <tr>
@@ -275,8 +285,9 @@ export default function HRPayslips() {
   };
 
   const printHtml = (innerHtml: string, title: string) => {
+    if(!employer)return toast({title:"Employer details unavailable. Reload and try again.",variant:"destructive"});
     const printWindow = window.open('', '_blank');
-    if (!printWindow) return;
+if (!printWindow) {toast({title:"Allow pop-ups to print payslips",variant:"destructive"});return;}
 
     const html = `
       <html>
@@ -311,7 +322,16 @@ export default function HRPayslips() {
             .sig { flex: 1; }
             .sig-line { border-bottom: 1px solid #475569; height: 32px; }
             .sig-label { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 6px; }
-            @media print { body { padding: 0; } }
+@page{size:A4 portrait;margin:10mm}
+body{margin:0;padding:0;width:189mm;font-size:10pt;line-height:1.2;overflow-wrap:anywhere}
+.payslip{margin:0;break-inside:avoid;display:flow-root}
+.header,.grid,table{margin-bottom:12px}
+.header{padding-bottom:8px}.title{font-size:18px;margin-bottom:4px}.company{font-size:15px}
+.label,.sig-label,th{font-size:10px}
+.value,.total-row,.ytd .value{font-size:13px;margin-bottom:6px}
+td,th{padding:4px 6px}.net-pay{font-size:16px;padding:8px;margin:6px 0}
+.ytd,.tax-table,.signoff{margin-top:10px}.ytd{padding:8px}.sig-line{height:22px}
+
           </style>
         </head>
         <body>
@@ -322,9 +342,12 @@ export default function HRPayslips() {
 
     printWindow.document.write(html);
     printWindow.document.close();
-    setTimeout(() => {
+    Promise.all(Array.from(printWindow.document.images,img=>img.decode().catch(()=>null))).then(() => {
+      printWindow.document.querySelectorAll<HTMLElement>(".payslip").forEach(slip=>{
+        if(slip.offsetHeight>1010) slip.style.zoom=String(1010/slip.offsetHeight)
+      })
       printWindow.print();
-    }, 500);
+    });
   };
 
   const handlePrint = (p: any) => {
@@ -363,6 +386,7 @@ export default function HRPayslips() {
   return (
     <HRLayout>
       <div className="space-y-6">
+        <EmployerHeader companyId={companyId}/>
         <div className="flex items-center gap-4">
           <Link href="/hr/payroll">
             <Button variant="outline" size="icon" className="h-9 w-9">
@@ -377,14 +401,15 @@ export default function HRPayslips() {
               Period: {format(new Date(run.periodStart), 'MMM d, yyyy')} - {format(new Date(run.periodEnd), 'MMM d, yyyy')}
             </p>
           </div>
-          <div className="ml-auto flex items-center gap-2">
+<div className="ml-auto flex flex-wrap items-center gap-2">
+{batch.length>0&&<Button variant="outline" onClick={()=>printHtml(batch.map(buildPayslipHtml).join(""),"Selected payslips")}>Print selected ({batch.length})</Button>}
             <Button
               variant="outline"
               onClick={printAll}
               disabled={!payslips?.length}
             >
               <Printer className="mr-2 h-4 w-4" />
-              Print All
+Print all ({payslips.length})
             </Button>
             <Button
               variant="outline"
@@ -413,26 +438,8 @@ export default function HRPayslips() {
               <Download className="mr-2 h-4 w-4" />
               Summary CSV
             </Button>
-            <Button
-              onClick={() => {
-                downloadExcel(`/api/companies/${companyId}/payroll/runs/${runId}/bank-export`, `bank_export_${runId}.csv`);
-              }}
-              disabled={!isPayable}
-              title={isPayable ? "Download the payment file for the bank" : "Approve or lock the run before exporting a payment file"}
-              className="bg-blue-600 hover:bg-blue-700 text-white"
-            >
-              <Download className="mr-2 h-4 w-4" />
-              Export Custom CSV
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => downloadExcel(`/api/companies/${companyId}/payroll/runs/${runId}/bank-export?format=NEDBANK_ZW`, `nedbank_payroll_${runId}.csv`)}
-              disabled={!isPayable}
-              title="Published Nedbank Zimbabwe bulk CSV layout; confirm your bank's current upload settings"
-            >
-              <Download className="mr-2 h-4 w-4" />
-              Nedbank CSV
-            </Button>
+<Button onClick={()=>setBankOpen(true)} disabled={!isPayable} title={isPayable?"Choose a bank layout":"Approval required"}>Bank file…</Button>
+{bankOpen&&companyId&&<BankExportDialog companyId={companyId} run={run.id} onClose={()=>setBankOpen(false)}/>}
           </div>
         </div>
 
@@ -505,7 +512,7 @@ export default function HRPayslips() {
             <Table>
               <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
                 <TableRow>
-                  <TableHead className="w-[40px]"></TableHead>
+<TableHead><input type="checkbox" aria-label="Select all payslips" checked={!!batch.length&&batch.length===payslips.length} onChange={e=>select(e.target.checked?payslips.map((p:any)=>p.runData.id):[])}/></TableHead>
                   <TableHead>Employee</TableHead>
                   <TableHead>Role</TableHead>
                   <TableHead className="text-right">Gross Pay</TableHead>
@@ -522,7 +529,7 @@ export default function HRPayslips() {
                       className={`cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/50 ${expandedId === p.runData.id ? 'bg-blue-50/30 dark:bg-blue-900/10' : ''}`}
                       onClick={() => setExpandedId(expandedId === p.runData.id ? null : p.runData.id)}
                     >
-                      <TableCell>
+<TableCell><input type="checkbox" aria-label={"Select payslip for "+p.employee.firstName+" "+p.employee.lastName} checked={selected.includes(p.runData.id)} onClick={e=>e.stopPropagation()} onChange={e=>select(e.target.checked?[...selected,p.runData.id]:selected.filter(id=>id!==p.runData.id))}/>
                         {expandedId === p.runData.id ? (
                           <ChevronDown className="h-4 w-4 text-slate-500" />
                         ) : (

@@ -20,6 +20,7 @@ npm install
 
 # Apply the idempotent branch currency migration before starting new code.
 npx tsx scripts/apply-branch-base-currency.ts
+npx tsx scripts/apply-payroll-controls.ts
 
 # 3. Detect Brand
 BRAND=$1

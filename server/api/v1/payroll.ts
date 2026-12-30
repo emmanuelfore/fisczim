@@ -1,3 +1,6 @@
+import {employerSchema,resolveEmployer} from "../../../shared/payroll-employer.js"
+import {employerProfile} from "../../services/payrollEmployer.js"
+import { bankTemplates, paymentFile } from "../../../shared/payroll-bank-templates.js";
 import { Router } from "express";
 import { z } from "zod";
 import { parse } from "csv-parse/sync";
@@ -98,51 +101,28 @@ async function safeNotifyRun(
   }
 }
 
-/**
- * Payroll preparation and payroll approval must be performed by different
- * people. The run table has no preparer column, so use the durable audit trail
- * written when the run was created/submitted. If the submitter cannot be
- * determined from the audit trail, record the gap rather than silently
- * pretending the control passed.
- */
+// Require a submitted run and check every preparer against the company's approval policy.
 async function assertPayrollRunNotSelfPrepared(
   companyId: number,
   runId: number,
   approverId?: string | null,
 ) {
-  if (!approverId) return;
-  const [lastPreparation] = await db
-    .select({ userId: auditLogs.userId, action: auditLogs.action })
-    .from(auditLogs)
-    .where(and(
-      eq(auditLogs.companyId, companyId),
-      eq(auditLogs.entityType, "payroll_runs"),
+  if (!approverId) throw new PayrollHttpError(403, "A named approver is required.", "APPROVER_REQUIRED");
+  const evidence = await db.select({ userId: auditLogs.userId, action: auditLogs.action })
+    .from(auditLogs).where(and(
+      eq(auditLogs.companyId, companyId), eq(auditLogs.entityType, "payroll_runs"),
       eq(auditLogs.entityId, String(runId)),
       inArray(auditLogs.action, ["PAYROLL_RUN_CREATED", "PAYROLL_RUN_SUBMITTED"]),
-      isNotNull(auditLogs.userId),
-    ))
-    .orderBy(desc(auditLogs.id))
-    .limit(1);
-
-  if (!lastPreparation) {
-    await logAction(companyId, approverId, "PAYROLL_SOD_EVIDENCE_MISSING", "payroll_runs", String(runId), {
-      approverId,
-      reason: "No preparation or submission audit entry was found for this run",
-    });
-    return;
+      isNotNull(auditLogs.userId)
+    ));
+  if (!evidence.some(e => e.action === "PAYROLL_RUN_SUBMITTED")) {
+    throw new PayrollHttpError(409, "Submission history is missing. Review the payroll audit trail.", "PAYROLL_SOD_EVIDENCE_MISSING");
   }
-
-  if (lastPreparation.userId === approverId) {
-    await logAction(companyId, approverId, "PAYROLL_SELF_APPROVAL_BLOCKED", "payroll_runs", String(runId), {
-      approverId,
-      preparationAction: lastPreparation.action,
-    });
-    throw new PayrollHttpError(
-      409,
-      "Segregation of duties: the person who prepared or submitted a payroll run cannot approve it.",
-      "PAYROLL_SELF_APPROVAL_BLOCKED",
-    );
-  }
+  if (!evidence.some(e => e.userId === approverId)) return false;
+  const settings = await loadPayrollSettings(companyId);
+  if (settings.allowRunSelfApproval === true) return true;
+  await logAction(companyId, approverId, "PAYROLL_SELF_APPROVAL_BLOCKED", "payroll_runs", String(runId), { approverId });
+  throw new PayrollHttpError(409, "A different payroll approver must approve this run.", "PAYROLL_SELF_APPROVAL_BLOCKED");
 }
 
 /**
@@ -1288,6 +1268,8 @@ function summarizeValidation(issues: any[]) {
  */
 async function loadFinalizedReport(companyId: number, periodStart: string, periodEnd: string, reportType: string, currency?: string, onlyEmployeeId?: number | null) {
   const [company] = await db.select().from(companies).where(eq(companies.id, companyId));
+  const [profileRow]=await db.select({profile:payrollCompanySettings.statutoryProfile}).from(payrollCompanySettings).where(eq(payrollCompanySettings.companyId,companyId)).limit(1)
+  if(company && profileRow?.profile)Object.assign(company,resolveEmployer(company,profileRow.profile))
   let { runs, lines } = await loadReportRuns(companyId, periodStart, periodEnd, currency);
   if (onlyEmployeeId) {
     lines = lines.filter(({ line }: any) => line.employeeId === onlyEmployeeId);
@@ -1468,6 +1450,8 @@ function buildStatutoryReportData(reportType: string, company: any, runs: any[],
       tradingName: company?.tradingName,
       tin: company?.tin,
       bpNumber: company?.bpNumber,
+      nssaEmployerNumber:company?.nssaEmployerNumber,
+      address:company?.address, phone:company?.phone,
       email: company?.email,
     },
     periodStart,
@@ -1962,6 +1946,7 @@ router.post("/employees", requirePayrollWrite, async (req, res) => {
     nationalId: z.string().trim().min(1, "National ID is required"),
     nssaNumber: optText,
     zimraTaxNumber: optText,
+    employeeBpNumber: z.string().trim().max(32).nullish(),
     branchId: optBranchId,
     departmentId: optIntId,
     positionId: optIntId,
@@ -2489,7 +2474,7 @@ router.put("/employees/:id", requirePayrollWrite, async (req, res) => {
     const ALLOWED = [
       "title", "firstName", "lastName", "dateOfBirth", "gender", "maritalStatus",
       "email", "phone", "physicalAddress", "postalAddress",
-      "nationalId", "nssaNumber", "zimraTaxNumber",
+      "nationalId", "nssaNumber", "zimraTaxNumber", "employeeBpNumber",
       "bankName", "bankBranch", "bankAccountNumber", "ecocashNumber",
       "emergencyContactName", "emergencyContactPhone",
       "nextOfKinName", "nextOfKinRelationship", "nextOfKinPhone", "nextOfKinAddress",
@@ -2500,6 +2485,7 @@ router.put("/employees/:id", requirePayrollWrite, async (req, res) => {
     // employee fields (legacy HR form). Collect them instead of dropping.
     const CONTRACT_KEYS = ["contractType", "baseSalary", "currency", "usdPercentage", "zigPercentage", "payFrequency", "payGradeId", "necSectorId", "startDate", "endDate", "probationEndDate"];
     const rawBody = (req.body || {}) as Record<string, any>;
+    if(rawBody.employeeBpNumber!=null && (typeof rawBody.employeeBpNumber!=="string"||rawBody.employeeBpNumber.length>32)) return res.status(400).json({message:"Invalid employee BP number"})
     const nestedContract = (rawBody.contract && typeof rawBody.contract === "object" ? rawBody.contract : null) as Record<string, any> | null;
     const flatContract: Record<string, any> = {};
     for (const k of CONTRACT_KEYS) {
@@ -4726,7 +4712,14 @@ router.get("/runs", async (req, res) => {
     const results = await db.select().from(payrollRuns)
       .where(eq(payrollRuns.companyId, companyId))
       .orderBy(desc(payrollRuns.periodEnd));
-    res.json(results);
+    const pending = results.filter(r=>r.status==="PENDING_APPROVAL").map(r=>String(r.id));
+    const mine = pending.length ? await db.select({id:auditLogs.entityId}).from(auditLogs).where(and(
+      eq(auditLogs.companyId,companyId),eq(auditLogs.entityType,"payroll_runs"),
+      eq(auditLogs.userId,(req as any).user.id),inArray(auditLogs.entityId,pending),
+      inArray(auditLogs.action,["PAYROLL_RUN_CREATED","PAYROLL_RUN_SUBMITTED"]))) : [];
+    const prepared=new Set(mine.map(x=>x.id));
+    res.json(results.map(r=>({...r,preparedByMe:prepared.has(String(r.id))})));
+
   } catch (err: any) {
     respondPayrollError(res, err);
   }
@@ -5848,7 +5841,7 @@ router.post("/runs/:id/submit-for-approval", requirePayrollWrite, async (req, re
 
     const [updated] = await db.update(payrollRuns)
       .set({ status: "PENDING_APPROVAL", updatedAt: new Date() })
-      .where(and(eq(payrollRuns.id, runId), inArray(payrollRuns.status, ["DRAFT", "PENDING_APPROVAL"])))
+      .where(and(eq(payrollRuns.id, runId), eq(payrollRuns.status, "DRAFT")))
       .returning();
     if (!updated) {
       return res.status(409).json({ error: "RUN_STATE_CHANGED", message: "The payroll run changed state. Reload the list and try again." });
@@ -5879,7 +5872,8 @@ router.post("/runs/:id/approve", requirePayrollApproval, async (req, res) => {
     if (run.status === "APPROVED") return res.status(409).json({ error: "RUN_APPROVED", message: "Payroll run is already approved" });
     if (run.status === "REVERSED") return res.status(409).json({ error: "RUN_REVERSED", message: "A reversed payroll run cannot be approved. Create a replacement run." });
 
-    await assertPayrollRunNotSelfPrepared(companyId, runId, userId);
+    if (run.status !== "PENDING_APPROVAL") return res.status(409).json({error:"NOT_SUBMITTED", message:"Submit payroll before approval."});
+    const selfApproved = await assertPayrollRunNotSelfPrepared(companyId, runId, userId);
 
     const [updated] = await db.update(payrollRuns)
       .set({
@@ -5890,7 +5884,7 @@ router.post("/runs/:id/approve", requirePayrollApproval, async (req, res) => {
       })
       .where(and(
         eq(payrollRuns.id, runId),
-        inArray(payrollRuns.status, ["DRAFT", "PENDING_APPROVAL"]),
+        eq(payrollRuns.status, "PENDING_APPROVAL"),
         eq(payrollRuns.companyId, companyId)
       ))
       .returning();
@@ -5899,6 +5893,7 @@ router.post("/runs/:id/approve", requirePayrollApproval, async (req, res) => {
     }
 
     await auditPayroll(req, "PAYROLL_RUN_APPROVED", "payroll_runs", runId, {
+      selfApproved,
       periodStart: updated.periodStart,
       periodEnd: updated.periodEnd,
       totalNet: updated.totalNet,
@@ -6310,6 +6305,8 @@ router.post("/attendance/imports", requirePayrollWrite, async (req, res) => {
  * Zimbabwe has to be able to show on request.
  */
 const PAYROLL_SETTINGS_FALLBACK = {
+  allowRunSelfApproval: false,
+  bankTemplates: [] as import("../../../shared/payroll-bank-templates").BankTemplate[],
   staffNumberPrefix: "",
   staffNumberDigits: 4,
   staffNumberNext: 1,
@@ -6328,6 +6325,8 @@ async function loadPayrollSettings(companyId: number) {
   if (!row) return { ...PAYROLL_SETTINGS_FALLBACK, configured: false };
   return {
     configured: true,
+    allowRunSelfApproval: row.allowRunSelfApproval === true,
+    bankTemplates: row.bankTemplates ?? [],
     staffNumberPrefix: row.staffNumberPrefix ?? "",
     staffNumberDigits: Number(row.staffNumberDigits) || PAYROLL_SETTINGS_FALLBACK.staffNumberDigits,
     staffNumberNext: Number(row.staffNumberNext) || 1,
@@ -6342,12 +6341,39 @@ async function loadPayrollSettings(companyId: number) {
   };
 }
 
+router.get("/employer",async(req,res)=>{
+ try{
+ const data=await employerProfile(getTargetCompanyId(req))
+ const canEdit=["owner","admin"].includes((req as any).payrollRole)
+ res.json(canEdit?{...data,canEdit}:{employer:data.employer,canEdit})
+ }catch(e){respondPayrollError(res,e)}
+})
+router.patch("/employer",requirePayrollApproval,async(req,res)=>{
+ try{
+ if(!["owner","admin"].includes((req as any).payrollRole))return res.status(403).json({message:"Company administrator required"})
+ const companyId=getTargetCompanyId(req)
+ const parsed=employerSchema.safeParse(req.body)
+ if(!parsed.success)return res.status(400).json({message:parsed.error.issues[0].path.join(".")+" - "+parsed.error.issues[0].message})
+ const statutoryProfile=parsed.data
+ if(statutoryProfile.logoUrl){
+ const bytes=Buffer.from(statutoryProfile.logoUrl.split(",")[1],"base64")
+ if(bytes.length<33||bytes.readUInt32BE(16)>640||bytes.readUInt32BE(20)>320)return res.status(400).json({message:"Invalid logo dimensions"})
+ const {PDFDocument}=await import("pdf-lib")
+ try{await (await PDFDocument.create()).embedPng(bytes)}catch{return res.status(400).json({message:"Invalid logo"})}
+ }
+ const [row]=await db.insert(payrollCompanySettings).values({companyId,statutoryProfile}).onConflictDoUpdate({target:payrollCompanySettings.companyId,set:{statutoryProfile,updatedAt:new Date()}}).returning()
+ await auditPayroll(req,"PAYROLL_EMPLOYER_UPDATED","payroll_company_settings",row.id,{fields:Object.keys(statutoryProfile).filter(k=>!!(statutoryProfile as any)[k])})
+ res.json({success:true})
+ }catch(e){respondPayrollError(res,e)}
+})
+
 router.get("/settings", async (req, res) => {
   try {
     const companyId = getTargetCompanyId(req);
     const settings = await loadPayrollSettings(companyId);
     res.json({
       ...settings,
+      canSetApprovalPolicy: ["owner","admin"].includes((req as any).payrollRole),
       documentTypes: EMPLOYEE_DOCUMENT_TYPES,
       payFrequencies: PAY_FREQUENCIES,
       currentPeriod: currentPayPeriod(settings),
@@ -6361,6 +6387,8 @@ router.get("/settings", async (req, res) => {
 // settings decision rather than a data-entry one, so it needs payroll approval.
 router.patch("/settings", requirePayrollApproval, async (req, res) => {
   const schema = z.object({
+    allowRunSelfApproval: z.boolean().optional(),
+    bankTemplates: bankTemplates.optional(),
     staffNumberPrefix: z.string().trim().max(8).regex(/^[A-Za-z0-9\-/]*$/, "Use only letters, numbers, hyphens or slashes").optional(),
     staffNumberDigits: z.coerce.number().int().min(1).max(12).optional(),
     staffNumberNext: z.coerce.number().int().min(1).max(999_999_999).optional(),
@@ -6386,8 +6414,13 @@ router.patch("/settings", requirePayrollApproval, async (req, res) => {
 
   try {
     const companyId = getTargetCompanyId(req);
+    if (parsed.data.allowRunSelfApproval !== undefined && !["owner","admin"].includes((req as any).payrollRole)) {
+      return res.status(403).json({message:"Only an owner or administrator with payroll approval access can change this policy."});
+    }
     const current = await loadPayrollSettings(companyId);
     const values = {
+      ...(parsed.data.allowRunSelfApproval !== undefined ? {allowRunSelfApproval:parsed.data.allowRunSelfApproval}:{}),
+      ...(parsed.data.bankTemplates !== undefined ? {bankTemplates:parsed.data.bankTemplates}:{}),
       staffNumberPrefix: (parsed.data.staffNumberPrefix ?? current.staffNumberPrefix).toUpperCase(),
       staffNumberDigits: parsed.data.staffNumberDigits ?? current.staffNumberDigits,
       staffNumberNext: parsed.data.staffNumberNext ?? current.staffNumberNext,
@@ -6415,10 +6448,15 @@ router.patch("/settings", requirePayrollApproval, async (req, res) => {
 
     const [row] = await db.insert(payrollCompanySettings)
       .values({ ...values, companyId })
-      .onConflictDoUpdate({ target: payrollCompanySettings.companyId, set: values })
+      .onConflictDoUpdate({ target: payrollCompanySettings.companyId, set: {
+        ...Object.fromEntries(Object.entries(values).filter(([k])=>k in parsed.data)), updatedAt: values.updatedAt,
+      } })
       .returning();
 
     await auditPayroll(req, "PAYROLL_SETTINGS_UPDATED", "payroll_company_settings", row.id, {
+      previousSelfApproval: current.allowRunSelfApproval,
+      allowRunSelfApproval: row.allowRunSelfApproval,
+      templateIds: row.bankTemplates?.map(t=>t.id),
       staffNumberPrefix: row.staffNumberPrefix,
       staffNumberDigits: row.staffNumberDigits,
       staffNumberNext: row.staffNumberNext,
@@ -7483,7 +7521,7 @@ router.get("/runs/:runId/bank-export", async (req, res) => {
 
     // A bank file is a payment instruction, so a run that has not been approved -
     // or one that has since been reversed - must never leave the building as one.
-    if (run.status === "DRAFT" || run.status === "PENDING_APPROVAL" || run.status === "REVERSED") {
+    if (!["APPROVED", "LOCKED", "PENDING_GL"].includes(run.status)) {
       return res.status(422).json({
         error: "RUN_NOT_PAYABLE",
         message: `Only an approved or locked run can be exported for payment. This run is ${run.status}.`,
@@ -7499,6 +7537,18 @@ router.get("/runs/:runId/bank-export", async (req, res) => {
       .where(eq(payrollRunEmployees.payrollRunId, runId))
       .orderBy(employees.firstName);
 
+    if (req.query.template !== undefined) {
+      const settings = await loadPayrollSettings(companyId);
+      const template = settings.bankTemplates.find(t=>t.id===req.query.template);
+      if (!template) return res.status(404).json({message:"Bank template no longer exists."});
+      try {
+        const csv = paymentFile(template,run,records);
+        res.setHeader("Content-Disposition", `attachment; filename="payroll_${runId}_${template.id}.csv"`);
+        return res.type("text/csv").send(csv);
+      } catch(err:any) {
+        return res.status(422).json({error:"BANK_FILE_VALIDATION",message:err.message});
+      }
+    }
     const bankFormat = String(req.query.format || "CUSTOM").toUpperCase();
     if (!["CUSTOM", "NEDBANK_ZW"].includes(bankFormat)) {
       return res.status(400).json({ error: "UNKNOWN_BANK_FORMAT", message: "Choose a supported bank export format." });

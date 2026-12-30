@@ -579,6 +579,21 @@ describe("a pay period is a real date range, in the currency the market pays", (
 });
 
 describe("payroll approval segregation", () => {
+  test.each([
+    ["DRAFT","other",false,409],
+    ["PENDING_APPROVAL","",true,409],
+    ["PENDING_APPROVAL","other",false,200],
+    ["PENDING_APPROVAL","user-1",true,200],
+  ] as const)("approval %s submitted by %s with self approval %s",async (status,userId,allowRunSelfApproval,expected)=>{
+    const run={id:40,companyId:12,status,currency:"USD",runType:"REGULAR",periodStart:"2025-09-01",periodEnd:"2025-09-30"}
+    script("payroll_runs",[run],[{...run,status:"APPROVED"}])
+    script("audit_logs",userId?[{userId,action:"PAYROLL_RUN_SUBMITTED"}]:[])
+    script("payroll_company_settings",[{allowRunSelfApproval}])
+    const result=await call("POST","/api/companies/12/payroll/runs/40/approve")
+    expect(result.status).toBe(expected)
+    expect(state.writes.filter(w=>w.table==="payroll_runs")).toHaveLength(expected===200?1:0)
+  })
+
   test("the preparer cannot approve the same payroll run", async () => {
     script("payroll_runs", [{
       id: 40,
@@ -786,6 +801,21 @@ describe("payslip adjustments", () => {
 // people sitting in it. All three are policy edges the UI cannot police by itself.
 
 describe("payroll settings", () => {
+  test("ordinary approvers cannot enable self approval or change employer details",async()=>{
+    for(const route of ["settings","employer"]){
+      const res=await call("PATCH","/api/companies/12/payroll/"+route,{allowRunSelfApproval:true})
+      expect(res.status).toBe(403)
+    }
+    expect(state.writes).toHaveLength(0)
+  })
+  test("an administrator can save a payroll-only employer profile",async()=>{
+    state.user.isSuperAdmin=true
+    script("payroll_company_settings",[{id:10,companyId:12}])
+    const res=await call("PATCH","/api/companies/12/payroll/employer",{name:"Test",bpNumber:"00011",nssaEmployerNumber:"N-123",tin:"",address:"",email:"",phone:"",logoUrl:""})
+    expect(res.status).toBe(200)
+    expect(state.writes.some(w=>w.table==="payroll_company_settings")).toBe(true)
+    expect(state.writes.some(w=>w.table==="companies")).toBe(false)
+  })
   test("refuses a document type the product does not track and writes nothing", async () => {
     script("payroll_company_settings", []);
     const res = await call("PATCH", "/api/companies/12/payroll/settings", {

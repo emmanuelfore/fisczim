@@ -1,3 +1,4 @@
+import {BankExportDialog} from "./bank-export-dialog";
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
@@ -74,6 +75,7 @@ export default function HRPayrollRuns() {
   const { user } = useAuth();
   const { activeCompanyId, activeCompany } = useActiveCompany(!!user, user?.id ?? null);
   const companyId = activeCompanyId ?? null;
+  const [bankRun,setBankRun]=useState<number|null>(null);
   // Which currencies a run can be paid in is the company's jurisdiction, not a
   // list baked into this page - the server rejects anything else.
   const jurisdiction = jurisdictionForCountry(activeCompany?.country);
@@ -189,7 +191,7 @@ export default function HRPayrollRuns() {
       queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/payroll/runs`] });
       queryClient.invalidateQueries({ queryKey: ["pending-payroll-runs", companyId] });
       queryClient.invalidateQueries({ queryKey: ["payroll-notifications", companyId] });
-      toast({ title: "Run Locked", description: "Payroll run locked and journal draft generated." });
+      toast({ title: "Lock requested", description: "Post the draft in Accounting to finish locking payroll." });
     },
     onError: (error: any) => {
       toast({ title: "Locking Failed", description: error.message, variant: "destructive" });
@@ -205,7 +207,7 @@ export default function HRPayrollRuns() {
       queryClient.invalidateQueries({ queryKey: [`/api/companies/${companyId}/payroll/runs`] });
       queryClient.invalidateQueries({ queryKey: ["pending-payroll-runs", companyId] });
       queryClient.invalidateQueries({ queryKey: ["payroll-notifications", companyId] });
-      toast({ title: "Run Reversed", description: data.message || "Run reversed and reversing journal posted." });
+      toast({ title: "Reversal requested", description: data.message || "Check Accounting for the reversal journal." });
     },
     onError: (error: any) => {
       toast({ title: "Reversal Failed", description: error.message, variant: "destructive" });
@@ -454,11 +456,11 @@ export default function HRPayrollRuns() {
                 <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
                   <TableRow className="hover:bg-transparent">
                     <TableHead>Period</TableHead>
-                    <TableHead>Currency</TableHead>
+<TableHead className="hidden md:table-cell">Currency</TableHead>
                     <TableHead className="text-right">Total Net</TableHead>
-                    <TableHead className="text-right">Deductions</TableHead>
+                    <TableHead className="hidden md:table-cell text-right">Deductions</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+<TableHead className="sticky right-0 bg-background text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -481,7 +483,7 @@ export default function HRPayrollRuns() {
                         <TableCell className="font-medium text-slate-900 dark:text-slate-100">
                           {format(new Date(run.periodStart), "MMM d")} - {format(new Date(run.periodEnd), "MMM d, yyyy")}
                         </TableCell>
-                        <TableCell>
+<TableCell className="hidden md:table-cell">
                           <Badge variant="outline" className="text-xs font-mono">
                             {run.currency}
                           </Badge>
@@ -494,7 +496,7 @@ export default function HRPayrollRuns() {
                         <TableCell className="text-right font-medium text-emerald-600 dark:text-emerald-400">
                           {money(run.totalNet, run.currency)}
                         </TableCell>
-                        <TableCell className="text-right text-rose-600 dark:text-rose-400 text-sm">
+                        <TableCell className="hidden md:table-cell text-right text-rose-600 dark:text-rose-400 text-sm">
                           {money(run.totalDeductions, run.currency)}
                         </TableCell>
                         <TableCell>
@@ -513,50 +515,17 @@ export default function HRPayrollRuns() {
                             {run.status === "PENDING_APPROVAL" && <Clock className="h-3 w-3 mr-1" />}
                             {run.status === "DRAFT" && <PlayCircle className="h-3 w-3 mr-1" />}
                             {run.status === "REVERSED" && <XCircle className="h-3 w-3 mr-1" />}
-                            {run.status}
+{run.status==="PENDING_APPROVAL"?"Awaiting approval":run.status==="PENDING_GL"?"Awaiting GL posting":run.status==="PENDING_GL_REVERSAL"?"Awaiting reversal":run.status}
                           </Badge>
                         </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end gap-2">
-                            <Link href={`/hr/payroll/${run.id}/payslips`}>
-                              <Button variant="ghost" size="sm" className="text-emerald-600 dark:text-emerald-400">
-                                Payslips
-                              </Button>
-                            </Link>
-                            <Link href={`/hr/payroll/${run.id}/report`}>
-                              <Button variant="ghost" size="sm" className="text-purple-600 dark:text-purple-400">
-                                Report
-                              </Button>
-                            </Link>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="text-blue-600 dark:text-blue-400"
-                              disabled={!["APPROVED", "LOCKED"].includes(run.status)}
-                              title={["APPROVED", "LOCKED"].includes(run.status)
-                                ? "Payment file for the bank"
-                                : `Approve or lock the run before exporting a payment file (this run is ${run.status})`}
-                              onClick={() => downloadExcel(`/api/companies/${companyId}/payroll/runs/${run.id}/bank-export`, `bank_export_${run.id}.csv`)}
-                            >
-                              Export Custom CSV
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              disabled={!["APPROVED", "LOCKED"].includes(run.status)}
-                              title="Nedbank Zimbabwe bulk CSV: published seven-column layout; confirm your bank's current upload settings"
-                              onClick={() => downloadExcel(`/api/companies/${companyId}/payroll/runs/${run.id}/bank-export?format=NEDBANK_ZW`, `nedbank_payroll_${run.id}.csv`)}
-                            >
-                              Nedbank CSV
-                            </Button>
-                            {(canRunPayroll || canApprovePayroll) && (
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button variant="outline" size="sm" className="ml-2 gap-1 border-slate-200">
-                                  Actions <ChevronDown className="h-3 w-3" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end">
+<TableCell className="sticky right-0 bg-background text-right">
+<DropdownMenu><DropdownMenuTrigger asChild>
+<Button variant="outline" size="sm" aria-label={"Actions for run "+run.id}>Actions <ChevronDown className="ml-1 h-3 w-3"/></Button>
+</DropdownMenuTrigger><DropdownMenuContent align="end" className="min-w-52">
+<DropdownMenuItem asChild><Link href={`/hr/payroll/${run.id}/report`}>Run report</Link></DropdownMenuItem>
+<DropdownMenuItem asChild><Link href={`/hr/payroll/${run.id}/payslips`}>View & print payslips</Link></DropdownMenuItem>
+<DropdownMenuItem disabled={!["APPROVED","PENDING_GL","LOCKED"].includes(run.status)} onSelect={()=>setBankRun(run.id)}>Bank file…</DropdownMenuItem>
+<div className="my-1 border-t"/>
                                 {run.status === "DRAFT" && canRunPayroll && (
                                   <DropdownMenuItem onClick={() => submitRunMutation.mutate(run.id)}>
                                     <Send className="mr-2 h-4 w-4 text-amber-500" />
@@ -564,21 +533,21 @@ export default function HRPayrollRuns() {
                                   </DropdownMenuItem>
                                 )}
                                 {run.status === "PENDING_APPROVAL" && canApprovePayroll && (
-                                  <DropdownMenuItem onClick={() => approveRunMutation.mutate(run.id)}>
+                                  <DropdownMenuItem disabled={run.preparedByMe&&!payrollSettings?.allowRunSelfApproval} onClick={() => {if(!run.preparedByMe||confirm("Approve your own payroll run? This exception will be recorded."))approveRunMutation.mutate(run.id)}}>
                                     <CheckCircle2 className="mr-2 h-4 w-4 text-emerald-500" />
-                                    Approve Run
+                                    {run.preparedByMe?(payrollSettings?.allowRunSelfApproval?"Approve own run":"Different approver required"):"Approve run"}
                                   </DropdownMenuItem>
                                 )}
                                 {run.status === "APPROVED" && canApprovePayroll && (
-                                  <DropdownMenuItem onClick={() => lockRunMutation.mutate(run.id)}>
+                                  <DropdownMenuItem onClick={() => {if(confirm("Request a lock for this run? Accounting must post the draft journal to complete the lock."))lockRunMutation.mutate(run.id)}}>
                                     <LockKeyhole className="mr-2 h-4 w-4 text-slate-500" />
-                                    Lock & Post Journals
+                                    Request payroll lock
                                   </DropdownMenuItem>
                                 )}
                                 {run.status === "LOCKED" && canApprovePayroll && (
                                   <DropdownMenuItem
                                     onClick={() => {
-                                      if (window.confirm(`Reverse run #${run.id}? This posts a reversing journal entry and marks the run REVERSED.`)) {
+                                      if (window.confirm(`Reverse run #${run.id}? This requests a reversing journal for Accounting review.`)) {
                                         reverseRunMutation.mutate(run.id);
                                       }
                                     }}
@@ -590,8 +559,8 @@ export default function HRPayrollRuns() {
                                 )}
                               </DropdownMenuContent>
                             </DropdownMenu>
-                            )}
-                          </div>
+
+
                         </TableCell>
                       </TableRow>
                     ))
@@ -601,6 +570,7 @@ export default function HRPayrollRuns() {
             </div>
             <ListPagination {...runsPage.controls} />
           </CardContent>
+{bankRun && companyId && <BankExportDialog run={bankRun} companyId={companyId} onClose={()=>setBankRun(null)}/>}
         </Card>
       </div>
     </HRLayout>

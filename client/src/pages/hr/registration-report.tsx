@@ -1,3 +1,4 @@
+import {EmployerHeader} from "./employer"
 import { useState } from "react";
 import RegistrationTools from "./registration-tools";
 import { Link, useLocation } from "wouter";
@@ -67,6 +68,7 @@ export default function RegistrationReport() {
             ? "Employee statutory registration"
             : "Employee registration gaps"}
         </h1>
+        <EmployerHeader companyId={id}/>
         {manage && id && !isLoading && !isError && (
           <RegistrationTools key={id} staff={data} id={id} />
         )}

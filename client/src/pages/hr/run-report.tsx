@@ -1,3 +1,4 @@
+import {EmployerHeader} from "./employer"
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
@@ -238,9 +239,10 @@ export default function HrRunReport() {
         )}
 
         <div id="run-report" className="space-y-6">
+          <EmployerHeader companyId={companyId}/>
           <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
             <div>
-              <h2 className="text-xl font-bold text-slate-900 dark:text-white">{company?.name || "Payroll Report"}</h2>
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white">Payroll summary</h2>
               <p className="text-sm text-slate-500">
                 Payroll Run #{run.id} • Status: {run.status}
               </p>

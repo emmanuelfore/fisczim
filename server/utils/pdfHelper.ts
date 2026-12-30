@@ -3,6 +3,9 @@ import { formatMoney } from '../../shared/currency.js';
 
 export interface PayslipData {
   companyName: string;
+  logo?: Uint8Array;
+  employerInfo?: string[];
+  employeeBpNumber?: string|null;
   employeeName: string;
   employeeId: string;
   period: string;
@@ -66,7 +69,31 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
 
   let y = height - MARGIN;
 
-  page.drawText(safeText(data.companyName), { x: MARGIN, y, size: 20, font: boldFont });
+  let left=MARGIN;
+  if(data.logo?.length){
+    try{
+      const logo=data.logo[0]===137?await pdfDoc.embedPng(data.logo):await pdfDoc.embedJpg(data.logo)
+      const dims=logo.scaleToFit(80,35)
+      page.drawImage(logo,{...dims,x:left,y:y-19})
+      left+=dims.width+10
+    }catch{/* Allow legacy logo files that cannot be rendered to fall back to text. */}
+  }
+  const title=safeText(data.companyName)
+  page.drawText(title,{x:left,y,size:Math.min(18,18*(right-left)/Math.max(1,boldFont.widthOfTextAtSize(title,18))),font:boldFont})
+  y-=12
+  for(const info of data.employerInfo??[]){
+    const words=safeText(info).split(" ")
+    let line=""
+    for(const word of words){
+      if(font.widthOfTextAtSize(line+word,8)>right-left && line){
+        page.drawText(line,{x:left,y,size:8,font});y-=10;line=""
+      }
+      line+=word+" "
+    }
+    page.drawText(line,{x:left,y,size:Math.min(8,8*(right-left)/Math.max(1,font.widthOfTextAtSize(line,8))),font})
+    y-=10
+  }
+  if(data.employeeBpNumber){page.drawText("Employee BP "+safeText(data.employeeBpNumber),{x:left,y,size:8,font});y-=10}
   y -= 22;
   page.drawText('PAYSLIP', { x: MARGIN, y, size: 12, font, color: GREY });
   page.drawText(`${safeText(data.currency)}`, { x: right - 90, y, size: 12, font: boldFont, color: GREY });

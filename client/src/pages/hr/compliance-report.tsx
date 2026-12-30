@@ -1,3 +1,4 @@
+import { EmployerHeader, PrintReport } from "./employer";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -176,6 +177,7 @@ export default function ZimraReports() {
     <HRLayout>
       <div className="space-y-5">
         <h1 className="text-2xl font-bold">{titles[kind]}</h1>
+        <EmployerHeader companyId={companyId} />
         <Card>
           <CardContent className="pt-5 space-y-5">
             <div className="flex flex-wrap items-end gap-4">
@@ -201,6 +203,14 @@ export default function ZimraReports() {
               >
                 Export CSV
               </Button>
+              {!!data?.rows.length && (
+                <PrintReport
+                  companyId={companyId}
+                  title={[titles[kind], period, reportCurrency].join(" · ")}
+                  columns={data.headers}
+                  rows={() => data.rows}
+                />
+              )}
             </div>
             {!supported ? (
               <p>This return is unavailable for {jurisdiction.name} payroll.</p>

@@ -1170,7 +1170,7 @@ export class ZimraDevice {
                 return {
                     receiptLineType: 'Sale',
                     receiptLineNo: index + 1,
-                    receiptLineHSCode: item.hscode || item.hsCode || '00000000',
+                    receiptLineHSCode: item.product?.hsCode || item.hsCode || item.hscode || '00000000',
                     receiptLineName: (item.description || '').trim() || 'Item without description',
                     receiptLinePrice: parseFloat(item.unitPrice),
                     receiptLineQuantity: parseFloat(item.quantity),
@@ -1189,6 +1189,38 @@ export class ZimraDevice {
             receiptNotes: invoice.notes || undefined,
             receiptPrintForm: invoice.isPos ? 'Receipt48' : 'InvoiceA4',
         };
+
+        // Populate buyerData whenever the customer has a TIN (mandatory for ZIMRA buyerData)
+        const customerTin = String(invoice.customer?.tin || '').trim();
+        if (invoice.customer && customerTin) {
+            const buyerData: any = {
+                buyerRegisterName: invoice.customer.name,
+                buyerTradeName: invoice.customer.name,
+                buyerTIN: customerTin,
+            };
+            const buyerVat = String(invoice.customer.vatNumber || '').trim();
+            if (buyerVat) {
+                buyerData.vatNumber = buyerVat;
+            }
+            const buyerPhone = String(invoice.customer.phone || '').trim();
+            const buyerEmail = String(invoice.customer.email || '').trim();
+            if (buyerPhone || buyerEmail) {
+                buyerData.buyerContacts = {};
+                if (buyerPhone) buyerData.buyerContacts.phoneNo = buyerPhone;
+                if (buyerEmail) buyerData.buyerContacts.email = buyerEmail;
+            }
+            const buyerCity = String(invoice.customer.city || '').trim();
+            const buyerStreet = String(invoice.customer.address || '').trim();
+            if (buyerCity || buyerStreet) {
+                buyerData.buyerAddress = {};
+                if (buyerCity) {
+                    buyerData.buyerAddress.province = buyerCity;
+                    buyerData.buyerAddress.city = buyerCity;
+                }
+                if (buyerStreet) buyerData.buyerAddress.street = buyerStreet;
+            }
+            receiptData.buyerData = buyerData;
+        }
 
         // Determine Receipt Type
         if (invoice.transactionType === 'CreditNote' || invoice.total < 0) {

@@ -1250,7 +1250,13 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
             receiptLinesTaxInclusive: invoice.taxInclusive || false,
             buyerData: buyerData,
             creditDebitNote: creditDebitNote,
-            receiptNotes: invoice.notes?.trim() || undefined,
+            receiptNotes: invoice.notes?.trim() || (
+                receiptType === 'CreditNote'
+                    ? 'Credit note issued via API'
+                    : receiptType === 'DebitNote'
+                        ? 'Debit note issued via API'
+                        : undefined
+            ),
             receiptPrintForm: (isPos || invoice.isPos) ? 'Receipt48' : 'InvoiceA4',
         };
 
@@ -1776,7 +1782,13 @@ export const processInvoiceFiscalizationLEKUKA = async (
             receiptLines: lines,
             receiptPayments: payments,
             buyerData, creditDebitNote,
-            receiptNotes: invoice.notes?.trim() || undefined,
+            receiptNotes: invoice.notes?.trim() || (
+                receiptType === 'CreditNote'
+                    ? 'Credit note issued via API'
+                    : receiptType === 'DebitNote'
+                        ? 'Debit note issued via API'
+                        : undefined
+            ),
             // Spec TaxRoundingType — stored per company, stable per fiscal day.
             taxRoundingType: (company.lekukaTaxRoundingType === "PerReceiptLine" ? "PerReceiptLine" : "PerReceipt"),
         };

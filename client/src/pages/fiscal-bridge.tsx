@@ -787,101 +787,88 @@ export default function FiscalBridgeOnlinePage() {
 
         <main className="flex-1 p-5">
           {activePage === "dashboard" && (
-            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-              <div className="space-y-4 min-w-0">
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-[10px] border border-[#DDE3E9] bg-white p-4 shadow-sm">
-                    <div className="text-[11px] font-medium uppercase tracking-wide text-[#5B6B7A]">
-                      Total Documents
-                    </div>
-                    <div className="mt-1 font-mono text-[22px] font-semibold text-[#0B1B2B]">
-                      {summary.total}
-                    </div>
+            <div className="space-y-4">
+              {/* Top KPI row + horizontal Fiscal Day status bar so the table uses 100% width on desktop */}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-[10px] border border-[#DDE3E9] bg-white p-4 shadow-sm">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-[#5B6B7A]">
+                    Total Documents
                   </div>
-                  <div className="rounded-[10px] border border-[#DDE3E9] bg-white p-4 shadow-sm">
-                    <div className="text-[11px] font-medium uppercase tracking-wide text-[#5B6B7A]">
-                      Fiscalized
-                    </div>
-                    <div className="mt-1 font-mono text-[22px] font-semibold" style={{ color: "#0B6B4D" }}>
-                      {tabCounts.fiscalized}
-                    </div>
-                  </div>
-                  <div className="rounded-[10px] border border-[#DDE3E9] bg-white p-4 shadow-sm">
-                    <div className="text-[11px] font-medium uppercase tracking-wide text-[#5B6B7A]">
-                      Pending / Failed
-                    </div>
-                    <div className="mt-1 font-mono text-[22px] font-semibold text-[#B91C1C]">
-                      {summary.pendingOrFailed}
-                    </div>
-                  </div>
-                  <div className="rounded-[10px] border border-[#DDE3E9] bg-white p-4 shadow-sm">
-                    <div className="text-[11px] font-medium uppercase tracking-wide text-[#5B6B7A]">
-                      Stamped PDFs
-                    </div>
-                    <div className="mt-1 font-mono text-[22px] font-semibold text-[#0369A1]">
-                      {tabCounts.stamped_pdf}
-                    </div>
+                  <div className="mt-1 font-mono text-[22px] font-semibold text-[#0B1B2B]">
+                    {summary.total}
                   </div>
                 </div>
-
-                <div className="rounded-[10px] border border-[#DDE3E9] bg-white shadow-sm overflow-hidden">
-                  {renderFilterBar()}
-                  {renderTable(paginatedRows)}
-                  {renderPagination()}
+                <div className="rounded-[10px] border border-[#DDE3E9] bg-white p-4 shadow-sm">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-[#5B6B7A]">
+                    Fiscalized
+                  </div>
+                  <div className="mt-1 font-mono text-[22px] font-semibold" style={{ color: "#0B6B4D" }}>
+                    {tabCounts.fiscalized}
+                  </div>
+                </div>
+                <div className="rounded-[10px] border border-[#DDE3E9] bg-white p-4 shadow-sm">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-[#5B6B7A]">
+                    Pending / Failed
+                  </div>
+                  <div className="mt-1 font-mono text-[22px] font-semibold text-[#B91C1C]">
+                    {summary.pendingOrFailed}
+                  </div>
+                </div>
+                <div className="rounded-[10px] border border-[#DDE3E9] bg-white p-4 shadow-sm">
+                  <div className="text-[11px] font-medium uppercase tracking-wide text-[#5B6B7A]">
+                    Stamped PDFs
+                  </div>
+                  <div className="mt-1 font-mono text-[22px] font-semibold text-[#0369A1]">
+                    {tabCounts.stamped_pdf}
+                  </div>
                 </div>
               </div>
 
-              <div className="space-y-4">
-                <div className="rounded-[10px] border border-[#DDE3E9] bg-white p-4 shadow-sm">
-                  <h3 className="text-[14px] font-semibold text-[#0B1B2B]">Ready to close day?</h3>
-                  <div className="mt-3 space-y-2.5 text-[12px]">
-                    <div className="flex justify-between">
-                      <span className="text-[#5B6B7A]">Fiscal Day</span>
-                      <span className="font-mono font-semibold text-[#0B1B2B]">#{dayNo}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-[#5B6B7A]">Day Status</span>
-                      <span
-                        className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
-                        style={
-                          dayOpen
-                            ? { background: "#D9F5EA", color: "#0B6B4D" }
-                            : { background: "#F3F5F7", color: "#5B6B7A" }
-                        }
-                      >
-                        {dayStatus}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-[#5B6B7A]">Pending / Failed</span>
-                      <span className="font-mono font-semibold text-[#0B1B2B]">
-                        {summary.pendingOrFailed}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-[#5B6B7A]">Missing Buyer</span>
-                      <span className="font-mono font-semibold text-[#8A4A06]">
-                        {summary.missingBuyerData}
-                      </span>
-                    </div>
+              <div className="flex flex-col gap-3 rounded-[10px] border border-[#DDE3E9] bg-white px-4 py-3 shadow-sm lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px]">
+                  <div className="font-semibold text-[#0B1B2B]">Ready to close day?</div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[#5B6B7A]">Fiscal Day</span>
+                    <span className="font-mono font-semibold text-[#0B1B2B]">#{dayNo}</span>
                   </div>
+                  <span
+                    className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                    style={
+                      dayOpen
+                        ? { background: "#D9F5EA", color: "#0B6B4D" }
+                        : { background: "#F3F5F7", color: "#5B6B7A" }
+                    }
+                  >
+                    {dayStatus}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[#5B6B7A]">Pending/Failed:</span>
+                    <span className="font-mono font-semibold text-[#0B1B2B]">{summary.pendingOrFailed}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[#5B6B7A]">Missing Buyer:</span>
+                    <span className="font-mono font-semibold text-[#8A4A06]">{summary.missingBuyerData}</span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="text-[11px] text-[#5B6B7A]">
+                    Live PostgreSQL sync (30s) • Stamped PDFs viewable inline
+                  </span>
                   <button
                     type="button"
                     onClick={() => setActivePage("dayclose")}
-                    className="mt-4 w-full rounded-md py-2 text-[12px] font-semibold text-white"
+                    className="shrink-0 rounded-md px-3.5 py-1.5 text-[12px] font-semibold text-white hover:opacity-90"
                     style={{ background: "#0B7A5A" }}
                   >
                     Review &amp; Close Day
                   </button>
                 </div>
-                <div className="rounded-[10px] border border-[#DDE3E9] bg-white p-4 shadow-sm text-[12px] text-[#5B6B7A]">
-                  <div className="font-semibold text-[#0B1B2B] mb-1">Database Sync Status</div>
-                  <p className="leading-relaxed">
-                    Connected directly to the live <strong>FiscalStack PostgreSQL</strong> database
-                    (auto-refreshes every 30s). Stamped PDFs uploaded from FiscalBridge Desktop v1.0.7+
-                    are viewable and downloadable right here.
-                  </p>
-                </div>
+              </div>
+
+              <div className="rounded-[10px] border border-[#DDE3E9] bg-white shadow-sm overflow-hidden">
+                {renderFilterBar()}
+                {renderTable(paginatedRows)}
+                {renderPagination()}
               </div>
             </div>
           )}

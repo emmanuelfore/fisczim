@@ -2020,6 +2020,7 @@ function _legacyToFiscalSchema(d, cfg) {
     currency: d.currency || 'USD',
     invoiceFlag,
     transactionType: isCreditNote ? 'CreditNote' : 'FiscalInvoice',
+    ...(isCreditNote ? { notes: String(d.reason || d.invoiceComment || '').trim() } : (d.reason ? { notes: String(d.reason).trim() } : {})),
     ...(d.customerName ? { buyer: { name: d.customerName } } : {}),
   };
 }

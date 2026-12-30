@@ -193,8 +193,8 @@ class ReceiptParser {
       this.parseInvoiceField(line, invoiceData, 'customerTIN', this.config.customerTIN || 'Buyer TIN');
       this.parseInvoiceField(line, invoiceData, 'customerVATNumber', this.config.customerVATNumber || 'Buyer VAT');
       this.parseInvoiceField(line, invoiceData, 'customerTelephoneNumber', this.config.customerTelephoneNumber || 'Buyer Phone');
-      this.parseInvoiceField(line, invoiceData, 'cashier', this.config.cashier || 'Reason:');
-      this.parseInvoiceField(line, invoiceData, 'reason', this.config.reason || 'User:');
+      this.parseInvoiceField(line, invoiceData, 'cashier', this.config.cashier || 'User:');
+      this.parseInvoiceField(line, invoiceData, 'reason', this.config.reason || 'Reason:');
       this.parseInvoiceField(line, invoiceData, 'tendered', this.config.tendered || 'Paid amount:');
       this.parseInvoiceField(line, invoiceData, 'change', this.config.change || 'Change:');
       this.parseInvoiceField(line, invoiceData, 'invoiceComment', this.config.invoiceComment || 'Original:');

@@ -1,6 +1,6 @@
 {
   "name": "fiscalbridge",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "FiscalBridge - Cross-platform Fiscal Interface for FiscalStack",
   "author": "Fiscal Stack",
   "main": "main.js",

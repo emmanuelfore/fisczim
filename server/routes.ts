@@ -6924,6 +6924,11 @@ export async function registerRoutes(
     if (!isNote(invoiceData)) return;
     const kind = invoiceData.transactionType === "CreditNote" ? "credit note" : "debit note";
     const number = String(invoiceData.originalInvoiceNumber || "").trim();
+    if (!String(invoiceData.notes || "").trim()) {
+      invoiceData.notes = invoiceData.transactionType === "CreditNote"
+        ? "Credit note issued via API"
+        : "Debit note issued via API";
+    }
     const missingReason = getAdjustmentNoteReasonError(invoiceData.transactionType, invoiceData.notes);
     if (!number) {
       return `This ${kind} does not say which invoice it corrects${missingReason ? " or why" : ""}. ` +
@@ -13110,6 +13115,11 @@ export async function registerRoutes(
       const { receipt, previousReceiptHash } = req.body || {};
       if (!receipt) return res.status(400).json({ message: "receipt is required" });
       if (!receipt.receiptType) return res.status(400).json({ message: "receipt.receiptType is required (FiscalInvoice, CreditNote, DebitNote)" });
+      if ((receipt.receiptType === "CreditNote" || receipt.receiptType === "DebitNote") && !String(receipt.receiptNotes || "").trim()) {
+        receipt.receiptNotes = receipt.receiptType === "CreditNote"
+          ? "Credit note issued via API"
+          : "Debit note issued via API";
+      }
       const reasonError = getAdjustmentNoteReasonError(receipt.receiptType, receipt.receiptNotes);
       if (reasonError) return res.status(422).json({ message: reasonError });
       if (!receipt.invoiceNo) return res.status(400).json({ message: "receipt.invoiceNo is required" });

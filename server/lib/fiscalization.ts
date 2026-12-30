@@ -402,6 +402,11 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
     if (invoice.fiscalCode) {
         throw new Error(`Invoice ${invoice.invoiceNumber} is already fiscalized and cannot be submitted again.`);
     }
+    if ((invoice.transactionType === "CreditNote" || invoice.transactionType === "DebitNote") && !String(invoice.notes || "").trim()) {
+        invoice.notes = invoice.transactionType === "CreditNote"
+            ? "Credit note issued via API"
+            : "Debit note issued via API";
+    }
     const reasonError = getAdjustmentNoteReasonError(invoice.transactionType, invoice.notes);
     if (reasonError) throw Object.assign(new Error(reasonError), { statusCode: 422, code: "RCPT034" });
     if (invoice.status === "draft" && (invoice.transactionType === "CreditNote" || invoice.transactionType === "DebitNote")) {

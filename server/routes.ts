@@ -15703,6 +15703,35 @@ export async function registerRoutes(
     }
   });
 
+  // Delete an uploaded stamped PDF entry from FiscalBridge Online
+  app.delete("/api/companies/:companyId/fiscal-bridge/stamped-pdf/:fileName", requireAuthOrApiKey, async (req, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const userCompanyId = Number((req as any).apiKeyCompanyId || (req.user as any)?.companyId);
+      const isSuperAdmin = Boolean((req.user as any)?.isSuperAdmin);
+      if (!Number.isInteger(companyId) || companyId <= 0) {
+        return res.status(400).json({ message: "Invalid companyId" });
+      }
+      if (!isSuperAdmin && userCompanyId && userCompanyId !== companyId) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
+      const safeName = fbSafeFileName(req.params.fileName);
+      const fullPath = path.join(fbPdfDir(companyId), safeName);
+      if (fs.existsSync(fullPath)) fs.unlinkSync(fullPath);
+
+      const manifest = fbReadManifest(companyId);
+      for (const [k, v] of Object.entries(manifest)) {
+        if (v && (v.fileName === safeName || k === fbNormKey(req.params.fileName))) {
+          delete manifest[k];
+        }
+      }
+      fbWriteManifest(companyId, manifest);
+      res.json({ ok: true });
+    } catch (err: any) {
+      res.status(500).json({ message: err.message || "Failed to delete stamped PDF" });
+    }
+  });
+
   // Online FiscalBridge documents feed (live PostgreSQL view with ZIMRA buyerData check)
   app.get("/api/companies/:companyId/fiscal-bridge/documents", requireAuthOrApiKey, async (req, res) => {
     try {
@@ -15745,7 +15774,54 @@ export async function registerRoutes(
               AND zl.request_payload::jsonb -> 'receipt' ->> 'invoiceNo' = i.invoice_number
             ORDER BY zl.id DESC
             LIMIT 1
-          ) AS "buyerDataSent"
+          ) AS "buyerDataSent",
+          COALESCE(
+            (
+              SELECT fj.last_error_message
+              FROM fiscalization_jobs fj
+              WHERE fj.invoice_id = i.id AND fj.last_error_message IS NOT NULL
+              ORDER BY fj.updated_at DESC
+              LIMIT 1
+            ),
+            (
+              SELECT COALESCE(
+                NULLIF(zl.error_message, ''),
+                zl.response_payload::jsonb ->> 'detail',
+                zl.response_payload::jsonb ->> 'title',
+                zl.response_payload::jsonb ->> 'message'
+              )
+              FROM zimra_logs zl
+              WHERE zl.company_id = i.company_id
+                AND (zl.invoice_id = i.id OR zl.request_payload::jsonb -> 'receipt' ->> 'invoiceNo' = i.invoice_number)
+                AND (COALESCE(zl.status_code, 200) >= 400 OR NULLIF(zl.error_message, '') IS NOT NULL)
+              ORDER BY zl.id DESC
+              LIMIT 1
+            )
+          ) AS "latestError",
+          (
+            SELECT fj.last_error_code
+            FROM fiscalization_jobs fj
+            WHERE fj.invoice_id = i.id AND fj.last_error_code IS NOT NULL
+            ORDER BY fj.updated_at DESC
+            LIMIT 1
+          ) AS "latestErrorCode",
+          (
+            SELECT fj.attempt_count
+            FROM fiscalization_jobs fj
+            WHERE fj.invoice_id = i.id
+            ORDER BY fj.updated_at DESC
+            LIMIT 1
+          ) AS "jobAttempts",
+          (
+            SELECT COALESCE(fj.updated_at, zl.created_at)
+            FROM (SELECT 1) _dummy
+            LEFT JOIN LATERAL (
+              SELECT updated_at FROM fiscalization_jobs WHERE invoice_id = i.id AND last_error_message IS NOT NULL ORDER BY updated_at DESC LIMIT 1
+            ) fj ON true
+            LEFT JOIN LATERAL (
+              SELECT created_at FROM zimra_logs WHERE company_id = i.company_id AND (invoice_id = i.id OR request_payload::jsonb -> 'receipt' ->> 'invoiceNo' = i.invoice_number) AND (COALESCE(status_code, 200) >= 400 OR NULLIF(error_message, '') IS NOT NULL) ORDER BY id DESC LIMIT 1
+            ) zl ON true
+          ) AS "latestErrorAt"
         FROM invoices i
         LEFT JOIN customers c ON c.id = i.customer_id
         WHERE i.company_id = ${companyId}
@@ -15817,7 +15893,7 @@ export async function registerRoutes(
         creditNotes: rows.filter((r) => r.transactionType === "CreditNote").length,
         withBuyerData: rows.filter((r) => r.buyerDataSent === true).length,
         missingBuyerData: rows.filter((r) => r.fiscalCode && r.buyerDataSent !== true).length,
-        pendingOrFailed: rows.filter((r) => !r.fiscalCode || ["pending", "failed", "warning"].includes(String(r.fdmsStatus || "").toLowerCase())).length,
+        pendingOrFailed: rows.filter((r) => !r.fiscalCode && r.source !== "uploaded_pdf").length,
       };
 
       res.json({ version: "1.0.7", downloadUrl: "https://fiscalstack.co.zw/download/fiscalbridge", summary, documents: rows });

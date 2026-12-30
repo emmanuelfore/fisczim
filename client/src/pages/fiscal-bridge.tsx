@@ -40,6 +40,7 @@ import {
   Lock,
   Unlock,
   Radio,
+  Trash2,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
@@ -64,9 +65,14 @@ function formatVerif(qrCodeData?: string | null): string {
 
 function isNeedsRetry(doc: any): boolean {
   if (!doc || !(Number(doc.id) > 0)) return false;
-  if (!doc.fiscalCode) return true;
-  const st = String(doc.fdmsStatus || "").toLowerCase();
-  return ["pending", "failed", "warning", "error"].includes(st);
+  return !doc.fiscalCode;
+}
+
+function canDeleteDoc(doc: any): boolean {
+  if (!doc) return false;
+  if (doc.source === "uploaded_pdf" && doc.stampedPdfFile) return true;
+  if (!doc.fiscalCode && Number(doc.id) > 0) return true;
+  return false;
 }
 
 function fileToBase64(file: File): Promise<string> {
@@ -207,6 +213,7 @@ export default function FiscalBridgeOnlinePage() {
 
   const [retryingId, setRetryingId] = useState<string | number | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | number | null>(null);
+  const [deletingId, setDeletingId] = useState<string | number | null>(null);
 
   // Drag & drop PDF upload
   const [dragActive, setDragActive] = useState(false);
@@ -415,11 +422,7 @@ export default function FiscalBridgeOnlinePage() {
       invoices: docs.filter((d) => d.transactionType !== "CreditNote" && d.transactionType !== "DebitNote").length,
       credit_notes: docs.filter((d) => d.transactionType === "CreditNote").length,
       fiscalized: docs.filter((d) => Boolean(d.fiscalCode)).length,
-      needs_review: docs.filter(
-        (d) =>
-          !d.fiscalCode ||
-          ["pending", "failed", "warning", "error"].includes(String(d.fdmsStatus || "").toLowerCase()),
-      ).length,
+      needs_review: docs.filter((d) => !d.fiscalCode && d.source !== "uploaded_pdf").length,
       missing_buyer: docs.filter((d) => d.fiscalCode && d.buyerDataSent !== true).length,
       stamped_pdf: docs.filter((d) => Boolean(d.stampedPdfUrl)).length,
     }),
@@ -501,11 +504,7 @@ export default function FiscalBridgeOnlinePage() {
         return false;
       if (tab === "credit_notes" && d.transactionType !== "CreditNote") return false;
       if (tab === "fiscalized" && !d.fiscalCode) return false;
-      if (
-        tab === "needs_review" &&
-        d.fiscalCode &&
-        !["pending", "failed", "warning", "error"].includes(String(d.fdmsStatus || "").toLowerCase())
-      ) {
+      if (tab === "needs_review" && (d.fiscalCode || d.source === "uploaded_pdf")) {
         return false;
       }
       if (tab === "missing_buyer" && !(d.fiscalCode && d.buyerDataSent !== true)) return false;
@@ -721,6 +720,44 @@ export default function FiscalBridgeOnlinePage() {
       });
     } finally {
       setRetryingId(null);
+    }
+  };
+
+  const handleDeleteDoc = async (doc: any) => {
+    if (!canDeleteDoc(doc)) return;
+    const label = doc.invoiceNumber || doc.stampedPdfFile || "this entry";
+    if (!window.confirm(`Delete ${label}? This action cannot be undone.`)) return;
+    setDeletingId(doc.id);
+    try {
+      let resp: Response;
+      if (doc.source === "uploaded_pdf" && doc.stampedPdfFile) {
+        resp = await apiFetch(
+          `/api/companies/${companyId}/fiscal-bridge/stamped-pdf/${encodeURIComponent(doc.stampedPdfFile)}`,
+          { method: "DELETE" },
+        );
+      } else {
+        resp = await apiFetch(`/api/invoices/${doc.id}`, { method: "DELETE" });
+      }
+      const body = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        throw new Error(body?.message || body?.error || `HTTP ${resp.status}`);
+      }
+      toast({ title: "Entry deleted", description: `${label} has been removed.` });
+      if (selectedDoc && selectedDoc.id === doc.id) closeModal();
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(doc.id);
+        return next;
+      });
+      await refetch();
+    } catch (err: any) {
+      toast({
+        title: "Delete blocked",
+        description: err?.message || "Unable to delete entry",
+        variant: "destructive",
+      });
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -1255,6 +1292,14 @@ export default function FiscalBridgeOnlinePage() {
                         </span>
                       )}
                     </div>
+                    {!doc.fiscalCode && doc.latestError && (
+                      <div
+                        className="mt-1 max-w-md truncate text-[11px] font-medium text-[#EF4444]"
+                        title={doc.latestError}
+                      >
+                        Error: {doc.latestError}
+                      </div>
+                    )}
                   </td>
                   <td
                     className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums"
@@ -1350,6 +1395,21 @@ export default function FiscalBridgeOnlinePage() {
                           className="inline-flex items-center rounded-md border p-1.5 hover:opacity-80"
                         >
                           <Copy className="h-3 w-3" />
+                        </button>
+                      )}
+                      {canDeleteDoc(doc) && (
+                        <button
+                          type="button"
+                          disabled={deletingId === doc.id}
+                          onClick={() => handleDeleteDoc(doc)}
+                          title="Delete unfiscalized entry"
+                          className="inline-flex items-center rounded-md border border-[#FECACA] bg-[#FEF2F2] p-1.5 text-[#DC2626] hover:bg-[#FEE2E2] disabled:opacity-50"
+                        >
+                          {deletingId === doc.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3 w-3" />
+                          )}
                         </button>
                       )}
                     </div>
@@ -2550,6 +2610,21 @@ export default function FiscalBridgeOnlinePage() {
                     Retry
                   </button>
                 )}
+                {canDeleteDoc(selectedDoc) && (
+                  <button
+                    type="button"
+                    disabled={deletingId === selectedDoc.id}
+                    onClick={() => handleDeleteDoc(selectedDoc)}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#DC2626] px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-50"
+                  >
+                    {deletingId === selectedDoc.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" />
+                    )}
+                    Delete
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={downloadingId === selectedDoc.id}
@@ -2624,6 +2699,64 @@ export default function FiscalBridgeOnlinePage() {
                 )}
               </div>
             </div>
+
+            {/* Error & Diagnostics Panel (mirrors desktop app error inspector) */}
+            {(!selectedDoc.fiscalCode || selectedDoc.latestError) && (
+              <div
+                className="flex flex-wrap items-start justify-between gap-3 px-5 py-3 text-[12px]"
+                style={
+                  !selectedDoc.fiscalCode
+                    ? { background: dark ? "#2B1215" : "#FEF2F2", borderBottom: "1px solid #FCA5A5", color: dark ? "#FECACA" : "#991B1B" }
+                    : { background: dark ? "#2B2112" : "#FFFBEB", borderBottom: "1px solid #FCD34D", color: dark ? "#FDE68A" : "#92400E" }
+                }
+              >
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <div className="min-w-0">
+                    <div className="font-semibold">
+                      {!selectedDoc.fiscalCode ? "Fiscalization Error / Pending Details" : "Previous Fiscalization Warning"}
+                      {selectedDoc.latestErrorCode ? ` (${selectedDoc.latestErrorCode})` : ""}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] break-words">
+                      {selectedDoc.latestError ||
+                        "This document has not yet received a ZIMRA fiscal code. Click Retry to submit it to FDMS."}
+                    </div>
+                    {(selectedDoc.jobAttempts || selectedDoc.latestErrorAt) && (
+                      <div className="mt-1 text-[11px] opacity-80">
+                        {selectedDoc.jobAttempts ? `Attempts: ${selectedDoc.jobAttempts}` : ""}
+                        {selectedDoc.jobAttempts && selectedDoc.latestErrorAt ? " • " : ""}
+                        {selectedDoc.latestErrorAt
+                          ? `Last error: ${new Date(selectedDoc.latestErrorAt).toLocaleString()}`
+                          : ""}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {isNeedsRetry(selectedDoc) && (
+                    <button
+                      type="button"
+                      disabled={retryingId === selectedDoc.id}
+                      onClick={() => handleRetryFiscalize(selectedDoc)}
+                      className="inline-flex items-center gap-1 rounded-md bg-[#F59E0B] px-2.5 py-1 text-[11px] font-semibold text-[#0B1B2B] hover:bg-[#FBBF24] disabled:opacity-50"
+                    >
+                      <RotateCcw className={`h-3 w-3 ${retryingId === selectedDoc.id ? "animate-spin" : ""}`} />
+                      Retry Now
+                    </button>
+                  )}
+                  {canDeleteDoc(selectedDoc) && (
+                    <button
+                      type="button"
+                      disabled={deletingId === selectedDoc.id}
+                      onClick={() => handleDeleteDoc(selectedDoc)}
+                      className="inline-flex items-center gap-1 rounded-md bg-[#DC2626] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#B91C1C] disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" /> Delete Entry
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Inline PDF Preview */}
             <div className="relative flex-1" style={{ background: theme.iframeBg }}>

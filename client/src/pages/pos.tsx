@@ -642,7 +642,7 @@ export default function POSPage() {
       localStorage.getItem("pos_secondary_printer_name") || "",
     paperSize: localStorage.getItem("pos_paper_size") || "",
     printServerUrl:
-      localStorage.getItem("pos_print_server") || "http://localhost:3001",
+      localStorage.getItem("pos_print_server") || "http://localhost:12312",
     nativeEscPos: true,
     simulationMode: localStorage.getItem("pos_simulation_mode") === "true",
     printerWidth: parseInt(localStorage.getItem("pos_printer_width") || "32"),
@@ -2922,7 +2922,7 @@ export default function POSPage() {
           useElectron: !!(window as any).electronAPI,
           printServerUrl:
             posSettings.printServerUrl ||
-            (companyId ? `http://localhost:3001` : undefined),
+            (companyId ? `http://localhost:12312` : undefined),
           printerName: posSettings.printerName || undefined,
         });
         const secondaryPrinter = (
@@ -2961,7 +2961,7 @@ export default function POSPage() {
               useElectron: !!(window as any).electronAPI,
               printServerUrl:
                 posSettings.printServerUrl ||
-                (companyId ? `http://localhost:3001` : undefined),
+                (companyId ? `http://localhost:12312` : undefined),
               printerName: secondaryPrinter,
             });
           }

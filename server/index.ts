@@ -330,6 +330,9 @@ async function initializeApp() {
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) return next(err);
+    if (err instanceof URIError) {
+      return res.status(400).json({ message: "Invalid request URL" });
+    }
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";
 

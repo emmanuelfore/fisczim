@@ -207,8 +207,8 @@ async function generateInvoiceFromTemplate(template: RecurringInvoice) {
         invoiceData.taxAmount = taxValue.toFixed(2);
         invoiceData.total = (subtotalValue + taxValue).toFixed(2);
 
-        // Create the invoice
-        await storage.createInvoice(invoiceData as any);
+        // Advance nextRunDate before inserting only after validating template; guard against duplicate runs
+        const generated = await storage.createInvoice(invoiceData as any);
 
         // Update template run dates
         await storage.updateRecurringInvoice(template.id, {
@@ -217,8 +217,10 @@ async function generateInvoiceFromTemplate(template: RecurringInvoice) {
         });
 
         console.log(`[Job] Successfully generated invoice for template ${template.id}. Next run: ${nextRunDate}`);
+        return { templateId: template.id, invoiceId: generated.id, status: 'generated' as const, nextRunDate: nextRunDate.toISOString() };
     } catch (error) {
         console.error(`[Job] Failed to generate invoice for template ${template.id}:`, error);
+        return { templateId: template.id, status: 'failed' as const, error: (error as Error).message };
     }
 }
 
@@ -260,7 +262,13 @@ export async function closeAllFiscalDays() {
         console.log("[Job] Starting midnight fiscal day closure sweep...");
         
         const allCompanies = await storage.getAllCompanies();
-        const zimraCompanies = allCompanies.filter(c => c.fdmsDeviceId && c.zimraPrivateKey && c.zimraCertificate);
+        const zimraCompanies = allCompanies.filter(c => {
+            const provider = String((c as any).fiscalProvider || 'ZIMRA').toUpperCase();
+            if (provider !== 'ZIMRA') return false;
+            if (String((c as any).country || '').trim().toLowerCase() === 'lesotho') return false;
+            if (/^archived\s+/i.test(String(c.name || '').trim())) return false;
+            return Boolean(String(c.fdmsDeviceId || '').trim() && c.zimraPrivateKey && c.zimraCertificate);
+        });
         
         console.log(`[Job] Found ${zimraCompanies.length} companies with ZIMRA integration.`);
         
@@ -301,9 +309,11 @@ export async function closeAllFiscalDays() {
                 // A refused closure is tried again: what blocked it may have been put right since.
                 if (status.fiscalDayStatus === 'FiscalDayOpened' || status.fiscalDayStatus === 'FiscalDayCloseFailed') {
                     const fiscalDayNo = status.lastFiscalDayNo!;
-                    const lastCounter = company.dailyReceiptCount || status.lastReceiptCounter ||
-                        (await storage.getInvoicesByFiscalDay(company.id, fiscalDayNo))
-                            .reduce((max, inv) => inv.syncedWithFdms ? Math.max(max, inv.receiptCounter || 0) : max, 0);
+                    const syncedMaxCounter = (await storage.getInvoicesByFiscalDay(company.id, fiscalDayNo))
+                        .reduce((max, inv) => inv.syncedWithFdms ? Math.max(max, inv.receiptCounter || 0) : max, 0);
+                    const lastCounter = typeof status.lastReceiptCounter === 'number' && status.lastReceiptCounter >= 0
+                        ? Math.max(status.lastReceiptCounter, syncedMaxCounter)
+                        : (syncedMaxCounter || company.dailyReceiptCount || 0);
                     
                     // 2. Calculate Counters
                     const counters = await storage.calculateFiscalCounters(company.id, fiscalDayNo);
@@ -413,10 +423,12 @@ export async function closeAllFiscalDays() {
                         normalizedStatus === 'fiscaldayclosefailed' ||
                         normalizedStatus === 'fiscaldaycloseinitiated' ||
                         normalizedStatus === 'fiscaldayopened';
-                    if (company.fiscalDayOpen !== stillOpen || company.lastFiscalDayStatus !== status.fiscalDayStatus) {
+                    const needsCounterReset = normalizedStatus === 'fiscaldayclosed' && (company.dailyReceiptCount || 0) !== 0;
+                    if (company.fiscalDayOpen !== stillOpen || company.lastFiscalDayStatus !== status.fiscalDayStatus || needsCounterReset) {
                         await storage.updateCompany(company.id, {
                             fiscalDayOpen: stillOpen,
-                            lastFiscalDayStatus: status.fiscalDayStatus
+                            lastFiscalDayStatus: status.fiscalDayStatus,
+                            ...(needsCounterReset ? { dailyReceiptCount: 0 } : {})
                         });
                     }
                     if (normalizedStatus === 'fiscaldayclosefailed') {

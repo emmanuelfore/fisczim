@@ -13698,7 +13698,18 @@ export async function registerRoutes(
         }
 
         // 3. Durable Fiscalisation Job insertion
-        const fiscalRequested = input.isPos && input.isFiscalized !== false;
+        const isLekukaProvider =
+          String((company as any)?.fiscalProvider || "").toUpperCase() === "LEKUKA" ||
+          String((company as any)?.country || "").trim().toLowerCase() === "lesotho";
+        const companyHasFiscalDevice = isLekukaProvider
+          ? Boolean(String((company as any)?.lekukaDeviceId || (company as any)?.fdmsDeviceId || "").trim())
+          : Boolean(
+              String((company as any)?.fdmsDeviceId || "").trim() &&
+              (company as any)?.zimraPrivateKey &&
+              (company as any)?.zimraCertificate
+            );
+        const mayHaveFiscalDevice = companyHasFiscalDevice || Boolean(requestBranchId);
+        const fiscalRequested = input.isPos && input.isFiscalized !== false && mayHaveFiscalDevice;
         const shouldFiscalize = input.isPos && fiscalRequested;
         if (shouldFiscalize) {
           await tx.insert(fiscalizationJobs).values({
@@ -13712,7 +13723,18 @@ export async function registerRoutes(
       if (replayed) return answerDuplicate(replayed);
 
       // 4. ZIMRA Fiscalization Trigger Logic (Sync Budget Attempt)
-      const fiscalRequested = input.isPos && !isTableTicket && input.isFiscalized !== false;
+      const isLekukaProvider =
+        String((company as any)?.fiscalProvider || "").toUpperCase() === "LEKUKA" ||
+        String((company as any)?.country || "").trim().toLowerCase() === "lesotho";
+      const companyHasFiscalDevice = isLekukaProvider
+        ? Boolean(String((company as any)?.lekukaDeviceId || (company as any)?.fdmsDeviceId || "").trim())
+        : Boolean(
+            String((company as any)?.fdmsDeviceId || "").trim() &&
+            (company as any)?.zimraPrivateKey &&
+            (company as any)?.zimraCertificate
+          );
+      const mayHaveFiscalDevice = companyHasFiscalDevice || Boolean(requestBranchId);
+      const fiscalRequested = input.isPos && !isTableTicket && input.isFiscalized !== false && mayHaveFiscalDevice;
       const shouldFiscalize = input.isPos && fiscalRequested;
 
       if (shouldFiscalize) {

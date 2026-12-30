@@ -5418,23 +5418,54 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getNextQuotationNumber(companyId: number): Promise<string> {
-    const allQuotes = await db
-      .select({ quotationNumber: quotations.quotationNumber })
-      .from(quotations)
-      .where(eq(quotations.companyId, companyId));
+    const prefix = "QT";
+    const format = (value: number) => `${prefix}-${value.toString().padStart(3, "0")}`;
+    await this.ensureDocumentNumberCounters();
 
-    const relevant = allQuotes
-      .filter(q => q.quotationNumber.startsWith("QT-"))
-      .map(q => {
-        const parts = q.quotationNumber.split("-");
-        const numPart = parts[1];
-        return numPart ? parseInt(numPart) : 0;
-      })
-      .filter(n => !isNaN(n))
-      .sort((a, b) => b - a);
+    const nextNum = await numberingDb.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${companyId}, hashtext(${prefix}))`);
 
-    const nextNum = relevant.length > 0 ? relevant[0] + 1 : 1;
-    return `QT-${nextNum.toString().padStart(3, "0")}`;
+      const claim = async () => {
+        const result = await tx.execute(sql`
+          UPDATE document_number_counters
+          SET last_number = last_number + 1,
+              updated_at = now()
+          WHERE company_id = ${companyId}
+            AND prefix = ${prefix}
+          RETURNING last_number
+        `);
+        const row = result.rows[0] as { last_number: number | string } | undefined;
+        return row ? Number(row.last_number) : undefined;
+      };
+
+      const claimed = await claim();
+      if (claimed !== undefined) {
+        const [taken] = await tx.select({ id: quotations.id }).from(quotations).where(and(
+          eq(quotations.companyId, companyId),
+          inArray(quotations.quotationNumber, [format(claimed), `${prefix}-${claimed}`]),
+        )).limit(1);
+        if (!taken) return claimed;
+      }
+
+      await tx.execute(sql`
+        WITH seed AS (
+          SELECT coalesce(max(substring(quotation_number from '^QT-([0-9]+)$')::bigint), 0) AS last_number
+          FROM quotations
+          WHERE company_id = ${companyId}
+            AND quotation_number ~ '^QT-[0-9]{1,18}$'
+        )
+        INSERT INTO document_number_counters (company_id, prefix, last_number)
+        SELECT ${companyId}, ${prefix}, last_number
+        FROM seed
+        ON CONFLICT (company_id, prefix) DO UPDATE
+        SET last_number = greatest(document_number_counters.last_number, excluded.last_number),
+            updated_at = now()
+      `);
+
+      return (await claim()) ?? 1;
+    });
+
+    return format(nextNum);
   }
 
   async createZimraLog(log: InsertZimraLog): Promise<ZimraLog> {

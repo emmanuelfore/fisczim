@@ -73,7 +73,17 @@ function fakeDb(): any {
   };
 }
 
-vi.mock("../db.js", () => ({ db: fakeDb() }));
+function fakeNumberingDb() {
+  const tx: any = {
+    select: () => selectChain(),
+    execute: async () => ({ rows: [{ data_type: "bigint", last_number: 1 }] }),
+  };
+  return {
+    execute: async () => ({ rows: [{ data_type: "bigint", last_number: 1 }] }),
+    transaction: (fn: any) => fn(tx),
+  };
+}
+vi.mock("../db.js", () => ({ db: fakeDb(), numberingDb: fakeNumberingDb() }));
 
 const { storage } = await import("../storage.js");
 

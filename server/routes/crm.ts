@@ -229,20 +229,6 @@ export function createCrmRouter(requireAuth: any, requireCompanyAccess: any) {
     await executor.update(enquiries).set({ lastActivityAt: new Date() }).where(eq(enquiries.id, enquiryId));
   }
 
-  async function nextQuotationNumber(companyId: number, tx?: any): Promise<string> {
-    const executor = tx || db;
-    const rows = await executor
-      .select({ quotationNumber: quotations.quotationNumber })
-      .from(quotations)
-      .where(eq(quotations.companyId, companyId));
-    const max = rows
-      .filter((r: any) => r.quotationNumber?.startsWith("QT-"))
-      .map((r: any) => parseInt(r.quotationNumber.split("-")[1] ?? "0", 10))
-      .filter((n: number) => !isNaN(n))
-      .reduce((a: number, b: number) => Math.max(a, b), 0);
-    return `QT-${max + 1}`;
-  }
-
   // Prospects gone quiet: open, no activity for N days (default 30) and no
   // pending follow-up. The reactivation call list.
   router.get("/companies/:companyId/crm/dormant", requireAuth, requireCompanyAccess, async (req: any, res) => {

@@ -27,7 +27,7 @@ import {
   ChevronRight, Truck, Box, Calendar
 } from "lucide-react";
 import { format, differenceInDays } from "date-fns";
-import { QuantityInput } from "@/components/ui/quantity-input";
+import { QuantityInput, MoneyInput } from "@/components/ui/quantity-input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
@@ -391,7 +391,7 @@ export default function SalesOrderDetailsPage() {
                             <td className="py-2 px-3 text-right">
                               <QuantityInput
                                 type="number"
-                                className="ml-auto h-8 w-24 text-right"
+                                className="ml-auto h-9 min-w-[96px] max-w-[130px] text-right"
                                 min="0"
                                 max={item.remainingToDeliver}
                                 readOnly={!startingBatch && fulfillment?.pickList?.status === "DISPATCHED"}
@@ -787,10 +787,9 @@ export default function SalesOrderDetailsPage() {
                     <Label>Payment Amount</Label>
                     <div className="relative">
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">$</span>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        className="pl-7"
+                      <MoneyInput
+                        min="0"
+                        className="pl-7 max-w-full"
                         value={paymentAmount}
                         onChange={e => setPaymentAmount(e.target.value)}
                         placeholder="0.00"

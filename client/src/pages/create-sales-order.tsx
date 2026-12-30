@@ -1,4 +1,4 @@
-import { QuantityInput } from "@/components/ui/quantity-input";
+import { QuantityInput, MoneyInput } from "@/components/ui/quantity-input";
 import { currencyLabel } from "@shared/currency";
 import { Layout } from "@/components/layout";
 import { useCustomers } from "@/hooks/use-customers";
@@ -621,7 +621,7 @@ export default function CreateSalesOrderPage() {
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                           <div className="space-y-2">
                             <Label>Deposit Paid ($)</Label>
-                            <Input type="number" value={depositPaid} onChange={e => setDepositPaid(e.target.value)} placeholder="0.00" />
+                            <MoneyInput min="0" value={depositPaid} onChange={e => setDepositPaid(e.target.value)} className="max-w-full" placeholder="0.00" />
                           </div>
                           <div className="space-y-2">
                             <Label>Expected Arrival Date</Label>
@@ -684,7 +684,7 @@ export default function CreateSalesOrderPage() {
                     </div>
                     <div className="space-y-2">
                       <Label>Deposit Amount Paid ($)</Label>
-                      <Input type="number" value={depositPaid} onChange={e => setDepositPaid(e.target.value)} placeholder="0.00" />
+                      <MoneyInput min="0" value={depositPaid} onChange={e => setDepositPaid(e.target.value)} className="max-w-full" placeholder="0.00" />
                     </div>
                   </div>
 

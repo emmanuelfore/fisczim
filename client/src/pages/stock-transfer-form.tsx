@@ -25,7 +25,7 @@ import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { QuantityInput } from "@/components/ui/quantity-input";
+import { QuantityInput, MoneyInput } from "@/components/ui/quantity-input";
 import { ProductCombobox } from "@/components/ui/product-combobox";
 
 type TransferLine = {
@@ -312,13 +312,11 @@ export default function StockTransferFormPage() {
                 <Label className="font-bold text-slate-700 flex items-center gap-1">
                   <DollarSign className="h-4 w-4 text-slate-400" /> Transit Cost (USD)
                 </Label>
-                <Input
+                <MoneyInput
                   value={transitCost}
                   onChange={(e) => setTransitCost(e.target.value)}
-                  type="number"
                   min="0"
-                  step="0.01"
-                  className="rounded-xl h-11"
+                  className="rounded-xl h-11 max-w-full"
                 />
               </div>
             </div>

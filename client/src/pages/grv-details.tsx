@@ -32,7 +32,7 @@ import { cn } from "@/lib/utils";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
-import { QuantityInput } from "@/components/ui/quantity-input";
+import { QuantityInput, MoneyInput } from "@/components/ui/quantity-input";
 import { ProductCombobox } from "@/components/ui/product-combobox";
 import { QuickCreateProductDialog } from "@/components/products/quick-create-product-dialog";
 import { PageSkeleton } from "@/components/ui/page-skeleton";
@@ -704,11 +704,9 @@ export default function GrvDetailsPage() {
                             {grv.status === "DRAFT" ? (
                               <div className="flex justify-end items-center gap-1">
                                 <span className="text-slate-400 text-xs">{currency}</span>
-                                <Input 
-                                  type="number" 
-                                  step="0.01" 
+                                <MoneyInput
                                   min="0"
-                                  className="h-8 w-24 text-right font-mono" 
+                                  className="h-9 min-w-[112px] max-w-[140px]"
                                   value={line.unitCost} 
                                   onChange={(e) => {
                                     const cost = Number(e.target.value || 0);
@@ -867,11 +865,9 @@ export default function GrvDetailsPage() {
                               {grv.status === "DRAFT" ? (
                                 <div className="flex justify-end items-center gap-1">
                                   <span className="text-slate-400 text-xs">{currency}</span>
-                                  <Input 
-                                    type="number" 
-                                    step="0.01" 
+                                  <MoneyInput
                                     min="0"
-                                    className="h-8 w-24 text-right font-mono" 
+                                    className="h-9 min-w-[112px] max-w-[140px]"
                                     value={line.unitCost} 
                                     onChange={(e) => handleLineChange(idx, "unitCost", e.target.value)} 
                                   />

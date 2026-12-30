@@ -27,7 +27,7 @@ import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
-import { QuantityInput } from "@/components/ui/quantity-input";
+import { QuantityInput, MoneyInput } from "@/components/ui/quantity-input";
 import { ProductCombobox } from "@/components/ui/product-combobox";
 import { CreateSupplierDialog } from "@/components/suppliers/create-supplier-dialog";
 import { QuickCreateProductDialog } from "@/components/products/quick-create-product-dialog";
@@ -357,10 +357,8 @@ export default function PurchaseReturnFormPage({
                             />
                           </div>
                           <div className="col-span-2">
-                            <Input
-                              type="number"
+                            <MoneyInput
                               min="0"
-                              step="0.01"
                               value={line.unitCost}
                               onChange={(e) => updateLine(index, { unitCost: e.target.value })}
                               className="h-9 text-right"

@@ -2168,7 +2168,9 @@ export class DatabaseStorage implements IStorage {
       if (invoiceData.exchangeRate != null && !(Number(invoiceData.exchangeRate) > 0 && Number.isFinite(Number(invoiceData.exchangeRate)))) {
         throw Object.assign(new Error("Enter an exchange rate greater than zero."), { statusCode: 400 });
       }
-      // Ledger-only hint; it is not a column on the invoices table.
+      // Request-only flags; not columns on the invoices table.
+      const requestedFiscal = invoiceData.isFiscalized !== false;
+      delete invoiceData.isFiscalized;
       delete invoiceData.revenueAccountCode;
       delete invoiceData.agencyDisbursements;
 
@@ -2272,7 +2274,19 @@ export class DatabaseStorage implements IStorage {
       } else {
         [invoice] = await tx.insert(invoices).values({
           ...invoiceValues,
-          invoiceNumber: await this.getNextInvoiceNumber(invoiceData.companyId, invoiceData.transactionType === "CreditNote" ? "CN" : invoiceData.transactionType === "DebitNote" ? "DN" : "INV"),
+          invoiceNumber: await this.getNextInvoiceNumber(
+            invoiceData.companyId,
+            (() => {
+              const rawTx = String(invoiceData.transactionType || "").trim().toLowerCase();
+              const rawSt = String(invoiceData.status || "").trim().toLowerCase();
+              if (rawTx === "creditnote") return "CN";
+              if (rawTx === "debitnote") return "DN";
+              if (rawTx.includes("proforma") || rawSt.includes("proforma")) return "PF";
+              if (rawTx === "quote" || rawTx === "quotation" || rawSt === "quote" || rawSt === "quotation") return "QT";
+              if (invoiceData.isPos && !requestedFiscal) return "POS";
+              return "INV";
+            })()
+          ),
         }).returning();
       }
       const normalizedStatus = String(invoice.status || "").toLowerCase();

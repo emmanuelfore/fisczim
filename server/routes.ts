@@ -14341,8 +14341,19 @@ export async function registerRoutes(
       // A discount saved on the header has just moved to the lines, so they change with it.
       if (input.items || computed.headerDiscountAmount > 0) updateData.items = computed.items;
 
-      if (isIssueTransition && existingInvoice.invoiceNumber?.startsWith("DRAFT")) {
-        updateData.invoiceNumber = await storage.getNextInvoiceNumber(existingInvoice.companyId);
+      const targetTxType = String(updateData.transactionType || existingInvoice.transactionType || "").trim().toLowerCase();
+      const targetIsNonFiscalPrefix =
+        existingInvoice.invoiceNumber?.startsWith("DRAFT") ||
+        (existingInvoice.invoiceNumber?.startsWith("PF-") && !targetTxType.includes("proforma")) ||
+        (existingInvoice.invoiceNumber?.startsWith("QT-") && !["quote", "quotation"].includes(targetTxType));
+      if (isIssueTransition && targetIsNonFiscalPrefix) {
+        const issuePrefix =
+          targetTxType === "creditnote" ? "CN"
+          : targetTxType === "debitnote" ? "DN"
+          : targetTxType.includes("proforma") ? "PF"
+          : ["quote", "quotation"].includes(targetTxType) ? "QT"
+          : "INV";
+        updateData.invoiceNumber = await storage.getNextInvoiceNumber(existingInvoice.companyId, issuePrefix);
       }
 
       const userId = (req as any).user?.id;
@@ -14799,8 +14810,8 @@ export async function registerRoutes(
       const invoice = await invoiceForRequester(req, res, id);
 
       if (!invoice) return;
-      if (invoice.status !== "quote") {
-        return res.status(400).json({ message: "Only quotations can be converted to invoices" });
+      if (invoice.status !== "quote" && invoice.transactionType !== "ProformaInvoice") {
+        return res.status(400).json({ message: "Only quotations or proforma invoices can be converted to invoices" });
       }
 
       // Generate new Invoice Number

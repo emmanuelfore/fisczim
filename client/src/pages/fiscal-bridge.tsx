@@ -148,7 +148,6 @@ export default function FiscalBridgeOnlinePage() {
             <th className="px-4 py-2.5">Invoice</th>
             <th className="px-4 py-2.5">Customer / TIN</th>
             <th className="px-4 py-2.5 text-right">Amount</th>
-            <th className="px-4 py-2.5">Buyer Data</th>
             <th className="px-4 py-2.5">Fiscal Day</th>
             <th className="px-4 py-2.5">Status</th>
             <th className="px-4 py-2.5 text-right">Actions</th>
@@ -157,13 +156,13 @@ export default function FiscalBridgeOnlinePage() {
         <tbody className="divide-y divide-[#EAEEF2]">
           {isLoading ? (
             <tr>
-              <td colSpan={7} className="px-4 py-10 text-center text-[#5B6B7A]">
+              <td colSpan={6} className="px-4 py-10 text-center text-[#5B6B7A]">
                 Loading live documents from PostgreSQL…
               </td>
             </tr>
           ) : rows.length === 0 ? (
             <tr>
-              <td colSpan={7} className="px-4 py-10 text-center text-[#5B6B7A]">
+              <td colSpan={6} className="px-4 py-10 text-center text-[#5B6B7A]">
                 No matching documents.
               </td>
             </tr>
@@ -190,28 +189,17 @@ export default function FiscalBridgeOnlinePage() {
                   </td>
                   <td className="px-4 py-2.5">
                     <div className="font-medium text-[#0B1B2B]">{doc.customerName || "Walk-in Customer"}</div>
-                    <div className="font-mono text-[11px] text-[#5B6B7A]">
-                      {doc.customerTin ? `TIN: ${doc.customerTin}` : "No TIN"}
-                      {doc.customerVat ? ` • VAT: ${doc.customerVat}` : ""}
+                    <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#5B6B7A]">
+                      <span>{doc.customerTin ? `TIN: ${doc.customerTin}` : "No TIN"}{doc.customerVat ? ` • VAT: ${doc.customerVat}` : ""}</span>
+                      {doc.fiscalCode && !doc.buyerDataSent && (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-[#FEF3C7] px-1.5 py-0.5 font-sans text-[10px] font-semibold text-[#8A4A06]">
+                          <AlertTriangle className="h-2.5 w-2.5" /> No buyer sent
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td className="px-4 py-2.5 text-right font-mono font-semibold text-[#0B1B2B]">
                     {doc.currency || "USD"} {Number(doc.total || 0).toFixed(2)}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    {!doc.fiscalCode ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#F3F5F7] px-2 py-0.5 text-[11px] text-[#5B6B7A]">
-                        <Clock className="h-3 w-3" /> Not sent
-                      </span>
-                    ) : doc.buyerDataSent ? (
-                      <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ background: "#D9F5EA", color: "#0B6B4D" }}>
-                        <CheckCircle2 className="h-3 w-3" /> Sent
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium" style={{ background: "#FEF3C7", color: "#8A4A06" }}>
-                        <AlertTriangle className="h-3 w-3" /> Missing
-                      </span>
-                    )}
                   </td>
                   <td className="px-4 py-2.5 font-mono text-[12px] text-[#0B1B2B]">
                     {doc.fiscalCode ? (
@@ -237,8 +225,11 @@ export default function FiscalBridgeOnlinePage() {
                           <Copy className="h-3.5 w-3.5" />
                         </button>
                       )}
-                      <Link href={`/invoices/${doc.id}`} className="inline-flex items-center gap-1 rounded-md border border-[#C5CED8] bg-white px-2.5 py-1 text-[12px] font-medium text-[#0B1B2B] hover:bg-[#F3F5F7]">
-                        <ExternalLink className="h-3 w-3" /> Open
+                      <Link href={`/invoices/${doc.id}`} title="View & download PDF" className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium text-white hover:opacity-90" style={{ background: "#0B7A5A" }}>
+                        <Download className="h-3 w-3" /> PDF
+                      </Link>
+                      <Link href={`/invoices/${doc.id}`} title="Open invoice details" className="inline-flex items-center gap-1 rounded-md border border-[#C5CED8] bg-white px-2 py-1 text-[12px] font-medium text-[#0B1B2B] hover:bg-[#F3F5F7]">
+                        <ExternalLink className="h-3 w-3" />
                       </Link>
                     </div>
                   </td>
@@ -259,7 +250,7 @@ export default function FiscalBridgeOnlinePage() {
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white p-1"><img src={brand.loadingLogo || brand.logo} alt={brand.name} className="h-full w-full object-contain" /></div>
             <div>
               <div className="text-[14px] font-semibold text-white leading-tight">FiscalBridge</div>
-              <div className="text-[11px] text-[#8A9BAE]">Online Console • v{data?.version || "1.0.4"}</div>
+              <div className="text-[11px] text-[#8A9BAE]">Online Console • v{data?.version || "1.0.6"}</div>
             </div>
           </div>
           <nav className="mt-3 space-y-0.5 px-2">
@@ -306,7 +297,7 @@ export default function FiscalBridgeOnlinePage() {
               <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} /> Refresh
             </button>
             <a href={data?.downloadUrl || "https://fiscalstack.co.zw/download/fiscalbridge"} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-semibold text-white" style={{ background: "#0B7A5A" }}>
-              <Download className="h-3.5 w-3.5" /> Download v{data?.version || "1.0.4"}
+              <Download className="h-3.5 w-3.5" /> Download v{data?.version || "1.0.6"}
             </a>
           </div>
         </header>

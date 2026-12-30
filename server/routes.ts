@@ -15635,7 +15635,7 @@ export async function registerRoutes(
         pendingOrFailed: rows.filter((r) => !r.fiscalCode || ["pending", "failed", "warning"].includes(String(r.fdmsStatus || "").toLowerCase())).length,
       };
 
-      res.json({ version: "1.0.4", downloadUrl: "https://fiscalstack.co.zw/download/fiscalbridge", summary, documents: rows });
+      res.json({ version: "1.0.6", downloadUrl: "https://fiscalstack.co.zw/download/fiscalbridge", summary, documents: rows });
     } catch (err: any) {
       console.error("[FiscalBridge] documents feed error:", err);
       res.status(500).json({ message: err.message || "Failed to load FiscalBridge documents" });
@@ -15685,7 +15685,7 @@ export async function registerRoutes(
         ORDER BY i.id DESC
         LIMIT ${limit}
       `);
-      res.json({ version: "1.0.5", documents: result.rows || [] });
+      res.json({ version: "1.0.6", documents: result.rows || [] });
     } catch (err: any) {
       console.error("[FiscalBridge] api-key documents feed error:", err);
       res.status(500).json({ message: err.message || "Failed to load documents" });

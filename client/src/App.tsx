@@ -35,6 +35,7 @@ const MrpDashboard = lazy(() => import("@/pages/manufacturing/mrp-dashboard"));
 const StandardCostsPage = lazy(() => import("@/pages/manufacturing/standard-costs"));
 
 const InvoicesPage = lazy(() => import("@/pages/invoices"));
+const FiscalBridgeOnlinePage = lazy(() => import("@/pages/fiscal-bridge"));
 const CreateInvoicePage = lazy(() => import("@/pages/create-invoice"));
 const InvoiceDetailsPage = lazy(() => import("@/pages/invoice-details"));
 const InvoiceTemplateDesignerPage = lazy(() => import("@/pages/invoice-template-designer"));
@@ -483,6 +484,9 @@ function Router() {
       </Route>
       <Route path="/invoices">
         {() => <ProtectedRoute component={InvoicesPage} />}
+      </Route>
+      <Route path="/fiscal-bridge">
+        {() => <ProtectedRoute component={FiscalBridgeOnlinePage} />}
       </Route>
       <Route path="/invoices/new">
         {() => <ProtectedRoute component={CreateInvoicePage} />}

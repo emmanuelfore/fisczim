@@ -404,6 +404,7 @@ function WorkspaceShell({
         { icon: Server, label: `${fa.deviceLabel} Settings`, href: "/settings?tab=zimra" },
         { icon: ShieldCheck, label: "Tax Configuration", href: "/tax-config" },
         { icon: ClipboardList, label: "Transaction Logs", href: "/zimra-logs" },
+        { icon: Server, label: "FiscalBridge Online", href: "/fiscal-bridge" },
         { icon: FileText, label: `Tax & ${fa.authorityShortName} Report`, href: "/reports/tax" },
         { icon: Coins, label: "VAT Returns", href: "/accounting/reports/vat-return" },
         { icon: History, label: "Posting Audit Trail", href: "/accounting/audit-trail" },

@@ -15568,6 +15568,80 @@ export async function registerRoutes(
   });
 
   // Company-wide payments list with invoice + customer info
+  // Online FiscalBridge documents feed (live PostgreSQL view with ZIMRA buyerData check)
+  app.get("/api/companies/:companyId/fiscal-bridge/documents", requireAuthOrApiKey, async (req, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      if (!Number.isInteger(companyId) || companyId <= 0) {
+        return res.status(400).json({ message: "Invalid companyId" });
+      }
+      const limit = Math.min(Math.max(parseInt(String(req.query.limit || "150"), 10) || 150, 1), 500);
+      const search = String(req.query.search || "").trim().toLowerCase();
+
+      const result = await db.execute(sql`
+        SELECT
+          i.id,
+          i.invoice_number AS "invoiceNumber",
+          i.transaction_type AS "transactionType",
+          i.issue_date AS "issueDate",
+          i.created_at AS "createdAt",
+          i.currency,
+          i.subtotal,
+          i.tax_amount AS "taxAmount",
+          i.total,
+          i.status,
+          i.fdms_status AS "fdmsStatus",
+          i.fiscal_day_no AS "fiscalDayNo",
+          i.receipt_counter AS "receiptCounter",
+          i.receipt_global_no AS "receiptGlobalNo",
+          i.fiscal_code AS "fiscalCode",
+          i.qr_code_data AS "qrCodeData",
+          i.related_invoice_id AS "relatedInvoiceId",
+          i.notes,
+          c.id AS "customerId",
+          c.name AS "customerName",
+          c.tin AS "customerTin",
+          c.vat_number AS "customerVat",
+          (
+            SELECT (zl.request_payload::jsonb -> 'receipt' -> 'buyerData') IS NOT NULL
+            FROM zimra_logs zl
+            WHERE zl.company_id = i.company_id
+              AND zl.endpoint = 'Invoice Submission'
+              AND zl.request_payload::jsonb -> 'receipt' ->> 'invoiceNo' = i.invoice_number
+            ORDER BY zl.id DESC
+            LIMIT 1
+          ) AS "buyerDataSent"
+        FROM invoices i
+        LEFT JOIN customers c ON c.id = i.customer_id
+        WHERE i.company_id = ${companyId}
+        ORDER BY i.id DESC
+        LIMIT ${limit}
+      `);
+
+      let rows = (result.rows || []) as any[];
+      if (search) {
+        rows = rows.filter((r) =>
+          [r.invoiceNumber, r.customerName, r.customerTin, r.customerVat, r.notes]
+            .some((v) => String(v || "").toLowerCase().includes(search))
+        );
+      }
+
+      const summary = {
+        total: rows.length,
+        invoices: rows.filter((r) => r.transactionType !== "CreditNote" && r.transactionType !== "DebitNote").length,
+        creditNotes: rows.filter((r) => r.transactionType === "CreditNote").length,
+        withBuyerData: rows.filter((r) => r.buyerDataSent === true).length,
+        missingBuyerData: rows.filter((r) => r.fiscalCode && r.buyerDataSent !== true).length,
+        pendingOrFailed: rows.filter((r) => !r.fiscalCode || ["pending", "failed", "warning"].includes(String(r.fdmsStatus || "").toLowerCase())).length,
+      };
+
+      res.json({ version: "1.0.4", downloadUrl: "https://fiscalstack.co.zw/download/fiscalbridge", summary, documents: rows });
+    } catch (err: any) {
+      console.error("[FiscalBridge] documents feed error:", err);
+      res.status(500).json({ message: err.message || "Failed to load FiscalBridge documents" });
+    }
+  });
+
   app.get("/api/companies/:id/payments", requireAuthOrApiKey, async (req, res) => {
     try {
       const companyId = req.params.id ? Number(req.params.id) : (req as any).apiKeyCompanyId;

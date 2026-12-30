@@ -95,7 +95,7 @@ export default function HRDashboard() {
                 </CardHeader>
                 <CardContent>
                   <div className="text-2xl font-bold text-slate-900 dark:text-white">
-                    {latest ? runFmt(latest.totalNet, latest.currency) : formatMoney(0, companyCurrency)}
+                    {latest?.payments ? <div className="text-lg"><div>USD {Number(latest.payments.usd).toFixed(2)}</div><div>ZiG {Number(latest.payments.zig).toFixed(2)}</div></div> : latest ? runFmt(latest.totalNet, latest.currency) : formatMoney(0, companyCurrency)}
                   </div>
                   <p className="text-xs text-slate-500">
                     {latest ? `${latest.periodStart} to ${latest.periodEnd}` : "No payroll runs yet"}
@@ -199,6 +199,10 @@ export default function HRDashboard() {
                   <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400">{fmt(data?.yearTotals?.totalNet)}</div>
                 </div>
               </CardContent>
+              {data?.yearNetPayments && data.yearNetPayments.ZiG>0 && <div className="border-t px-6 py-3 text-sm">
+                <strong>Year-to-date net payments</strong> · USD {Number(data.yearNetPayments.USD).toFixed(2)} · ZiG {Number(data.yearNetPayments.ZiG).toFixed(2)}
+                <div className="text-xs text-muted-foreground">Split runs are shown at USD equivalent in the gross, deductions and net totals above.</div>
+              </div>}
               {otherYearCurrencies.length > 0 && (
                 <div className="border-t border-slate-100 dark:border-slate-800 px-6 py-3 text-xs text-slate-500">
                   {otherYearCurrencies.map((t: any) => (
@@ -253,7 +257,7 @@ export default function HRDashboard() {
                             </TableCell>
                             <TableCell className="text-right">{runFmt(r.totalGross, r.currency)}</TableCell>
                             <TableCell className="text-right text-rose-600 dark:text-rose-400">{runFmt(r.totalDeductions, r.currency)}</TableCell>
-                            <TableCell className="text-right font-bold text-emerald-600 dark:text-emerald-400">{runFmt(r.totalNet, r.currency)}</TableCell>
+                            <TableCell className="text-right font-bold text-emerald-600 dark:text-emerald-400">{r.payments ? <><div>USD {Number(r.payments.usd).toFixed(2)}</div><div>ZiG {Number(r.payments.zig).toFixed(2)}</div></> : runFmt(r.totalNet, r.currency)}</TableCell>
                             <TableCell>
                               <Badge className={meta.className}>{meta.label}</Badge>
                             </TableCell>

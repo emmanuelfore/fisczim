@@ -10,6 +10,7 @@ export interface PayrollCsvRecord {
   aidsLevy: string;
   otherDeductions: string;
   netPay: string;
+  netUsd?: string|null;netZig?:string|null;rate?:string|null;
 }
 
 export function generatePayrollSummaryCsv(records: PayrollCsvRecord[]): string {
@@ -24,7 +25,8 @@ export function generatePayrollSummaryCsv(records: PayrollCsvRecord[]): string {
       nssa: 'NSSA',
       aidsLevy: 'AIDS Levy',
       otherDeductions: 'Other Deductions',
-      netPay: 'Net Pay'
+      netPay: records[0]?.netUsd!=null?'Net (USD equivalent)':'Net Pay',
+      ...(records[0]?.netUsd!=null?{netUsd:'Net USD',netZig:'Net ZiG',rate:'ZiG per USD'}:{})
     }
   });
 }

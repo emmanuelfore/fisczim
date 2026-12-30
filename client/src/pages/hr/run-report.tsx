@@ -78,7 +78,7 @@ export default function HrRunReport() {
     pensionEr: sumBy((l) => l.runData.pensionEmployer),
     deductions: sumBy((l) => l.runData.totalDeductions),
     net: sumBy((l) => l.runData.netSalary),
-    employerCost: sumBy((l) => l.employerCosts?.total),
+    employerCost: sumBy((l) => sumMoney([l.runData.grossSalary,l.employerCosts?.total])),
   };
 
   const taxes = sumMoney([totals.paye, totals.aids]);
@@ -93,6 +93,7 @@ export default function HrRunReport() {
     className?: string;
     headerClass?: string;
     ytd?: boolean;
+    denomination?: string;
     line: (line: any) => any;
     total: number | null;
   }> = [
@@ -105,8 +106,12 @@ export default function HrRunReport() {
     ...(levies(STATUTORY_RULE_CODES.aidsLevy)
       ? [{ label: "AIDS Levy", line: (l: any) => l.runData.aidsLevy, total: totals.aids }]
       : []),
-    { label: "Net Pay", className: "font-bold text-emerald-600 dark:text-emerald-400", line: (l) => l.runData.netSalary, total: totals.net },
-    { label: "Employer Cost", className: "text-purple-600 dark:text-purple-400", line: (l) => l.employerCosts?.total, total: totals.employerCost },
+    { label: run.currency==="SPLIT"?"Net (USD equivalent)":"Net pay", className: "font-bold text-emerald-600 dark:text-emerald-400", line: (l) => l.runData.netSalary, total: totals.net },
+    ...(run.currency==="SPLIT" ? [
+      {label:"Net USD", denomination:"USD",line:(l:any)=>l.runData.netSalaryUsd,total:sumBy(l=>l.runData.netSalaryUsd)},
+      {label:"Net ZiG", denomination:"ZiG",line:(l:any)=>l.runData.netSalaryZig,total:sumBy(l=>l.runData.netSalaryZig)}
+    ] : []),
+    { label: "Employer Cost", className: "text-purple-600 dark:text-purple-400", line: (l) => sumMoney([l.runData.grossSalary,l.employerCosts?.total]), total: totals.employerCost },
     // Year-to-date, in the run's own currency and already summed server-side -
     // never added across ZiG and USD. A compact gross / PAYE / net trio keeps the
     // existing columns readable; the table scrolls horizontally on narrow screens.
@@ -240,6 +245,7 @@ export default function HrRunReport() {
 
         <div id="run-report" className="space-y-6">
           <EmployerHeader companyId={companyId}/>
+          {run.currency==="SPLIT" && <p className="font-semibold">Net payments · USD {sumBy(l=>l.runData.netSalaryUsd).toFixed(2)} · ZiG {sumBy(l=>l.runData.netSalaryZig).toFixed(2)} · 1 USD = {Number(run.exchangeRate)} ZiG</p>}
           <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
             <div>
               <h2 className="text-xl font-bold text-slate-900 dark:text-white">Payroll summary</h2>
@@ -426,7 +432,7 @@ export default function HrRunReport() {
                             // not a zero a manager would have to explain.
                             <span className="text-slate-400 dark:text-slate-500">—</span>
                           ) : (
-                            money(column.line(l))
+                            formatMoney(column.line(l), column.denomination ?? moneyCurrency)
                           )}
                         </TableCell>
                       ))}
@@ -436,7 +442,7 @@ export default function HrRunReport() {
                     <TableCell>Total</TableCell>
                     {breakdownColumns.map((column) => (
                       <TableCell key={column.label} className="text-right">
-                        {column.total === null ? "" : money(column.total)}
+                        {column.total === null ? "" : formatMoney(column.total, column.denomination ?? moneyCurrency)}
                       </TableCell>
                     ))}
                   </TableRow>

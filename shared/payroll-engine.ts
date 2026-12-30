@@ -477,9 +477,20 @@ export class ZimbabwePayrollEngine {
     const netSalary = r2(grossSalary - totalDeductions);
 
     // ── 14. Split Currency ─────────────────────────────────────────────────
-    const usdRatio = r2(Number(input.usdPercentage ?? 100) / 100);
-    const zigRatio = r2(Number(input.zigPercentage || 0) / 100);
-    const rate = Number(input.exchangeRate || 1);
+    const usdPoints = Math.round(Number(input.usdPercentage ?? 100) * 100);
+    const zigPoints = Math.round(Number(input.zigPercentage ?? 0) * 100);
+    const rate = Number(input.exchangeRate ?? 1);
+    if (usdPoints < 0 || zigPoints < 0 || usdPoints + zigPoints !== 10000 || !Number.isFinite(rate) || rate <= 0)
+      throw new Error("Payment percentages must total 100 and the exchange rate must be positive.");
+    // Allocate USD cents first and convert the remaining cents once.
+    const allocate = (value: number) => {
+      const amount = Math.round(value * 100);
+      const usd = Math.round(amount * usdPoints / 10000);
+      return { usd: usd / 100, zig: Math.round((amount - usd) * rate + 1e-8) / 100 };
+    };
+    const netPayment = allocate(netSalary);
+    const taxPayment = allocate(payeFinal);
+    const nssaPayment = allocate(nssaEmployee);
 
     const ruleName = (code: string, fallback: string) => rulesByCode.get(code)?.name || fallback;
     const statutoryBreakdown: StatutoryBreakdown = {
@@ -546,12 +557,12 @@ export class ZimbabwePayrollEngine {
 
       usdPercentage: Number(input.usdPercentage),
       zigPercentage: Number(input.zigPercentage),
-      netSalaryUsd: r2(netSalary * usdRatio),
-      netSalaryZig: r2(netSalary * zigRatio * rate),
-      payeUsd: r2(payeFinal * usdRatio),
-      payeZig: r2(payeFinal * zigRatio * rate),
-      nssaEmployeeUsd: r2(nssaEmployee * usdRatio),
-      nssaEmployeeZig: r2(nssaEmployee * zigRatio * rate),
+      netSalaryUsd: netPayment.usd,
+      netSalaryZig: netPayment.zig,
+      payeUsd: taxPayment.usd,
+      payeZig: taxPayment.zig,
+      nssaEmployeeUsd: nssaPayment.usd,
+      nssaEmployeeZig: nssaPayment.zig,
 
       totalEmployerCost: r2(grossSalary + nssaEmployer + pensionEmployer + necEmployer + apwcsAmount + wcifAmount + zimdefAmount + standardsLevyAmount),
       statutoryBreakdown,

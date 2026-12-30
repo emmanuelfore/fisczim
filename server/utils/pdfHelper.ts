@@ -21,6 +21,7 @@ export interface PayslipData {
   deductions: Array<{ name: string; amount: number }>;
   grossPay: number;
   netPay: number;
+  splitPayment?: {usd:number;zig:number;rate:number};
   /** What the employer pays on top of gross: its own levies. Employees ask. */
   employerCost?: number | null;
   taxYear?: number;
@@ -146,8 +147,13 @@ export async function generatePayslipPdf(data: PayslipData): Promise<Uint8Array>
     page.drawText(`Employer cost: ${show(data.employerCost)}`, { x: mid + 20, y, size: 9, font, color: GREY });
   }
   y -= 24;
-  page.drawText(`NET PAY: ${show(data.netPay)}`, { x: MARGIN, y, size: 14, font: boldFont });
-  y -= 30;
+  page.drawText((data.splitPayment?"NET PAY (USD equivalent) ":"NET PAY ")+show(data.netPay), {x:MARGIN,y,size:14,font:boldFont});
+  if(data.splitPayment){
+    const {usd,zig,rate}=data.splitPayment;
+    y-=17;
+    page.drawText("USD "+usd.toFixed(2)+"    |    ZiG "+zig.toFixed(2)+"    |    1 USD = "+rate+" ZiG",{x:MARGIN,y,size:11,font:boldFont});
+  }
+  y-=30;
 
   // Year to date. Without it an employee cannot see why a marginal band moved their
   // month, and the cumulative PAYE is what the annual P6 certificate must agree with.

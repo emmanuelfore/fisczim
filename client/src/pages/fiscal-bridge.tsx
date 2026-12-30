@@ -20,6 +20,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { useCompany } from "@/hooks/use-companies";
+import { useBranding } from "@/hooks/use-branding";
 
 type NavPage = "dashboard" | "documents" | "fiscal" | "dayclose" | "settings";
 type FilterTab = "all" | "invoices" | "credit_notes" | "missing_buyer" | "needs_review";
@@ -59,6 +60,7 @@ export default function FiscalBridgeOnlinePage() {
   const { toast } = useToast();
   const companyId = parseInt(localStorage.getItem("selectedCompanyId") || "0", 10);
   const { data: company } = useCompany(companyId, false);
+  const branding = useBranding();
   const [activePage, setActivePage] = useState<NavPage>("dashboard");
   const [tab, setTab] = useState<FilterTab>("all");
   const [search, setSearch] = useState("");
@@ -254,7 +256,7 @@ export default function FiscalBridgeOnlinePage() {
       <aside className="hidden md:flex md:w-[216px] shrink-0 flex-col justify-between text-[#B7C4D1]" style={{ background: "#0B1B2B", borderRight: "1px solid #16304A" }}>
         <div>
           <div className="flex items-center gap-2.5 px-4 py-5" style={{ borderBottom: "1px solid #16304A" }}>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg font-bold text-[#0B1B2B]" style={{ background: "#3DDC97" }}>FB</div>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white p-1"><img src={branding?.logoUrl || "/favicon.png"} alt={branding?.appName || "FiscalStack"} className="h-full w-full object-contain" /></div>
             <div>
               <div className="text-[14px] font-semibold text-white leading-tight">FiscalBridge</div>
               <div className="text-[11px] text-[#8A9BAE]">Online Console • v{data?.version || "1.0.4"}</div>

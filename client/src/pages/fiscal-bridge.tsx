@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { pdf } from "@react-pdf/renderer";
 import QRCode from "qrcode";
+import JSZip from "jszip";
+import { BarChart, Bar, ResponsiveContainer, Tooltip as RechartsTooltip } from "recharts";
 import {
   LayoutDashboard,
   FileText,
@@ -24,6 +26,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Loader2,
+  Upload,
+  Moon,
+  Sun,
+  Command,
+  Archive,
+  FileCheck2,
+  Sparkles,
+  Inbox,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
@@ -51,6 +61,29 @@ function isNeedsRetry(doc: any): boolean {
   if (!doc.fiscalCode) return true;
   const st = String(doc.fdmsStatus || "").toLowerCase();
   return ["pending", "failed", "warning", "error"].includes(st);
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const idx = result.indexOf(",");
+      resolve(idx >= 0 ? result.slice(idx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+    reader.readAsDataURL(file);
+  });
+}
+
+function formatAgo(ts: number): string {
+  if (!ts) return "just now";
+  const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (sec < 5) return "just now";
+  if (sec < 60) return `${sec}s ago`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  return `${Math.floor(min / 60)}h ago`;
 }
 
 function downloadCsv(docs: any[]) {
@@ -100,6 +133,61 @@ export default function FiscalBridgeOnlinePage() {
   const { data: company } = useCompany(companyId, false);
   const { taxTypes } = useTaxConfig(companyId || 0);
 
+  const [dark, setDark] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("fb_theme") === "dark";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("fb_theme", dark ? "dark" : "light");
+    } catch {
+      /* ignore */
+    }
+  }, [dark]);
+
+  // Theme tokens
+  const theme = useMemo(
+    () =>
+      dark
+        ? {
+            canvas: "#07111C",
+            surface: "#0E1D2F",
+            surfaceAlt: "#13263C",
+            surfaceHover: "#152B43",
+            border: "#1E3852",
+            borderSoft: "#193048",
+            text: "#F1F5F9",
+            textMuted: "#94A3B8",
+            textSubtle: "#64748B",
+            inputBg: "#0A1624",
+            pillInactiveBg: "#13263C",
+            pillInactiveText: "#CBD5E1",
+            modalMetaBg: "#0A1624",
+            iframeBg: "#07111C",
+          }
+        : {
+            canvas: "#F3F5F7",
+            surface: "#FFFFFF",
+            surfaceAlt: "#F3F5F7",
+            surfaceHover: "#F8FAFB",
+            border: "#DDE3E9",
+            borderSoft: "#EAEEF2",
+            text: "#0B1B2B",
+            textMuted: "#5B6B7A",
+            textSubtle: "#8A9BAE",
+            inputBg: "#FFFFFF",
+            pillInactiveBg: "#F3F5F7",
+            pillInactiveText: "#475569",
+            modalMetaBg: "#F8FAFC",
+            iframeBg: "#E5E7EB",
+          },
+    [dark],
+  );
+
   const [activePage, setActivePage] = useState<NavPage>("dashboard");
   const [tab, setTab] = useState<FilterTab>("all");
   const [search, setSearch] = useState("");
@@ -108,8 +196,20 @@ export default function FiscalBridgeOnlinePage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
 
+  const [selectedIds, setSelectedIds] = useState<Set<string | number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState<"retry" | "zip" | null>(null);
+
   const [retryingId, setRetryingId] = useState<string | number | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | number | null>(null);
+
+  // Drag & drop PDF upload
+  const [dragActive, setDragActive] = useState(false);
+  const [uploadingPdfs, setUploadingPdfs] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Command palette (Ctrl+K)
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [cmdQuery, setCmdQuery] = useState("");
 
   // Standalone document detail / PDF preview modal
   const [selectedDoc, setSelectedDoc] = useState<any | null>(null);
@@ -117,7 +217,14 @@ export default function FiscalBridgeOnlinePage() {
   const [modalPdfLoading, setModalPdfLoading] = useState(false);
   const [modalPdfError, setModalPdfError] = useState<string | null>(null);
 
-  const { data, isLoading, isFetching, refetch } = useQuery({
+  // Relative "Updated Xs ago" ticker
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 5000);
+    return () => clearInterval(id);
+  }, []);
+
+  const { data, isLoading, isFetching, dataUpdatedAt, refetch } = useQuery({
     queryKey: ["fiscal-bridge-documents", companyId],
     queryFn: async () => {
       const res = await apiFetch(`/api/companies/${companyId}/fiscal-bridge/documents?limit=500`);
@@ -157,7 +264,9 @@ export default function FiscalBridgeOnlinePage() {
       credit_notes: docs.filter((d) => d.transactionType === "CreditNote").length,
       fiscalized: docs.filter((d) => Boolean(d.fiscalCode)).length,
       needs_review: docs.filter(
-        (d) => !d.fiscalCode || ["pending", "failed", "warning", "error"].includes(String(d.fdmsStatus || "").toLowerCase()),
+        (d) =>
+          !d.fiscalCode ||
+          ["pending", "failed", "warning", "error"].includes(String(d.fdmsStatus || "").toLowerCase()),
       ).length,
       missing_buyer: docs.filter((d) => d.fiscalCode && d.buyerDataSent !== true).length,
       stamped_pdf: docs.filter((d) => Boolean(d.stampedPdfUrl)).length,
@@ -165,13 +274,38 @@ export default function FiscalBridgeOnlinePage() {
     [docs],
   );
 
+  // Mini 7-day activity sparkline for Total Documents KPI
+  const sparkData = useMemo(() => {
+    const counts = new Map<string, number>();
+    const today = new Date();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(today);
+      d.setDate(today.getDate() - i);
+      counts.set(d.toISOString().slice(0, 10), 0);
+    }
+    for (const doc of docs) {
+      const raw = doc.issueDate || doc.createdAt;
+      if (!raw) continue;
+      const key = new Date(raw).toISOString().slice(0, 10);
+      if (counts.has(key)) counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return Array.from(counts.entries()).map(([date, count]) => ({
+      day: date.slice(5),
+      count,
+    }));
+  }, [docs]);
+
+  const fiscalPct = summary.total > 0 ? Math.round((tabCounts.fiscalized / summary.total) * 100) : 0;
+  const pdfPct = summary.total > 0 ? Math.round((tabCounts.stamped_pdf / summary.total) * 100) : 0;
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const fromTs = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
     const toTs = dateTo ? new Date(`${dateTo}T23:59:59`).getTime() : null;
 
     return docs.filter((d) => {
-      if (tab === "invoices" && (d.transactionType === "CreditNote" || d.transactionType === "DebitNote")) return false;
+      if (tab === "invoices" && (d.transactionType === "CreditNote" || d.transactionType === "DebitNote"))
+        return false;
       if (tab === "credit_notes" && d.transactionType !== "CreditNote") return false;
       if (tab === "fiscalized" && !d.fiscalCode) return false;
       if (
@@ -191,8 +325,9 @@ export default function FiscalBridgeOnlinePage() {
       }
 
       if (!q) return true;
-      return [d.invoiceNumber, d.customerName, d.customerTin, d.customerVat, d.notes, d.fiscalCode]
-        .some((v) => String(v || "").toLowerCase().includes(q));
+      return [d.invoiceNumber, d.customerName, d.customerTin, d.customerVat, d.notes, d.fiscalCode].some((v) =>
+        String(v || "").toLowerCase().includes(q),
+      );
     });
   }, [docs, tab, search, dateFrom, dateTo]);
 
@@ -205,6 +340,18 @@ export default function FiscalBridgeOnlinePage() {
   const startIdx = (safePage - 1) * pageSize;
   const paginatedRows = filtered.slice(startIdx, startIdx + pageSize);
 
+  const cmdMatches = useMemo(() => {
+    const q = cmdQuery.trim().toLowerCase();
+    if (!q) return docs.slice(0, 8);
+    return docs
+      .filter((d) =>
+        [d.invoiceNumber, d.customerName, d.customerTin, d.customerVat, d.fiscalCode].some((v) =>
+          String(v || "").toLowerCase().includes(q),
+        ),
+      )
+      .slice(0, 12);
+  }, [docs, cmdQuery]);
+
   // Clean up object URL when modal closes or changes
   useEffect(() => {
     return () => {
@@ -212,7 +359,7 @@ export default function FiscalBridgeOnlinePage() {
     };
   }, [modalPdfUrl]);
 
-  // Build PDF Blob URL without navigating away from /fiscal-bridge
+  // Build PDF Blob without navigating away from /fiscal-bridge
   const buildPdfBlob = async (doc: any): Promise<{ blob: Blob; fileName: string }> => {
     if (doc.stampedPdfUrl) {
       const resp = await apiFetch(doc.stampedPdfUrl);
@@ -283,6 +430,45 @@ export default function FiscalBridgeOnlinePage() {
     setSelectedDoc(null);
   };
 
+  const selectedIndex = useMemo(() => {
+    if (!selectedDoc) return -1;
+    return filtered.findIndex((d) => d.id === selectedDoc.id);
+  }, [filtered, selectedDoc]);
+
+  const navigateModal = (delta: number) => {
+    if (selectedIndex < 0) return;
+    const nextIdx = selectedIndex + delta;
+    if (nextIdx >= 0 && nextIdx < filtered.length) {
+      openDocumentModal(filtered[nextIdx]);
+    }
+  };
+
+  // Global keyboard shortcuts (Ctrl+K, Modal arrows / Esc / D / R)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+        setCmdQuery("");
+        return;
+      }
+      if (e.key === "Escape") {
+        if (cmdOpen) setCmdOpen(false);
+        else if (selectedDoc) closeModal();
+        return;
+      }
+      if (!selectedDoc || cmdOpen) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "ArrowLeft") navigateModal(-1);
+      else if (e.key === "ArrowRight") navigateModal(1);
+      else if (e.key.toLowerCase() === "d") handleDownloadPdf(selectedDoc);
+      else if (e.key.toLowerCase() === "r" && isNeedsRetry(selectedDoc)) handleRetryFiscalize(selectedDoc);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
   const handleDownloadPdf = async (doc: any) => {
     setDownloadingId(doc.id);
     try {
@@ -345,6 +531,135 @@ export default function FiscalBridgeOnlinePage() {
     }
   };
 
+  // Drag-and-drop / manual upload of stamped PDFs
+  const handleUploadPdfFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList).filter((f) => f.name.toLowerCase().endsWith(".pdf"));
+    if (files.length === 0) {
+      toast({ title: "No PDF files found", description: "Please drop .pdf files only.", variant: "destructive" });
+      return;
+    }
+    setUploadingPdfs(true);
+    let okCount = 0;
+    let failCount = 0;
+    try {
+      for (const file of files) {
+        try {
+          const pdfBase64 = await fileToBase64(file);
+          const invGuess = file.name.replace(/^FISCAL_/i, "").replace(/\.pdf$/i, "").replace(/\s*\(\d+\)$/, "").trim();
+          const resp = await apiFetch("/api/zimra/fiscal-bridge/stamped-pdf", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              invoiceNumber: invGuess,
+              fileName: file.name,
+              pdfBase64,
+            }),
+          });
+          if (resp.ok) okCount++;
+          else failCount++;
+        } catch {
+          failCount++;
+        }
+      }
+      if (okCount > 0) {
+        toast({
+          title: `Uploaded ${okCount} stamped PDF${okCount === 1 ? "" : "s"}`,
+          description: failCount > 0 ? `${failCount} failed.` : "Ready to view and download.",
+        });
+        await refetch();
+      } else {
+        toast({ title: "Upload failed", description: "Could not upload selected PDF(s).", variant: "destructive" });
+      }
+    } finally {
+      setUploadingPdfs(false);
+    }
+  };
+
+  // Bulk actions
+  const selectedDocs = useMemo(() => docs.filter((d) => selectedIds.has(d.id)), [docs, selectedIds]);
+  const selectedRetryable = useMemo(() => selectedDocs.filter((d) => isNeedsRetry(d)), [selectedDocs]);
+
+  const toggleRow = (id: string | number) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectPage = () => {
+    const pageIds = paginatedRows.map((d) => d.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) pageIds.forEach((id) => next.delete(id));
+      else pageIds.forEach((id) => next.add(id));
+      return next;
+    });
+  };
+
+  const handleBulkRetry = async () => {
+    if (selectedRetryable.length === 0) return;
+    setBulkBusy("retry");
+    let ok = 0;
+    let fail = 0;
+    try {
+      for (const doc of selectedRetryable) {
+        try {
+          const resp = await apiFetch(`/api/invoices/${doc.id}/fiscalize`, { method: "POST" });
+          if (resp.ok) ok++;
+          else fail++;
+        } catch {
+          fail++;
+        }
+      }
+      toast({
+        title: `Bulk retry complete`,
+        description: `${ok} succeeded${fail ? `, ${fail} failed` : ""}.`,
+      });
+      setSelectedIds(new Set());
+      await refetch();
+    } finally {
+      setBulkBusy(null);
+    }
+  };
+
+  const handleBulkZip = async () => {
+    if (selectedDocs.length === 0) return;
+    setBulkBusy("zip");
+    try {
+      const zip = new JSZip();
+      let added = 0;
+      for (const doc of selectedDocs) {
+        try {
+          const { blob, fileName } = await buildPdfBlob(doc);
+          zip.file(fileName, blob);
+          added++;
+        } catch {
+          /* skip unrenderable */
+        }
+      }
+      if (added === 0) {
+        throw new Error("Could not generate any PDFs for selection");
+      }
+      const content = await zip.generateAsync({ type: "blob" });
+      const url = URL.createObjectURL(content);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `fiscalbridge-${added}-pdfs.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      toast({ title: `Downloaded ZIP`, description: `${added} PDF${added === 1 ? "" : "s"} bundled.` });
+    } catch (err: any) {
+      toast({ title: "ZIP failed", description: err?.message || "Unable to create ZIP", variant: "destructive" });
+    } finally {
+      setBulkBusy(null);
+    }
+  };
+
   const copyCode = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
@@ -383,9 +698,10 @@ export default function FiscalBridgeOnlinePage() {
   const dayOpen = Boolean((company as any)?.fiscalDayOpen);
   const dayNo = (company as any)?.currentFiscalDayNo || "-";
   const dayStatus = (company as any)?.lastFiscalDayStatus || (dayOpen ? "FiscalDayOpened" : "FiscalDayClosed");
+  const allPageSelected = paginatedRows.length > 0 && paginatedRows.every((d) => selectedIds.has(d.id));
 
   const renderFilterBar = () => (
-    <div className="space-y-3 px-4 py-3" style={{ borderBottom: "1px solid #EAEEF2" }}>
+    <div className="space-y-3 px-4 py-3" style={{ borderBottom: `1px solid ${theme.borderSoft}` }}>
       <div className="flex flex-wrap items-center gap-1.5">
         {filterTabs.map((ft) => {
           const active = tab === ft.id;
@@ -394,20 +710,23 @@ export default function FiscalBridgeOnlinePage() {
               key={ft.id}
               type="button"
               onClick={() => setTab(ft.id)}
-              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium transition-all"
               style={
                 active
-                  ? { background: "#0B1B2B", color: "#FFFFFF" }
-                  : { background: "#F3F5F7", color: "#475569" }
+                  ? { background: dark ? "#3DDC97" : "#0B1B2B", color: dark ? "#07111C" : "#FFFFFF" }
+                  : { background: theme.pillInactiveBg, color: theme.pillInactiveText }
               }
             >
               <span>{ft.label}</span>
               <span
-                className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums"
                 style={
                   active
-                    ? { background: "rgba(61,220,151,0.22)", color: "#3DDC97" }
-                    : { background: "#FFFFFF", color: "#5B6B7A" }
+                    ? {
+                        background: dark ? "rgba(7,17,28,0.16)" : "rgba(61,220,151,0.22)",
+                        color: dark ? "#07111C" : "#3DDC97",
+                      }
+                    : { background: dark ? "#0A1624" : "#FFFFFF", color: theme.textMuted }
                 }
               >
                 {ft.count}
@@ -425,7 +744,12 @@ export default function FiscalBridgeOnlinePage() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search invoice, customer, TIN..."
-              className="h-8 w-full rounded-md border border-[#C5CED8] bg-white pl-8 pr-3 text-[12px] outline-none focus:border-[#0B7A5A]"
+              style={{
+                background: theme.inputBg,
+                borderColor: theme.border,
+                color: theme.text,
+              }}
+              className="h-8 w-full rounded-md border pl-8 pr-3 text-[12px] outline-none focus:border-[#0B7A5A]"
             />
           </div>
           <input
@@ -433,15 +757,19 @@ export default function FiscalBridgeOnlinePage() {
             value={dateFrom}
             onChange={(e) => setDateFrom(e.target.value)}
             title="From date"
-            className="h-8 rounded-md border border-[#C5CED8] bg-white px-2 text-[12px] text-[#0B1B2B] outline-none focus:border-[#0B7A5A]"
+            style={{ background: theme.inputBg, borderColor: theme.border, color: theme.text }}
+            className="h-8 rounded-md border px-2 text-[12px] outline-none focus:border-[#0B7A5A]"
           />
-          <span className="text-[11px] text-[#8A9BAE]">to</span>
+          <span className="text-[11px]" style={{ color: theme.textSubtle }}>
+            to
+          </span>
           <input
             type="date"
             value={dateTo}
             onChange={(e) => setDateTo(e.target.value)}
             title="To date"
-            className="h-8 rounded-md border border-[#C5CED8] bg-white px-2 text-[12px] text-[#0B1B2B] outline-none focus:border-[#0B7A5A]"
+            style={{ background: theme.inputBg, borderColor: theme.border, color: theme.text }}
+            className="h-8 rounded-md border px-2 text-[12px] outline-none focus:border-[#0B7A5A]"
           />
           {(search || dateFrom || dateTo || tab !== "all") && (
             <button
@@ -452,30 +780,60 @@ export default function FiscalBridgeOnlinePage() {
                 setDateTo("");
                 setTab("all");
               }}
-              className="h-8 rounded-md border border-[#C5CED8] bg-white px-2.5 text-[12px] font-medium text-[#5B6B7A] hover:bg-[#F3F5F7]"
+              style={{ background: theme.surface, borderColor: theme.border, color: theme.textMuted }}
+              className="h-8 rounded-md border px-2.5 text-[12px] font-medium hover:opacity-80"
             >
               Clear
             </button>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => downloadCsv(filtered)}
-          className="h-8 rounded-md border border-[#C5CED8] bg-white px-3 text-[12px] font-medium text-[#0B1B2B] hover:bg-[#F3F5F7]"
-        >
-          Export CSV
-        </button>
+
+        <div className="flex items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.length) handleUploadPdfFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+          <button
+            type="button"
+            disabled={uploadingPdfs}
+            onClick={() => fileInputRef.current?.click()}
+            style={{ background: theme.surface, borderColor: theme.border, color: theme.text }}
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-[12px] font-medium hover:opacity-80 disabled:opacity-50"
+          >
+            {uploadingPdfs ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+            Upload PDFs
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadCsv(filtered)}
+            style={{ background: theme.surface, borderColor: theme.border, color: theme.text }}
+            className="h-8 rounded-md border px-3 text-[12px] font-medium hover:opacity-80"
+          >
+            Export CSV
+          </button>
+        </div>
       </div>
     </div>
   );
 
   const renderPagination = () => (
     <div
-      className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[12px] text-[#5B6B7A]"
-      style={{ borderTop: "1px solid #EAEEF2", background: "#FAFBFD" }}
+      className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[12px]"
+      style={{
+        borderTop: `1px solid ${theme.borderSoft}`,
+        background: theme.modalMetaBg,
+        color: theme.textMuted,
+      }}
     >
       <div className="flex items-center gap-3">
-        <span>
+        <span className="tabular-nums">
           {filtered.length === 0
             ? "0 documents"
             : `Showing ${startIdx + 1}–${Math.min(startIdx + pageSize, filtered.length)} of ${filtered.length}`}
@@ -483,7 +841,8 @@ export default function FiscalBridgeOnlinePage() {
         <select
           value={pageSize}
           onChange={(e) => setPageSize(Number(e.target.value))}
-          className="h-7 rounded border border-[#C5CED8] bg-white px-2 text-[12px] text-[#0B1B2B] outline-none"
+          style={{ background: theme.inputBg, borderColor: theme.border, color: theme.text }}
+          className="h-7 rounded border px-2 text-[12px] outline-none"
         >
           <option value={25}>25 / page</option>
           <option value={50}>50 / page</option>
@@ -496,18 +855,20 @@ export default function FiscalBridgeOnlinePage() {
           type="button"
           disabled={safePage <= 1}
           onClick={() => setPage((p) => Math.max(1, p - 1))}
-          className="inline-flex h-7 items-center gap-1 rounded border border-[#C5CED8] bg-white px-2.5 font-medium text-[#0B1B2B] disabled:opacity-40 hover:bg-[#F3F5F7]"
+          style={{ background: theme.surface, borderColor: theme.border, color: theme.text }}
+          className="inline-flex h-7 items-center gap-1 rounded border px-2.5 font-medium disabled:opacity-40"
         >
           <ChevronLeft className="h-3.5 w-3.5" /> Prev
         </button>
-        <span className="px-2 font-mono text-[11px] font-semibold text-[#0B1B2B]">
+        <span className="px-2 font-mono text-[11px] font-semibold tabular-nums" style={{ color: theme.text }}>
           Page {safePage} / {totalPages}
         </span>
         <button
           type="button"
           disabled={safePage >= totalPages}
           onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-          className="inline-flex h-7 items-center gap-1 rounded border border-[#C5CED8] bg-white px-2.5 font-medium text-[#0B1B2B] disabled:opacity-40 hover:bg-[#F3F5F7]"
+          style={{ background: theme.surface, borderColor: theme.border, color: theme.text }}
+          className="inline-flex h-7 items-center gap-1 rounded border px-2.5 font-medium disabled:opacity-40"
         >
           Next <ChevronRight className="h-3.5 w-3.5" />
         </button>
@@ -515,34 +876,116 @@ export default function FiscalBridgeOnlinePage() {
     </div>
   );
 
+  const renderSkeletonRows = () =>
+    Array.from({ length: 6 }).map((_, i) => (
+      <tr key={`sk-${i}`} style={{ borderColor: theme.borderSoft }}>
+        <td colSpan={7} className="px-4 py-3">
+          <div
+            className="h-5 w-full animate-pulse rounded"
+            style={{ background: dark ? "#162C44" : "#EAEEF2" }}
+          />
+        </td>
+      </tr>
+    ));
+
+  const renderEmptyState = () => {
+    const isCleanQueue = tab === "needs_review" || tab === "missing_buyer";
+    return (
+      <div className="flex flex-col items-center justify-center py-14 px-4 text-center">
+        <div
+          className="flex h-12 w-12 items-center justify-center rounded-full mb-3"
+          style={{ background: isCleanQueue ? "#D9F5EA" : theme.surfaceAlt }}
+        >
+          {isCleanQueue ? (
+            <Sparkles className="h-6 w-6 text-[#0B6B4D]" />
+          ) : (
+            <Inbox className="h-6 w-6" style={{ color: theme.textSubtle }} />
+          )}
+        </div>
+        <div className="text-[14px] font-semibold" style={{ color: theme.text }}>
+          {tab === "needs_review"
+            ? "All caught up — zero failed or pending documents"
+            : tab === "missing_buyer"
+              ? "Every fiscalized document includes buyer data"
+              : "No matching documents"}
+        </div>
+        <div className="mt-1 text-[12px]" style={{ color: theme.textMuted }}>
+          {search || dateFrom || dateTo || tab !== "all"
+            ? "Try adjusting your filters or clearing the search query."
+            : "Drop historical stamped PDFs here or wait for FiscalBridge Desktop to sync."}
+        </div>
+        {(search || dateFrom || dateTo || tab !== "all") && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearch("");
+              setDateFrom("");
+              setDateTo("");
+              setTab("all");
+            }}
+            className="mt-3 rounded-md px-3 py-1.5 text-[12px] font-semibold text-white"
+            style={{ background: "#0B7A5A" }}
+          >
+            Reset Filters
+          </button>
+        )}
+      </div>
+    );
+  };
+
   const renderTable = (rows: any[]) => (
-    <div className="overflow-x-auto">
+    <div
+      className="relative overflow-x-auto max-h-[68vh]"
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragActive(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragActive(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragActive(false);
+        if (e.dataTransfer.files?.length) handleUploadPdfFiles(e.dataTransfer.files);
+      }}
+    >
+      {dragActive && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center border-2 border-dashed border-[#3DDC97] bg-[#0B1B2B]/85 text-white backdrop-blur-xs">
+          <Upload className="h-9 w-9 text-[#3DDC97] mb-2" />
+          <div className="text-[15px] font-semibold">Drop stamped PDF(s) to upload</div>
+          <div className="text-[12px] text-[#B7C4D1]">Automatically matched by invoice number</div>
+        </div>
+      )}
+
       <table className="w-full text-left text-[13px]">
         <thead
-          style={{ background: "#F3F5F7" }}
-          className="text-[11px] font-semibold uppercase tracking-wide text-[#5B6B7A]"
+          style={{ background: theme.surfaceAlt, color: theme.textMuted, borderBottom: `1px solid ${theme.borderSoft}` }}
+          className="sticky top-0 z-10 text-[11px] font-semibold uppercase tracking-wide"
         >
           <tr>
-            <th className="px-4 py-2.5">Invoice</th>
-            <th className="px-4 py-2.5">Customer / TIN</th>
-            <th className="px-4 py-2.5 text-right">Amount</th>
-            <th className="px-4 py-2.5">Fiscal Day</th>
-            <th className="px-4 py-2.5">Status</th>
+            <th className="w-10 px-3 py-2.5">
+              <input
+                type="checkbox"
+                checked={allPageSelected}
+                onChange={toggleSelectPage}
+                className="h-3.5 w-3.5 rounded accent-[#0B7A5A] cursor-pointer"
+                title="Select all on page"
+              />
+            </th>
+            <th className="px-3 py-2.5">Invoice</th>
+            <th className="px-3 py-2.5">Customer / TIN</th>
+            <th className="px-3 py-2.5 text-right">Amount</th>
+            <th className="px-3 py-2.5">Fiscal Day</th>
+            <th className="px-3 py-2.5">Status</th>
             <th className="px-4 py-2.5 text-right">Actions</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-[#EAEEF2]">
+        <tbody style={{ borderColor: theme.borderSoft }} className="divide-y">
           {isLoading ? (
-            <tr>
-              <td colSpan={6} className="px-4 py-10 text-center text-[#5B6B7A]">
-                Loading live documents from PostgreSQL…
-              </td>
-            </tr>
+            renderSkeletonRows()
           ) : rows.length === 0 ? (
             <tr>
-              <td colSpan={6} className="px-4 py-10 text-center text-[#5B6B7A]">
-                No matching documents.
-              </td>
+              <td colSpan={7}>{renderEmptyState()}</td>
             </tr>
           ) : (
             rows.map((doc) => {
@@ -552,10 +995,37 @@ export default function FiscalBridgeOnlinePage() {
               const canRetry = isNeedsRetry(doc);
               const isBusyRetry = retryingId === doc.id;
               const isBusyDl = downloadingId === doc.id;
+              const isChecked = selectedIds.has(doc.id);
+
+              const edgeColor = doc.fiscalCode
+                ? doc.buyerDataSent === false
+                  ? "#F59E0B"
+                  : "#10B981"
+                : String(doc.fdmsStatus || "").toLowerCase() === "failed"
+                  ? "#EF4444"
+                  : "#F59E0B";
 
               return (
-                <tr key={doc.id} className="hover:bg-[#F8FAFB]">
-                  <td className="px-4 py-2.5">
+                <tr
+                  key={doc.id}
+                  style={{
+                    background: isChecked ? (dark ? "#132940" : "#ECFDF5") : "transparent",
+                    borderColor: theme.borderSoft,
+                  }}
+                  className="transition-colors hover:opacity-95"
+                >
+                  <td
+                    className="w-10 px-3 py-2.5"
+                    style={{ borderLeft: `3px solid ${edgeColor}` }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleRow(doc.id)}
+                      className="h-3.5 w-3.5 rounded accent-[#0B7A5A] cursor-pointer"
+                    />
+                  </td>
+                  <td className="px-3 py-2.5">
                     <div className="flex items-center gap-2">
                       <span
                         className="rounded px-1.5 py-0.5 text-[10px] font-bold"
@@ -570,16 +1040,24 @@ export default function FiscalBridgeOnlinePage() {
                       <button
                         type="button"
                         onClick={() => openDocumentModal(doc)}
-                        className="font-mono font-medium text-[#0B1B2B] hover:text-[#0B7A5A] hover:underline text-left"
+                        style={{ color: theme.text }}
+                        className="font-mono font-medium tabular-nums hover:text-[#0B7A5A] hover:underline text-left"
                       >
                         {doc.invoiceNumber}
                       </button>
                     </div>
-                    <div className="text-[11px] text-[#8A9BAE]">{dateStr}</div>
+                    <div className="text-[11px] tabular-nums" style={{ color: theme.textSubtle }}>
+                      {dateStr}
+                    </div>
                   </td>
-                  <td className="px-4 py-2.5">
-                    <div className="font-medium text-[#0B1B2B]">{doc.customerName || "Walk-in Customer"}</div>
-                    <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#5B6B7A]">
+                  <td className="px-3 py-2.5">
+                    <div className="font-medium" style={{ color: theme.text }}>
+                      {doc.customerName || "Walk-in Customer"}
+                    </div>
+                    <div
+                      className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums"
+                      style={{ color: theme.textMuted }}
+                    >
                       <span>
                         {doc.customerTin ? `TIN: ${doc.customerTin}` : "No TIN"}
                         {doc.customerVat ? ` • VAT: ${doc.customerVat}` : ""}
@@ -596,22 +1074,29 @@ export default function FiscalBridgeOnlinePage() {
                       )}
                     </div>
                   </td>
-                  <td className="px-4 py-2.5 text-right font-mono font-semibold text-[#0B1B2B]">
+                  <td
+                    className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums"
+                    style={{ color: theme.text }}
+                  >
                     {doc.currency || "USD"} {Number(doc.total || 0).toFixed(2)}
                   </td>
-                  <td className="px-4 py-2.5 font-mono text-[12px] text-[#0B1B2B]">
+                  <td className="px-3 py-2.5 font-mono text-[12px] tabular-nums" style={{ color: theme.text }}>
                     {doc.fiscalCode ? (
                       <>
                         <div>
                           Day {doc.fiscalDayNo || "-"} / #{doc.receiptGlobalNo || "-"}
                         </div>
-                        {verif && <div className="text-[10px] text-[#8A9BAE]">{verif}</div>}
+                        {verif && (
+                          <div className="text-[10px]" style={{ color: theme.textSubtle }}>
+                            {verif}
+                          </div>
+                        )}
                       </>
                     ) : (
                       "—"
                     )}
                   </td>
-                  <td className="px-4 py-2.5">
+                  <td className="px-3 py-2.5">
                     {doc.fiscalCode ? (
                       <span
                         className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
@@ -645,16 +1130,19 @@ export default function FiscalBridgeOnlinePage() {
                           title="Retry fiscalization"
                           className="inline-flex items-center gap-1 rounded-md border border-[#F59E0B] bg-[#FFFBEB] px-2 py-1 text-[12px] font-medium text-[#92400E] hover:bg-[#FEF3C7] disabled:opacity-50"
                         >
-                          <RotateCcw className={`h-3 w-3 ${isBusyRetry ? "animate-spin" : ""}`} /> Retry
+                          <RotateCcw className={`h-3 w-3 ${isBusyRetry ? "animate-spin" : ""}`} />
+                          <span className="hidden xl:inline">Retry</span>
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => openDocumentModal(doc)}
                         title="Preview PDF & details"
-                        className="inline-flex items-center gap-1 rounded-md border border-[#C5CED8] bg-white px-2 py-1 text-[12px] font-medium text-[#0B1B2B] hover:bg-[#F3F5F7]"
+                        style={{ background: theme.surface, borderColor: theme.border, color: theme.text }}
+                        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[12px] font-medium hover:opacity-80"
                       >
-                        <Eye className="h-3 w-3" /> View
+                        <Eye className="h-3 w-3" />
+                        <span className="hidden xl:inline">View</span>
                       </button>
                       <button
                         type="button"
@@ -668,15 +1156,16 @@ export default function FiscalBridgeOnlinePage() {
                           <Loader2 className="h-3 w-3 animate-spin" />
                         ) : (
                           <Download className="h-3 w-3" />
-                        )}{" "}
-                        PDF
+                        )}
+                        <span className="hidden xl:inline">PDF</span>
                       </button>
                       {verif && (
                         <button
                           type="button"
                           onClick={() => copyCode(verif)}
                           title="Copy verification code"
-                          className="inline-flex items-center rounded-md border border-[#C5CED8] bg-white p-1.5 text-[#5B6B7A] hover:bg-[#F3F5F7] hover:text-[#0B1B2B]"
+                          style={{ background: theme.surface, borderColor: theme.border, color: theme.textMuted }}
+                          className="inline-flex items-center rounded-md border p-1.5 hover:opacity-80"
                         >
                           <Copy className="h-3 w-3" />
                         </button>
@@ -694,8 +1183,8 @@ export default function FiscalBridgeOnlinePage() {
 
   return (
     <div
-      className="flex min-h-screen w-full"
-      style={{ background: "#F3F5F7", fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }}
+      className="flex min-h-screen w-full transition-colors"
+      style={{ background: theme.canvas, fontFamily: "'IBM Plex Sans', system-ui, sans-serif" }}
     >
       <aside
         className="hidden md:flex md:w-[216px] shrink-0 flex-col justify-between text-[#B7C4D1]"
@@ -703,7 +1192,9 @@ export default function FiscalBridgeOnlinePage() {
       >
         <div>
           <div className="px-4 py-5" style={{ borderBottom: "1px solid #16304A" }}>
-            <div className="text-[16px] font-semibold tracking-tight text-white leading-tight">FiscalBridge</div>
+            <div className="text-[16px] font-semibold tracking-tight text-white leading-tight">
+              FiscalBridge
+            </div>
             <div className="mt-0.5 text-[11px] text-[#8A9BAE]">
               Online Console • v{data?.version || "1.0.7"}
             </div>
@@ -719,9 +1210,7 @@ export default function FiscalBridgeOnlinePage() {
                   onClick={() => setActivePage(item.id)}
                   className="relative flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-[13px] font-medium transition-colors"
                   style={
-                    isActive
-                      ? { background: "#16304A", color: "#FFFFFF" }
-                      : { color: "#B7C4D1" }
+                    isActive ? { background: "#16304A", color: "#FFFFFF" } : { color: "#B7C4D1" }
                   }
                 >
                   {isActive && (
@@ -732,6 +1221,11 @@ export default function FiscalBridgeOnlinePage() {
                   )}
                   <Icon className="h-4 w-4 shrink-0" />
                   <span>{item.label}</span>
+                  {item.id === "documents" && tabCounts.needs_review > 0 && (
+                    <span className="ml-auto rounded-full bg-[#EF4444]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#FCA5A5] tabular-nums">
+                      {tabCounts.needs_review}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -740,7 +1234,7 @@ export default function FiscalBridgeOnlinePage() {
         <div className="space-y-2 p-3" style={{ borderTop: "1px solid #16304A" }}>
           <div className="rounded-lg p-2.5 text-[11px]" style={{ background: "#16304A" }}>
             <div className="font-semibold text-white truncate">{company?.name || "Active Company"}</div>
-            <div className="mt-0.5 font-mono text-[#8A9BAE]">
+            <div className="mt-0.5 font-mono text-[#8A9BAE] tabular-nums">
               Device {(company as any)?.fdmsDeviceId || "—"}
             </div>
           </div>
@@ -753,23 +1247,66 @@ export default function FiscalBridgeOnlinePage() {
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        {/* Top subtle mint refresh progress bar */}
+        {isFetching && (
+          <div className="absolute top-0 left-0 right-0 z-20 h-[2px] overflow-hidden bg-transparent">
+            <div className="h-full w-1/3 animate-pulse bg-[#3DDC97]" />
+          </div>
+        )}
+
         <header
           className="flex flex-wrap items-center justify-between gap-3 px-5 py-3"
-          style={{ background: "#FFFFFF", borderBottom: "1px solid #DDE3E9" }}
+          style={{ background: theme.surface, borderBottom: `1px solid ${theme.border}` }}
         >
-          <div className="flex items-center gap-3">
-            <h1 className="text-[18px] font-semibold text-[#0B1B2B]">{pageTitle[activePage]}</h1>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F5F7] px-2.5 py-1 text-[11px] font-medium text-[#0B1B2B]">
-              <span className="h-2 w-2 rounded-full" style={{ background: "#3DDC97" }} /> Live PostgreSQL Sync
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-[18px] font-semibold" style={{ color: theme.text }}>
+              {pageTitle[activePage]}
+            </h1>
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
+              style={{ background: theme.surfaceAlt, color: theme.text }}
+            >
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#3DDC97] opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-[#10B981]" />
+              </span>
+              Live • Device {(company as any)?.fdmsDeviceId || "—"}
+            </span>
+            <span className="text-[11px] tabular-nums" style={{ color: theme.textSubtle }}>
+              Updated {formatAgo(dataUpdatedAt)}
             </span>
           </div>
+
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setCmdOpen(true);
+                setCmdQuery("");
+              }}
+              style={{ background: theme.surfaceAlt, borderColor: theme.border, color: theme.textMuted }}
+              className="hidden sm:inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[12px] hover:opacity-80"
+            >
+              <Command className="h-3.5 w-3.5" />
+              <span>Search</span>
+              <kbd className="rounded px-1 text-[10px] font-mono opacity-75">Ctrl+K</kbd>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDark((d) => !d)}
+              title={dark ? "Switch to light mode" : "Switch to dark mode"}
+              style={{ background: theme.surface, borderColor: theme.border, color: theme.text }}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:opacity-80"
+            >
+              {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            </button>
             <button
               type="button"
               onClick={() => refetch()}
               disabled={isFetching}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#C5CED8] bg-white px-3 py-1.5 text-[12px] font-medium text-[#0B1B2B] hover:bg-[#F3F5F7]"
+              style={{ background: theme.surface, borderColor: theme.border, color: theme.text }}
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-[12px] font-medium hover:opacity-80"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} /> Refresh
             </button>
@@ -777,82 +1314,172 @@ export default function FiscalBridgeOnlinePage() {
               href={data?.downloadUrl || "https://fiscalstack.co.zw/download/fiscalbridge"}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-semibold text-white"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-semibold text-white hover:opacity-90"
               style={{ background: "#0B7A5A" }}
             >
-              <Download className="h-3.5 w-3.5" /> Download v{data?.version || "1.0.7"}
+              <Download className="h-3.5 w-3.5" /> v{data?.version || "1.0.7"}
             </a>
           </div>
         </header>
 
-        <main className="flex-1 p-5">
+        <main className="flex-1 p-5 pb-20">
           {activePage === "dashboard" && (
             <div className="space-y-4">
-              {/* Top KPI row + horizontal Fiscal Day status bar so the table uses 100% width on desktop */}
+              {/* Clickable KPI Cards with Icon Chips + Mini 7-Day Activity Sparkline */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="rounded-[10px] border border-[#DDE3E9] bg-white p-4 shadow-sm">
-                  <div className="text-[11px] font-medium uppercase tracking-wide text-[#5B6B7A]">
-                    Total Documents
+                <button
+                  type="button"
+                  onClick={() => setTab("all")}
+                  style={{ background: theme.surface, borderColor: theme.border }}
+                  className="rounded-[10px] border p-4 text-left shadow-sm transition-all hover:border-[#0B7A5A]"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-medium uppercase tracking-wide" style={{ color: theme.textMuted }}>
+                        Total Documents
+                      </div>
+                      <div className="mt-1 font-mono text-[24px] font-semibold tabular-nums" style={{ color: theme.text }}>
+                        {summary.total}
+                      </div>
+                    </div>
+                    <div className="h-10 w-20">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={sparkData}>
+                          <RechartsTooltip
+                            cursor={{ fill: "rgba(61,220,151,0.12)" }}
+                            contentStyle={{
+                              background: "#0B1B2B",
+                              border: "none",
+                              borderRadius: 6,
+                              color: "#fff",
+                              fontSize: 11,
+                              padding: "4px 8px",
+                            }}
+                          />
+                          <Bar dataKey="count" fill="#3DDC97" radius={[2, 2, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
                   </div>
-                  <div className="mt-1 font-mono text-[22px] font-semibold text-[#0B1B2B]">
-                    {summary.total}
+                  <div className="mt-1 text-[11px]" style={{ color: theme.textSubtle }}>
+                    Last 7 days activity
                   </div>
-                </div>
-                <div className="rounded-[10px] border border-[#DDE3E9] bg-white p-4 shadow-sm">
-                  <div className="text-[11px] font-medium uppercase tracking-wide text-[#5B6B7A]">
-                    Fiscalized
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTab("fiscalized")}
+                  style={{ background: theme.surface, borderColor: theme.border }}
+                  className="rounded-[10px] border p-4 text-left shadow-sm transition-all hover:border-[#10B981]"
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="text-[11px] font-medium uppercase tracking-wide" style={{ color: theme.textMuted }}>
+                        Fiscalized
+                      </div>
+                      <div className="mt-1 font-mono text-[24px] font-semibold tabular-nums" style={{ color: dark ? "#3DDC97" : "#0B6B4D" }}>
+                        {tabCounts.fiscalized}
+                      </div>
+                    </div>
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#D9F5EA] text-[#0B6B4D]">
+                      <CheckCircle2 className="h-4 w-4" />
+                    </div>
                   </div>
-                  <div className="mt-1 font-mono text-[22px] font-semibold" style={{ color: "#0B6B4D" }}>
-                    {tabCounts.fiscalized}
+                  <div className="mt-1 text-[11px] tabular-nums" style={{ color: theme.textSubtle }}>
+                    {fiscalPct}% verified with ZIMRA
                   </div>
-                </div>
-                <div className="rounded-[10px] border border-[#DDE3E9] bg-white p-4 shadow-sm">
-                  <div className="text-[11px] font-medium uppercase tracking-wide text-[#5B6B7A]">
-                    Pending / Failed
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTab("needs_review")}
+                  style={{ background: theme.surface, borderColor: theme.border }}
+                  className="rounded-[10px] border p-4 text-left shadow-sm transition-all hover:border-[#EF4444]"
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="text-[11px] font-medium uppercase tracking-wide" style={{ color: theme.textMuted }}>
+                        Pending / Failed
+                      </div>
+                      <div className="mt-1 font-mono text-[24px] font-semibold tabular-nums text-[#EF4444]">
+                        {summary.pendingOrFailed}
+                      </div>
+                    </div>
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#FEE2E2] text-[#B91C1C]">
+                      <AlertTriangle className="h-4 w-4" />
+                    </div>
                   </div>
-                  <div className="mt-1 font-mono text-[22px] font-semibold text-[#B91C1C]">
-                    {summary.pendingOrFailed}
+                  <div className="mt-1 text-[11px]" style={{ color: theme.textSubtle }}>
+                    Click to filter &amp; retry
                   </div>
-                </div>
-                <div className="rounded-[10px] border border-[#DDE3E9] bg-white p-4 shadow-sm">
-                  <div className="text-[11px] font-medium uppercase tracking-wide text-[#5B6B7A]">
-                    Stamped PDFs
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTab("stamped_pdf")}
+                  style={{ background: theme.surface, borderColor: theme.border }}
+                  className="rounded-[10px] border p-4 text-left shadow-sm transition-all hover:border-[#0369A1]"
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <div className="text-[11px] font-medium uppercase tracking-wide" style={{ color: theme.textMuted }}>
+                        Stamped PDFs
+                      </div>
+                      <div className="mt-1 font-mono text-[24px] font-semibold tabular-nums" style={{ color: dark ? "#38BDF8" : "#0369A1" }}>
+                        {tabCounts.stamped_pdf}
+                      </div>
+                    </div>
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E0F2FE] text-[#0369A1]">
+                      <FileCheck2 className="h-4 w-4" />
+                    </div>
                   </div>
-                  <div className="mt-1 font-mono text-[22px] font-semibold text-[#0369A1]">
-                    {tabCounts.stamped_pdf}
+                  <div className="mt-1 text-[11px] tabular-nums" style={{ color: theme.textSubtle }}>
+                    {pdfPct}% archived online
                   </div>
-                </div>
+                </button>
               </div>
 
-              <div className="flex flex-col gap-3 rounded-[10px] border border-[#DDE3E9] bg-white px-4 py-3 shadow-sm lg:flex-row lg:items-center lg:justify-between">
+              {/* Compact horizontal Fiscal Day bar */}
+              <div
+                style={{ background: theme.surface, borderColor: theme.border }}
+                className="flex flex-col gap-3 rounded-[10px] border px-4 py-3 shadow-sm lg:flex-row lg:items-center lg:justify-between"
+              >
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[12px]">
-                  <div className="font-semibold text-[#0B1B2B]">Ready to close day?</div>
+                  <div className="font-semibold" style={{ color: theme.text }}>
+                    Ready to close day?
+                  </div>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[#5B6B7A]">Fiscal Day</span>
-                    <span className="font-mono font-semibold text-[#0B1B2B]">#{dayNo}</span>
+                    <span style={{ color: theme.textMuted }}>Fiscal Day</span>
+                    <span className="font-mono font-semibold tabular-nums" style={{ color: theme.text }}>
+                      #{dayNo}
+                    </span>
                   </div>
                   <span
                     className="rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
                     style={
                       dayOpen
                         ? { background: "#D9F5EA", color: "#0B6B4D" }
-                        : { background: "#F3F5F7", color: "#5B6B7A" }
+                        : { background: theme.surfaceAlt, color: theme.textMuted }
                     }
                   >
                     {dayStatus}
                   </span>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[#5B6B7A]">Pending/Failed:</span>
-                    <span className="font-mono font-semibold text-[#0B1B2B]">{summary.pendingOrFailed}</span>
+                    <span style={{ color: theme.textMuted }}>Pending/Failed:</span>
+                    <span className="font-mono font-semibold tabular-nums" style={{ color: theme.text }}>
+                      {summary.pendingOrFailed}
+                    </span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[#5B6B7A]">Missing Buyer:</span>
-                    <span className="font-mono font-semibold text-[#8A4A06]">{summary.missingBuyerData}</span>
+                    <span style={{ color: theme.textMuted }}>Missing Buyer:</span>
+                    <span className="font-mono font-semibold tabular-nums text-[#D97706]">
+                      {summary.missingBuyerData}
+                    </span>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                  <span className="text-[11px] text-[#5B6B7A]">
-                    Live PostgreSQL sync (30s) • Stamped PDFs viewable inline
+                  <span className="text-[11px]" style={{ color: theme.textSubtle }}>
+                    Drop PDFs on table to upload • Ctrl+K to search
                   </span>
                   <button
                     type="button"
@@ -865,7 +1492,10 @@ export default function FiscalBridgeOnlinePage() {
                 </div>
               </div>
 
-              <div className="rounded-[10px] border border-[#DDE3E9] bg-white shadow-sm overflow-hidden">
+              <div
+                style={{ background: theme.surface, borderColor: theme.border }}
+                className="rounded-[10px] border shadow-sm overflow-hidden"
+              >
                 {renderFilterBar()}
                 {renderTable(paginatedRows)}
                 {renderPagination()}
@@ -874,7 +1504,10 @@ export default function FiscalBridgeOnlinePage() {
           )}
 
           {activePage === "documents" && (
-            <div className="rounded-[10px] border border-[#DDE3E9] bg-white shadow-sm overflow-hidden">
+            <div
+              style={{ background: theme.surface, borderColor: theme.border }}
+              className="rounded-[10px] border shadow-sm overflow-hidden"
+            >
               {renderFilterBar()}
               {renderTable(paginatedRows)}
               {renderPagination()}
@@ -882,22 +1515,27 @@ export default function FiscalBridgeOnlinePage() {
           )}
 
           {(activePage === "fiscal" || activePage === "dayclose" || activePage === "settings") && (
-            <div className="max-w-2xl rounded-[10px] border border-[#DDE3E9] bg-white p-5 shadow-sm space-y-3">
-              <h2 className="text-[15px] font-semibold text-[#0B1B2B]">{pageTitle[activePage]}</h2>
-              <div className="space-y-2 text-[13px] text-[#5B6B7A]">
+            <div
+              style={{ background: theme.surface, borderColor: theme.border }}
+              className="max-w-2xl rounded-[10px] border p-5 shadow-sm space-y-3"
+            >
+              <h2 className="text-[15px] font-semibold" style={{ color: theme.text }}>
+                {pageTitle[activePage]}
+              </h2>
+              <div className="space-y-2 text-[13px]" style={{ color: theme.textMuted }}>
                 <div>
-                  <strong className="text-[#0B1B2B]">Company:</strong> {company?.name || "-"}
+                  <strong style={{ color: theme.text }}>Company:</strong> {company?.name || "-"}
                 </div>
                 <div>
-                  <strong className="text-[#0B1B2B]">FDMS Device ID:</strong>{" "}
+                  <strong style={{ color: theme.text }}>FDMS Device ID:</strong>{" "}
                   <span className="font-mono">{(company as any)?.fdmsDeviceId || "-"}</span>
                 </div>
                 <div>
-                  <strong className="text-[#0B1B2B]">Current Fiscal Day:</strong>{" "}
+                  <strong style={{ color: theme.text }}>Current Fiscal Day:</strong>{" "}
                   <span className="font-mono">#{dayNo}</span> ({dayStatus})
                 </div>
                 <div>
-                  <strong className="text-[#0B1B2B]">Auto-Update Feed:</strong>{" "}
+                  <strong style={{ color: theme.text }}>Auto-Update Feed:</strong>{" "}
                   <span className="font-mono text-[12px]">
                     https://fiscalstack.co.zw/downloads/fiscalbridge/latest.yml
                   </span>
@@ -917,14 +1555,129 @@ export default function FiscalBridgeOnlinePage() {
         </main>
       </div>
 
+      {/* Floating Bulk Actions Pill Bar */}
+      {selectedIds.size > 0 && (
+        <div className="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-full border border-[#1E3852] bg-[#0B1B2B] px-4 py-2 text-[12px] text-white shadow-2xl">
+          <span className="font-semibold tabular-nums text-[#3DDC97]">
+            {selectedIds.size} selected
+          </span>
+          <span className="h-4 w-px bg-[#1E3852]" />
+          {selectedRetryable.length > 0 && (
+            <button
+              type="button"
+              disabled={bulkBusy !== null}
+              onClick={handleBulkRetry}
+              className="inline-flex items-center gap-1 rounded-full bg-[#F59E0B] px-3 py-1 font-semibold text-[#0B1B2B] hover:bg-[#FBBF24] disabled:opacity-50"
+            >
+              <RotateCcw className={`h-3 w-3 ${bulkBusy === "retry" ? "animate-spin" : ""}`} />
+              Retry ({selectedRetryable.length})
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={bulkBusy !== null}
+            onClick={handleBulkZip}
+            className="inline-flex items-center gap-1 rounded-full bg-[#0B7A5A] px-3 py-1 font-semibold text-white hover:opacity-90 disabled:opacity-50"
+          >
+            {bulkBusy === "zip" ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <Archive className="h-3 w-3" />
+            )}
+            Download ZIP
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadCsv(selectedDocs)}
+            className="rounded-full border border-[#334E68] px-3 py-1 font-medium text-[#CBD5E1] hover:bg-[#16304A]"
+          >
+            CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedIds(new Set())}
+            className="rounded-full p-1 text-[#94A3B8] hover:text-white"
+            title="Clear selection"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Command Palette (Ctrl+K) */}
+      {cmdOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-20 p-4"
+          onClick={() => setCmdOpen(false)}
+        >
+          <div
+            style={{ background: theme.surface, borderColor: theme.border }}
+            className="w-full max-w-lg overflow-hidden rounded-xl border shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 px-4 py-3" style={{ borderBottom: `1px solid ${theme.borderSoft}` }}>
+              <Search className="h-4 w-4 text-[#8A9BAE]" />
+              <input
+                autoFocus
+                value={cmdQuery}
+                onChange={(e) => setCmdQuery(e.target.value)}
+                placeholder="Jump to invoice #, customer, TIN..."
+                style={{ background: "transparent", color: theme.text }}
+                className="flex-1 text-[14px] outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setCmdOpen(false)}
+                className="rounded px-1.5 py-0.5 text-[10px] font-mono text-[#8A9BAE]"
+                style={{ background: theme.surfaceAlt }}
+              >
+                ESC
+              </button>
+            </div>
+            <div className="max-h-80 overflow-y-auto divide-y" style={{ borderColor: theme.borderSoft }}>
+              {cmdMatches.length === 0 ? (
+                <div className="px-4 py-6 text-center text-[13px]" style={{ color: theme.textMuted }}>
+                  No matching documents.
+                </div>
+              ) : (
+                cmdMatches.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => {
+                      setCmdOpen(false);
+                      openDocumentModal(d);
+                    }}
+                    className="flex w-full items-center justify-between px-4 py-2.5 text-left text-[13px] transition-colors hover:bg-[#0B7A5A]/10"
+                  >
+                    <div>
+                      <span className="font-mono font-semibold" style={{ color: theme.text }}>
+                        {d.invoiceNumber}
+                      </span>
+                      <span className="ml-2 text-[12px]" style={{ color: theme.textMuted }}>
+                        {d.customerName || "Walk-in"}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[12px] font-semibold tabular-nums" style={{ color: theme.text }}>
+                      {d.currency || "USD"} {Number(d.total || 0).toFixed(2)}
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Standalone Document Preview & Actions Modal */}
       {selectedDoc && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
           onClick={closeModal}
         >
           <div
-            className="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
+            style={{ background: theme.surface }}
+            className="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
@@ -932,33 +1685,56 @@ export default function FiscalBridgeOnlinePage() {
               className="flex flex-wrap items-center justify-between gap-3 px-5 py-3"
               style={{ background: "#0B1B2B", color: "#FFFFFF" }}
             >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-[16px] font-semibold">
-                    {selectedDoc.invoiceNumber}
-                  </span>
-                  <span
-                    className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase"
-                    style={
-                      selectedDoc.transactionType === "CreditNote"
-                        ? { background: "#EDE9FE", color: "#6D28D9" }
-                        : { background: "#E0F2FE", color: "#0369A1" }
-                    }
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={selectedIndex <= 0}
+                    onClick={() => navigateModal(-1)}
+                    title="Previous document (←)"
+                    className="rounded border border-[#334E68] p-1 text-[#CBD5E1] hover:bg-[#16304A] disabled:opacity-30"
                   >
-                    {selectedDoc.transactionType === "CreditNote" ? "Credit Note" : "Invoice"}
-                  </span>
-                  {selectedDoc.stampedPdfUrl && (
-                    <span
-                      className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
-                      style={{ background: "rgba(61,220,151,0.2)", color: "#3DDC97" }}
-                    >
-                      Stamped PDF
-                    </span>
-                  )}
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedIndex < 0 || selectedIndex >= filtered.length - 1}
+                    onClick={() => navigateModal(1)}
+                    title="Next document (→)"
+                    className="rounded border border-[#334E68] p-1 text-[#CBD5E1] hover:bg-[#16304A] disabled:opacity-30"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
                 </div>
-                <div className="mt-0.5 text-[12px] text-[#B7C4D1] truncate">
-                  {selectedDoc.customerName || "Walk-in Customer"} •{" "}
-                  {selectedDoc.currency || "USD"} {Number(selectedDoc.total || 0).toFixed(2)}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[16px] font-semibold tabular-nums">
+                      {selectedDoc.invoiceNumber}
+                    </span>
+                    <span
+                      className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase"
+                      style={
+                        selectedDoc.transactionType === "CreditNote"
+                          ? { background: "#EDE9FE", color: "#6D28D9" }
+                          : { background: "#E0F2FE", color: "#0369A1" }
+                      }
+                    >
+                      {selectedDoc.transactionType === "CreditNote" ? "Credit Note" : "Invoice"}
+                    </span>
+                    {selectedDoc.stampedPdfUrl && (
+                      <span
+                        className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                        style={{ background: "rgba(61,220,151,0.2)", color: "#3DDC97" }}
+                      >
+                        Stamped PDF
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-[12px] text-[#B7C4D1] truncate tabular-nums">
+                    {selectedDoc.customerName || "Walk-in Customer"} •{" "}
+                    {selectedDoc.currency || "USD"} {Number(selectedDoc.total || 0).toFixed(2)}
+                    {selectedIndex >= 0 && ` • ${selectedIndex + 1} of ${filtered.length}`}
+                  </div>
                 </div>
               </div>
 
@@ -973,7 +1749,7 @@ export default function FiscalBridgeOnlinePage() {
                     <RotateCcw
                       className={`h-3.5 w-3.5 ${retryingId === selectedDoc.id ? "animate-spin" : ""}`}
                     />
-                    Retry Fiscalization
+                    Retry
                   </button>
                 )}
                 <button
@@ -1002,26 +1778,32 @@ export default function FiscalBridgeOnlinePage() {
 
             {/* Metadata strip */}
             <div
-              className="flex flex-wrap items-center gap-x-6 gap-y-1.5 px-5 py-2.5 text-[12px] text-[#475569]"
-              style={{ background: "#F8FAFC", borderBottom: "1px solid #DDE3E9" }}
+              className="flex flex-wrap items-center gap-x-6 gap-y-1.5 px-5 py-2.5 text-[12px]"
+              style={{
+                background: theme.modalMetaBg,
+                borderBottom: `1px solid ${theme.border}`,
+                color: theme.textMuted,
+              }}
             >
               <div>
-                <strong className="text-[#0B1B2B]">TIN:</strong>{" "}
-                <span className="font-mono">{selectedDoc.customerTin || "—"}</span>
+                <strong style={{ color: theme.text }}>TIN:</strong>{" "}
+                <span className="font-mono tabular-nums">{selectedDoc.customerTin || "—"}</span>
               </div>
               <div>
-                <strong className="text-[#0B1B2B]">VAT:</strong>{" "}
-                <span className="font-mono">{selectedDoc.customerVat || "—"}</span>
+                <strong style={{ color: theme.text }}>VAT:</strong>{" "}
+                <span className="font-mono tabular-nums">{selectedDoc.customerVat || "—"}</span>
               </div>
               <div>
-                <strong className="text-[#0B1B2B]">Fiscal Day:</strong>{" "}
-                <span className="font-mono">
-                  {selectedDoc.fiscalDayNo ? `Day ${selectedDoc.fiscalDayNo} / #${selectedDoc.receiptGlobalNo || "-"}` : "—"}
+                <strong style={{ color: theme.text }}>Fiscal Day:</strong>{" "}
+                <span className="font-mono tabular-nums">
+                  {selectedDoc.fiscalDayNo
+                    ? `Day ${selectedDoc.fiscalDayNo} / #${selectedDoc.receiptGlobalNo || "-"}`
+                    : "—"}
                 </span>
               </div>
               {formatVerif(selectedDoc.qrCodeData) && (
                 <div className="flex items-center gap-1">
-                  <strong className="text-[#0B1B2B]">Code:</strong>{" "}
+                  <strong style={{ color: theme.text }}>Code:</strong>{" "}
                   <span className="font-mono">{formatVerif(selectedDoc.qrCodeData)}</span>
                   <button
                     type="button"
@@ -1032,27 +1814,32 @@ export default function FiscalBridgeOnlinePage() {
                   </button>
                 </div>
               )}
-              {Number(selectedDoc.id) > 0 && (
-                <Link
-                  href={`/invoices/${selectedDoc.id}`}
-                  className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium text-[#5B6B7A] hover:text-[#0B7A5A]"
-                >
-                  <ExternalLink className="h-3 w-3" /> Open in FiscalStack
-                </Link>
-              )}
+              <div className="ml-auto flex items-center gap-3 text-[11px]" style={{ color: theme.textSubtle }}>
+                <span className="hidden sm:inline">←/→ Navigate • D Download • Esc Close</span>
+                {Number(selectedDoc.id) > 0 && (
+                  <Link
+                    href={`/invoices/${selectedDoc.id}`}
+                    className="inline-flex items-center gap-1 font-medium hover:text-[#0B7A5A]"
+                  >
+                    <ExternalLink className="h-3 w-3" /> FiscalStack
+                  </Link>
+                )}
+              </div>
             </div>
 
             {/* Inline PDF Preview */}
-            <div className="relative flex-1 bg-[#E5E7EB]">
+            <div className="relative flex-1" style={{ background: theme.iframeBg }}>
               {modalPdfLoading ? (
-                <div className="flex h-full items-center justify-center gap-2 text-[13px] text-[#475569]">
+                <div className="flex h-full items-center justify-center gap-2 text-[13px]" style={{ color: theme.textMuted }}>
                   <Loader2 className="h-5 w-5 animate-spin text-[#0B7A5A]" />
                   Rendering PDF preview…
                 </div>
               ) : modalPdfError ? (
                 <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-                  <AlertTriangle className="h-8 w-8 text-[#B91C1C]" />
-                  <div className="text-[13px] font-medium text-[#0B1B2B]">{modalPdfError}</div>
+                  <AlertTriangle className="h-8 w-8 text-[#EF4444]" />
+                  <div className="text-[13px] font-medium" style={{ color: theme.text }}>
+                    {modalPdfError}
+                  </div>
                   <button
                     type="button"
                     onClick={() => openDocumentModal(selectedDoc)}

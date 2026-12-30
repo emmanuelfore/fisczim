@@ -680,7 +680,7 @@ function createWindow() {
       contextIsolation: true,
       preload: path.join(__dirname, 'preload.js')
     },
-    title: "POS Desktop Terminal",
+    title: "FiscalStack POS",
     icon: path.join(__dirname, 'icon.png'), // Placeholder if icon exists
     show: false // We will show it and maximize it to prevent flickering
   });

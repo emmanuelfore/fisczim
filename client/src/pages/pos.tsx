@@ -6280,7 +6280,7 @@ export default function POSPage() {
 
                   <Button
                     variant="outline"
-                    className="w-full h-12 rounded-2xl border-indigo-100 text-indigo-600 font-black text-xs uppercase tracking-widest hover:bg-indigo-50 flex items-center justify-center gap-2"
+                    className="w-full h-12 rounded-2xl border-indigo-100 text-fs-cobalt font-black text-xs uppercase tracking-widest hover:bg-indigo-50 flex items-center justify-center gap-2"
                     onClick={async () => {
                       console.clear();
                       console.log(
@@ -6323,7 +6323,7 @@ export default function POSPage() {
                     </Label>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-indigo-50">
+                      <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-fs-outline">
                         <Label className="text-[9px] font-black text-slate-500 uppercase">
                           Auto-Cut
                         </Label>
@@ -6332,10 +6332,10 @@ export default function POSPage() {
                           onCheckedChange={(v) =>
                             setPosSettings((prev) => ({ ...prev, autoCut: v }))
                           }
-                          className="scale-75 data-[state=checked]:bg-indigo-600"
+                          className="scale-75 data-[state=checked]:bg-fs-cobalt"
                         />
                       </div>
-                      <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-indigo-50">
+                      <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-fs-outline">
                         <Label className="text-[9px] font-black text-slate-500 uppercase">
                           {window.electronAPI ? "Open drawer after sale" : "Open drawer on print"}
                         </Label>
@@ -6349,13 +6349,13 @@ export default function POSPage() {
                               setPosSettings((prev) => ({ ...prev, openDrawerOnPrint: enabled }));
                             }
                           }}
-                          className="scale-75 data-[state=checked]:bg-indigo-600"
+                          className="scale-75 data-[state=checked]:bg-fs-cobalt"
                         />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-indigo-50">
+                      <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-fs-outline">
                         <Label className="text-[9px] font-black text-slate-500 uppercase">
                           Large Header
                         </Label>
@@ -6367,10 +6367,10 @@ export default function POSPage() {
                               doubleHeightHeader: v,
                             }))
                           }
-                          className="scale-75 data-[state=checked]:bg-indigo-600"
+                          className="scale-75 data-[state=checked]:bg-fs-cobalt"
                         />
                       </div>
-                      <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-indigo-50">
+                      <div className="flex items-center justify-between p-2 bg-white rounded-xl border border-fs-outline">
                         <Label className="text-[9px] font-black text-slate-500 uppercase">
                           Feed Lines
                         </Label>
@@ -6409,7 +6409,7 @@ export default function POSPage() {
                             className={cn(
                               "flex-1 h-7 rounded-lg text-[8px] font-black transition-all",
                               posSettings.printerWidth === w
-                                ? "bg-indigo-600 text-white"
+                                ? "bg-fs-cobalt text-white"
                                 : "text-indigo-300 hover:bg-indigo-50",
                             )}
                           >

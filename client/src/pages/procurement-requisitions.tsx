@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { QuantityInput, MoneyInput } from "@/components/ui/quantity-input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -1296,28 +1297,24 @@ export default function ProcurementRequisitionsPage() {
                     </div>
                     <div className="space-y-1.5">
                       <Label>Quantity *</Label>
-                      <Input
-                        type="number"
+                      <QuantityInput
                         min="0"
-                        step="0.001"
                         value={line.quantity}
                         onChange={(e) =>
                           updateLine(line.key, { quantity: e.target.value })
                         }
-                        placeholder="0"
+                        className="min-w-0 max-w-full"
                       />
                     </div>
                     <div className="space-y-1.5">
                       <Label>Unit cost *</Label>
-                      <Input
-                        type="number"
+                      <MoneyInput
                         min="0"
-                        step="0.01"
                         value={line.unitCost}
                         onChange={(e) =>
                           updateLine(line.key, { unitCost: e.target.value })
                         }
-                        placeholder="0.00"
+                        className="min-w-0 max-w-full"
                       />
                     </div>
                   </div>
@@ -1501,11 +1498,9 @@ export default function ProcurementRequisitionsPage() {
                           {line.quantity}
                         </td>
                         <td className="px-3 py-2">
-                          <Input
-                            type="number"
+                          <MoneyInput
                             min="0"
-                            step="0.01"
-                            className="h-8 w-28 rounded-lg"
+                            className="h-9 min-w-[112px] w-full max-w-[140px] rounded-lg"
                             value={line.unitCost}
                             onChange={(e) =>
                               updateQuoteLine(line.key, {

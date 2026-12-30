@@ -22,6 +22,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useProductSerials } from "@/hooks/use-auto-spares";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { QuantityInput, MoneyInput } from "@/components/ui/quantity-input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Select,
@@ -2302,10 +2303,9 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                                 </TableCell>
                                 <TableCell className="col-span-1 block md:table-cell align-top py-0 md:py-3 mt-4 md:mt-0 border-none md:border-b px-0 pr-2 md:px-2">
                                   <div className="md:hidden text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Qty</div>
-                                  <Input
-                                    type="number"
+                                  <QuantityInput
                                     aria-label="Quantity"
-                                    min="1"
+                                    min="0"
                                     value={item.quantity}
                                     onChange={(e) =>
                                       updateItem(
@@ -2314,19 +2314,16 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                                         parseFloat(e.target.value) || 0,
                                       )
                                     }
-                                    className="h-11 min-w-0 appearance-none rounded-lg px-2 text-center tabular-nums md:h-10 [&::-webkit-inner-spin-button]:appearance-none"
+                                    className="h-11 md:h-10 min-w-[96px] max-w-full rounded-lg"
                                   />
                                 </TableCell>
                                 <TableCell className="col-span-1 block md:table-cell align-top py-0 md:py-3 mt-4 md:mt-0 border-none md:border-b px-0 pl-2 md:px-2">
                                   <div className="md:hidden text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-1.5">{isDiscountLine(item) ? "Discount Amount" : "Price"}</div>
-                                  <Input
-                                    type="number"
-                                    step="0.01"
+                                  <MoneyInput
                                     aria-label={isDiscountLine(item) ? "Discount amount" : "Price"}
-                                    value={unitPriceDraft?.lineId === item.localId ? unitPriceDraft.value : Number(item.unitPrice).toFixed(2)}
-                                    onFocus={(e) => setUnitPriceDraft({ lineId: item.localId, value: e.target.value })}
+                                    allowNegative={isDiscountLine(item)}
+                                    value={item.unitPrice}
                                     onChange={(e) => {
-                                      setUnitPriceDraft({ lineId: item.localId, value: e.target.value });
                                       const value = parseFloat(e.target.value) || 0;
                                       updateItem(
                                         item.localId,
@@ -2335,9 +2332,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                                       );
                                     }}
                                     onBlur={(e) => {
-                                      setUnitPriceDraft(null);
-                                      const val =
-                                        parseFloat(e.target.value) || 0;
+                                      const val = parseFloat(e.target.value) || 0;
                                       updateItem(
                                         item.localId,
                                         "unitPrice",
@@ -2346,7 +2341,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                                           : parseFloat(val.toFixed(2)),
                                       );
                                     }}
-                                    className="h-11 min-w-0 appearance-none rounded-lg px-3 text-right tabular-nums md:h-10 [&::-webkit-inner-spin-button]:appearance-none"
+                                    className="h-11 md:h-10 min-w-[112px] max-w-full rounded-lg"
                                   />
                                 </TableCell>
                                 <TableCell className="col-span-1 block md:table-cell align-top py-0 md:py-3 mt-4 md:mt-0 pt-4 md:px-2 md:pt-3 text-left md:text-right tabular-nums font-semibold text-slate-500 border-none md:border-b border-t border-slate-100 md:border-t-0 border-dashed md:border-solid">

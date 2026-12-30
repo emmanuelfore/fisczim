@@ -38,7 +38,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Switch } from "@/components/ui/switch";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { cn } from "@/lib/utils";
-import { QuantityInput } from "@/components/ui/quantity-input";
+import { QuantityInput, MoneyInput } from "@/components/ui/quantity-input";
 import { ProductCombobox } from "@/components/ui/product-combobox";
 import { CreateSupplierDialog } from "@/components/suppliers/create-supplier-dialog";
 import { QuickCreateProductDialog } from "@/components/products/quick-create-product-dialog";
@@ -453,8 +453,8 @@ export default function PurchaseOrderFormPage({
                           />
                         </div>
                         <div className="col-span-3">
-                          <Input
-                            type="number" min="0" step="0.01" value={line.unitCost}
+                          <MoneyInput
+                            min="0" value={line.unitCost}
                             onChange={(e) => {
                               const cost = Number(e.target.value || 0);
                               const qty = Number(line.quantity || 0);

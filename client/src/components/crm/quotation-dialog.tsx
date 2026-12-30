@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { QuantityInput, MoneyInput } from "@/components/ui/quantity-input";
 import { Label } from "@/components/ui/label";
 import { useCreateEnquiryQuotation, type EnquiryRecord, type QuotationLine } from "@/hooks/use-crm";
 import { useToast } from "@/hooks/use-toast";
@@ -84,7 +85,7 @@ export function QuotationFromEnquiryDialog({
         </DialogHeader>
 
         <div className="space-y-3">
-          <div className="grid grid-cols-[1fr_70px_110px_80px_36px] gap-2 text-xs font-medium text-slate-500">
+          <div className="grid grid-cols-[1fr_104px_124px_88px_36px] gap-2 text-xs font-medium text-slate-500">
             <span>Description</span>
             <span>Qty</span>
             <span>Unit price</span>
@@ -93,24 +94,22 @@ export function QuotationFromEnquiryDialog({
           </div>
 
           {lines.map((line, index) => (
-            <div key={index} className="grid grid-cols-[1fr_70px_110px_80px_36px] items-center gap-2">
+            <div key={index} className="grid grid-cols-[1fr_104px_124px_88px_36px] items-center gap-2">
               <Input
                 value={line.description}
                 onChange={(e) => setLine(index, { description: e.target.value })}
                 placeholder="e.g. Freight to Beitbridge"
                 className="h-9"
               />
-              <Input
-                type="number"
+              <QuantityInput
                 value={line.quantity}
-                onChange={(e) => setLine(index, { quantity: Number(e.target.value) })}
-                className="h-9"
+                onChange={(e) => setLine(index, { quantity: Number(e.target.value || 0) })}
+                className="h-9 min-w-0 max-w-full"
               />
-              <Input
-                type="number"
+              <MoneyInput
                 value={line.unitPrice}
-                onChange={(e) => setLine(index, { unitPrice: Number(e.target.value) })}
-                className="h-9"
+                onChange={(e) => setLine(index, { unitPrice: Number(e.target.value || 0) })}
+                className="h-9 min-w-0 max-w-full"
               />
               <Input
                 type="number"

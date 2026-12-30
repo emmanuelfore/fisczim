@@ -132,6 +132,44 @@ export function FeatureSettings({ formData, setFormData }: Props) {
         </p>
       </div>
 
+      <Card className="border border-[var(--platform-outline,#E5E7EB)] shadow-sm">
+        <CardContent className="p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <h3 className="text-base font-semibold text-slate-900">
+              {t("Quantity Decimal Places")}
+            </h3>
+            <p className="text-sm text-slate-500">
+              {t("Controls decimal precision for quantities on quotations, invoices, purchase orders, GRVs, requisitions, and POS.")}
+            </p>
+          </div>
+          <select
+            aria-label="Quantity decimal places"
+            value={String(features.quantityDecimalPlaces ?? formData.posSettings?.quantityDecimalPlaces ?? 2)}
+            onChange={(e) => {
+              const decimals = Math.max(0, Math.min(4, parseInt(e.target.value, 10) || 0));
+              setFormData((prev: any) => ({
+                ...prev,
+                featureSettings: {
+                  ...(prev.featureSettings || {}),
+                  quantityDecimalPlaces: decimals,
+                },
+                posSettings: {
+                  ...(prev.posSettings || {}),
+                  quantityDecimalPlaces: decimals,
+                },
+              }));
+            }}
+            className="h-10 min-w-[190px] rounded-[10px] border border-[var(--platform-field-border,#E5E7EB)] bg-white px-3 text-sm font-medium text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+          >
+            <option value="0">0 decimals (e.g. 5)</option>
+            <option value="1">1 decimal (e.g. 5.0)</option>
+            <option value="2">2 decimals (e.g. 5.00)</option>
+            <option value="3">3 decimals (e.g. 5.000)</option>
+            <option value="4">4 decimals (e.g. 5.0000)</option>
+          </select>
+        </CardContent>
+      </Card>
+
       <div className="grid gap-4 md:grid-cols-2">
         {modules.map((mod) => {
           const Icon = mod.icon;

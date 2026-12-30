@@ -16,7 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ArrowLeft, Plus, Trash2, PackagePlus, Receipt, Truck } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { QuantityInput } from "@/components/ui/quantity-input";
+import { QuantityInput, MoneyInput } from "@/components/ui/quantity-input";
 import { ProductCombobox } from "@/components/ui/product-combobox";
 import { CreateSupplierDialog } from "@/components/suppliers/create-supplier-dialog";
 import { CreateCustomerDialog } from "@/components/customers/create-customer-dialog";
@@ -452,10 +452,8 @@ export default function CreateGrv() {
                         />
                       </td>
                       <td className="p-4">
-                        <Input 
-                          type="number" 
-                          min="0" 
-                          step="0.01"
+                        <MoneyInput
+                          min="0"
                           value={line.unitCost}
                           onChange={(e) => {
                             const cost = Number(e.target.value || 0);

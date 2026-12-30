@@ -225,3 +225,13 @@ test.each(["AVERAGING","FORECASTING"] as const)("reconciles 12 changing monthly 
  }
  expect(paid).toBeCloseTo(taxable*0.2-1200,2);
 });
+test("December FDS refunds previously withheld PAYE and levy below threshold",()=>{
+ const line=ZimbabwePayrollEngine.calculateEmployeeLine({useFds:true,fdsMethod:"AVERAGING",monthNumber:12,
+  priorPaye:4.46,ytdPayePaid:4.46,priorLevy:0.13,ytdTaxableIncome:1050,baseSalary:100,elements:[],
+  pensionEmployeeRate:0,pensionEmployerRate:0,necRate:0,necEmployerRate:0,necFixedAmount:0,
+  usdPercentage:70,zigPercentage:30,exchangeRate:25,taxConfig:{brackets:[{min:0,max:100,rate:0,deduction:0}]},
+  statutoryConfig:STATUTORY});
+ expect(line.payeAfterCredit).toBe(-4.46);
+ expect(line.aidsLevy).toBe(-.13);
+ expect(line.netSalary).toBe(100.09);
+});

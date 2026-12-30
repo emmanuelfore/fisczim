@@ -5,7 +5,7 @@ import { useState } from "react";
 import {
   ListPagination,
   useListPagination,
-} from "@/components/ui/list-pagination";
+} from "@/components/hr/pagination";
 import { HRLayout } from "./layout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";

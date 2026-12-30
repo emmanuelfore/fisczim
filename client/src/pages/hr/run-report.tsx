@@ -1,7 +1,7 @@
 import {EmployerHeader} from "./employer"
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
+import { ListPagination, useListPagination } from "@/components/hr/pagination";
 import { useParams, Link } from "wouter";
 import { HRLayout } from "@/pages/hr/layout";
 import { useActiveCompany } from "@/hooks/use-active-company";
@@ -26,6 +26,9 @@ export default function HrRunReport() {
   const [printAll, setPrintAll] = useState(false);
   const { activeCompany: company } = useActiveCompany();
   const companyId = company?.id;
+  const {data:access}=useQuery<{bank:boolean;approve:boolean;export:boolean}>({
+    queryKey:["/api/companies/"+companyId+"/payroll/controls/access"],enabled:!!companyId,staleTime:0
+  });
   const fa = useFiscalAuthority();
 
   const { data, isLoading, isError } = useQuery<any>({
@@ -185,7 +188,7 @@ export default function HrRunReport() {
                 {fa.authorityShortName} Reports
               </Button>
             </Link>
-            <Button
+            <Button disabled={!access?.export}
               variant="outline"
               onClick={() => downloadExcel(`/api/companies/${companyId}/payroll/report/csv?runId=${runId}`, `payroll_report_run_${runId}.csv`)}
             >
@@ -201,7 +204,7 @@ export default function HrRunReport() {
 
         {/* P2/ITF16/P6/ZIMDEF are ZIMRA filings; a Lesotho run has no equivalent
             return yet, so offering the buttons would only export the wrong form. */}
-        {fa.isZimbabwe && (
+        {fa.isZimbabwe && access?.export && (
           <div className="flex flex-wrap items-center gap-2 print:hidden rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 px-4 py-3">
             <span className="text-sm font-medium text-slate-500 mr-1">{fa.authorityShortName} exports for this run:</span>
             <Button

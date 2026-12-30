@@ -1,3 +1,4 @@
+import {PagedRows} from "@/components/hr/pagination";
 import React, { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
@@ -713,7 +714,8 @@ function Library({
         </CardHeader>
         <CardContent>
           <div className="rounded-xl border bg-card text-card-foreground shadow-sm overflow-hidden">
-            <Table>
+            <PagedRows items={rows}>{shown=>(
+<Table>
               <TableHeader className="bg-muted/50">
                 <TableRow>
                   <TableHead className="font-semibold text-foreground">Document</TableHead>
@@ -752,7 +754,7 @@ function Library({
                     </TableCell>
                   </TableRow>
                 ) : (
-                  rows.map((row) => {
+                  shown.map((row) => {
                     const mine = row.myAcknowledgement;
                     return (
                       <TableRow
@@ -864,6 +866,7 @@ function Library({
                 )}
               </TableBody>
             </Table>
+          )}</PagedRows>
           </div>
           {busy ? (
             <p className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
@@ -2204,7 +2207,8 @@ function CoverageView({
               </p>
             ) : (
               <div className="rounded-xl border">
-                <Table>
+                <PagedRows items={rows}>{shown=>(
+<Table>
                   <TableHeader className="bg-muted/50">
                     <TableRow>
                       <TableHead className="font-semibold text-foreground">Reader</TableHead>
@@ -2213,7 +2217,7 @@ function CoverageView({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {rows.map((r) => (
+                    {shown.map((r) => (
                       <TableRow key={r.userId}>
                         <TableCell>
                           <p className="font-medium">{r.name || r.email || "Unnamed account"}</p>
@@ -2240,6 +2244,7 @@ function CoverageView({
                     ))}
                   </TableBody>
                 </Table>
+          )}</PagedRows>
               </div>
             )}
           </div>

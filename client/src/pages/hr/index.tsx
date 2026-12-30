@@ -1,3 +1,5 @@
+import {PagedRows} from "@/components/hr/pagination";
+import {FdsDemo} from "./fds-demo";
 import { isHrOnly } from "@/lib/product-scope";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -60,6 +62,7 @@ export default function HRDashboard() {
           <p className="text-muted-foreground">See your people, latest pay run and actions that need attention.</p>
         </div>
 
+        {isHrOnly&&companyId&&<FdsDemo key={companyId} companyId={companyId}/>}
         {attention.length>0&&<section className="flex flex-wrap items-center gap-2 text-sm"><Link href="/hr/settings?tab=alerts" className="font-semibold">Needs attention · {alerts.days}-day expiry notice</Link>
           {attention.map(([key,label,url])=><Link key={key} className="rounded-lg bg-purple-50 px-3 py-2 text-[#702261] hover:underline" href={url}><strong>{alerts[key]}</strong> {label}</Link>)}</section>}
         {!isLoading && !data?.latestRun && <Card className="border-purple-200 bg-purple-50/40">
@@ -245,7 +248,8 @@ export default function HRDashboard() {
                     <p className="text-sm">No payroll runs yet. Create your first run to see it here.</p>
                   </div>
                 ) : (
-                  <Table>
+                  <PagedRows items={data.recentRuns}>{shown=>(
+<Table>
                     <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
                       <TableRow>
                         <TableHead>Period</TableHead>
@@ -257,7 +261,7 @@ export default function HRDashboard() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {data.recentRuns.map((r: any) => {
+                      {shown.map((r: any) => {
                         const meta = RUN_STATUS[r.status] || { label: r.status, className: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" };
                         return (
                           <TableRow key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50">
@@ -280,6 +284,7 @@ export default function HRDashboard() {
                       })}
                     </TableBody>
                   </Table>
+          )}</PagedRows>
                 )}
               </CardContent>
             </Card>

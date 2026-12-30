@@ -1,3 +1,4 @@
+import {PagedRows} from "@/components/hr/pagination";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Plus, Search, Loader2, Save, Lock } from "lucide-react";
@@ -189,7 +190,8 @@ export function DeductionsTab() {
             </div>
           </CardHeader>
           <CardContent className="p-0">
-            <Table>
+            <PagedRows items={filtered}>{shown=>(
+<Table>
               <TableHeader>
                 <TableRow className="bg-slate-50 dark:bg-slate-900/50 hover:bg-slate-50 dark:hover:bg-slate-900/50">
                   <TableHead className="w-[100px]">Code</TableHead>
@@ -213,7 +215,7 @@ export function DeductionsTab() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  filtered.map((d: any) => (
+                  shown.map((d: any) => (
                     <TableRow key={d.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                       <TableCell className="font-mono font-medium text-slate-700 dark:text-slate-300">{d.code}</TableCell>
                       <TableCell className="font-medium text-slate-900 dark:text-slate-100">
@@ -238,6 +240,7 @@ export function DeductionsTab() {
                 )}
               </TableBody>
             </Table>
+          )}</PagedRows>
           </CardContent>
         </Card>
       </div>

@@ -1,3 +1,5 @@
+import {countLeaveDays,type Policy} from "../../../shared/payroll-automation.js";
+import {registerAutomation} from "../../lib/payroll-automation.js";
 import {overtimeEntries,overtimeRows} from "../../../shared/payroll-inputs.js";
 import {taxInputs,type TaxMethod} from "../../lib/payroll-fds.js";
 import {employerSchema,resolveEmployer} from "../../../shared/payroll-employer.js"
@@ -3771,9 +3773,9 @@ router.post("/leave/requests", requirePayrollWrite, async (req, res) => {
     const companyId = getTargetCompanyId(req);
     const userId = (req as any).user?.id;
     const {startDate, endDate, totalDays}=parsed.data;
-    const valid=(d:string)=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
-    if(!valid(startDate)||!valid(endDate)||endDate<startDate||totalDays!==(Date.parse(endDate)-Date.parse(startDate))/86400000+1)
-      throw new PayrollHttpError(422,"Check dates and inclusive calendar days.");
+    const policy=(await db.execute(sql`select policy from payroll_automation_policy where company_id=${companyId}`)).rows[0]?.policy as Policy|undefined;
+    if(totalDays!==countLeaveDays(startDate,endDate,parsed.data.leaveType,policy))
+      throw new PayrollHttpError(422,"Check your dates and company leave calendar. Refresh before resubmitting.");
     const [staff]=await db.select({id:employees.id}).from(employees).where(and(eq(employees.companyId,companyId),eq(employees.id,parsed.data.employeeId),eq(employees.status,"ACTIVE")));
     if(!staff) throw new PayrollHttpError(404,"Active employee not found");
     const gate = await requireApprovalOrContinue({
@@ -5100,7 +5102,8 @@ async function findOverlappingRun(
   ) || null;
 }
 
-router.post("/runs", requirePayrollWrite, async (req, res) => {
+router.post("/runs",requirePayrollWrite,createDraft);
+async function createDraft(req:any,res:any){
   const schema = z.object({
     periodStart: z.string(),
     periodEnd: z.string(),
@@ -5199,6 +5202,10 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
       // for the life of the transaction - no schema change needed.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`payroll-run-${companyId}`}))`);
 
+      if(req.scheduledRevision){
+        const rule=await tx.execute(sql`select revision from payroll_automation_policy where company_id=${companyId} and revision=${req.scheduledRevision} for update`);
+        if(!rule.rows.length)throw new PayrollHttpError(409,"Schedule changed. Review the new policy.");
+      }
       const racingRun = await findOverlappingRun(tx, {
         companyId,
         periodStart: parsed.data.periodStart,
@@ -5234,6 +5241,8 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
         throw new PayrollHttpError(422, `Effective tax configuration not found for ${parsed.data.currency} ${parsed.data.payFrequency} covering ${parsed.data.periodStart} to ${parsed.data.periodEnd}`, "TAX_CONFIG_NOT_FOUND");
       }
 
+      if(req.scheduledRevision && (Number(taxConfig.taxYear)!==Number(parsed.data.periodEnd.slice(0,4))||taxConfig.effectiveFrom>parsed.data.periodStart||(taxConfig.effectiveTo&&taxConfig.effectiveTo<parsed.data.periodEnd)))
+        throw new PayrollHttpError(422,"A current tax table must cover this entire scheduled period.");
       // 2b. Load effective statutory rule overrides (ZIMDEF, STANDARDS_LEVY,
       // APWCS, PENSION, NSSA_POBS, AIDS_LEVY) for the run period.
       const statutoryRules = await loadEffectiveStatutoryRules(tx, companyId, parsed.data.currency, parsed.data.payFrequency, parsed.data.periodStart, parsed.data.periodEnd);
@@ -5264,7 +5273,7 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
       const choices=new Map<number,TaxMethod>((elections.rows??[]).map((row:any)=>[row.employee_id,row.method]));
       const history=Array.from(choices.values()).some(v=>v!=="NON_FDS") ? await tx.execute(sql`
         SELECT l.employee_id,r.id,r.period_end::text AS end,r.status,r.currency,r.pay_frequency AS frequency,
-          r.run_type AS kind,l.paye,l.snapshot_data AS snapshot
+          r.run_type AS kind,l.paye,l.aids_levy AS levy,l.snapshot_data AS snapshot
         FROM payroll_run_employees l JOIN payroll_runs r ON r.id=l.payroll_run_id
         WHERE r.company_id=${companyId} AND r.id<>${newRun.id}
           AND extract(year FROM r.period_end)=${taxYear} AND r.status NOT IN ('REVERSED','CANCELLED','REJECTED')`) : {rows:[]};
@@ -5511,6 +5520,7 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
 
         // Perform calculation
         const taxMethod=choices.get(emp.id)??"NON_FDS";
+        if(taxMethod!=="NON_FDS" && Number(taxConfig.taxYear)!==taxYear)throw new PayrollHttpError(422,"An FDS run needs a tax table for the selected year.");
         const prior=taxMethod==="NON_FDS"?[]:history.rows.filter((r:any)=>r.employee_id===emp.id);
         let taxEvidence;
         try{taxEvidence=taxInputs(taxMethod,parsed.data,prior)}
@@ -5647,12 +5657,12 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
         }
 
         const statutoryDeductions = [
-          { name: "PAYE", amount: calcs.payeAfterCredit, isTaxDeductible: false, deductionType: "PAYE" },
-          { name: "AIDS Levy", amount: calcs.aidsLevy, isTaxDeductible: false, deductionType: "AIDS_LEVY" },
+          { name: calcs.payeAfterCredit<0?"PAYE refund":"PAYE", amount: calcs.payeAfterCredit, isTaxDeductible: false, deductionType: "PAYE" },
+          { name: calcs.aidsLevy<0?"AIDS levy refund":"AIDS Levy", amount: calcs.aidsLevy, isTaxDeductible: false, deductionType: "AIDS_LEVY" },
           { name: "NSSA Employee", amount: calcs.nssaEmployee, isTaxDeductible: true, deductionType: "NSSA" },
           { name: "NEC Employee", amount: calcs.necEmployee, isTaxDeductible: false, deductionType: "NEC" },
           { name: "Pension Employee", amount: calcs.pensionEmployee, isTaxDeductible: true, deductionType: "PENSION" },
-        ].filter((item) => item.amount > 0);
+        ].filter((item) => item.amount > 0 || (item.amount < 0 && ["PAYE","AIDS_LEVY"].includes(item.deductionType)));
 
         const employeeDeductions = processedDeductions.map((d) => ({
           payrollRunEmployeeId: runEmployeeLine.id,
@@ -5714,14 +5724,31 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
       periodEnd: run.periodEnd,
       currency: run.currency,
       totalNet: run.totalNet,
-      exchangeRate: fx, splitUsdPercent: override, selectedEmployees: roster?.length,
+      exchangeRate: fx, splitUsdPercent: override, selectedEmployees: roster?.length,automationRevision:req.scheduledRevision,
     });
     await safeNotifyRun(companyId, run, "CREATED");
     res.status(201).json(run);
   } catch (err: any) {
     respondPayrollError(res, err);
   }
-});
+}
+
+export const checkScheduledPayroll=registerAutomation(router,getTargetCompanyId,requirePayrollApproval,
+ async(companyId,userId)=>{
+  const role=await resolvePayrollRole({user:{id:userId}},companyId);
+  if((await payrollJurisdiction(companyId)).countryCode!=="ZW")return false;
+  if(role&&PAYROLL_APPROVAL_ROLES.has(role))return true;
+  return await userHasPermission(userId,companyId,"payroll.approve",false)&&
+    await userHasPermission(userId,companyId,"payroll.write",false)&&
+    await userHasPermission(userId,companyId,"payroll.view",false);
+ },
+ async(companyId,userId,body,revision)=>{
+   let code=200,value:any;
+   const res={status(n:number){code=n;return this},json(data:any){value=data}};
+   await createDraft({user:{id:userId},company:{id:companyId},params:{companyId},body,scheduledRevision:revision},res);
+   if(code!==201||!value?.id)throw Object.assign(new Error(code<500&&value?.message?value.message:"Unable to create scheduled draft."),{public:true});
+   return value.id;
+ });
 
 // GET /runs/:id - Detailed payroll run view with employee lines, allowances, and deductions
 router.get("/runs/:id", async (req, res) => {
@@ -6026,12 +6053,12 @@ router.put("/runs/:id/adjustments", requirePayrollWrite, async (req, res) => {
         inArray(payrollDeductions.deductionType, [...ENGINE_DEDUCTION_TYPES])
       ));
       const statutoryRows = [
-        { name: "PAYE", amount: calcs.payeAfterCredit, isTaxDeductible: false, deductionType: "PAYE" },
-        { name: "AIDS Levy", amount: calcs.aidsLevy, isTaxDeductible: false, deductionType: "AIDS_LEVY" },
+        { name: calcs.payeAfterCredit<0?"PAYE refund":"PAYE", amount: calcs.payeAfterCredit, isTaxDeductible: false, deductionType: "PAYE" },
+        { name: calcs.aidsLevy<0?"AIDS levy refund":"AIDS Levy", amount: calcs.aidsLevy, isTaxDeductible: false, deductionType: "AIDS_LEVY" },
         { name: "NSSA Employee", amount: calcs.nssaEmployee, isTaxDeductible: true, deductionType: "NSSA" },
         { name: "NEC Employee", amount: calcs.necEmployee, isTaxDeductible: false, deductionType: "NEC" },
         { name: "Pension Employee", amount: calcs.pensionEmployee, isTaxDeductible: true, deductionType: "PENSION" },
-      ].filter((item) => item.amount > 0);
+      ].filter((item) => item.amount > 0 || (item.amount < 0 && ["PAYE","AIDS_LEVY"].includes(item.deductionType)));
       if (statutoryRows.length > 0) {
         await tx.insert(payrollDeductions).values(statutoryRows.map((item) => ({
           payrollRunEmployeeId: runLine.id,
@@ -7571,10 +7598,9 @@ router.post("/runs/:runId/email-payslips", requirePayrollApproval, async (req, r
   try {
     const companyId = getTargetCompanyId(req);
     const runId = parseInt(req.params.runId, 10);
-    const requestedIds = Array.isArray(req.body?.employeeIds)
-      ? req.body.employeeIds.map((v: unknown) => Number(v)).filter((n: number) => Number.isFinite(n) && n > 0)
-      : [];
-
+    const targets=z.object({employeeIds:z.array(z.number().int().positive()).min(1).max(10000)}).strict().safeParse(req.body);
+    if(!targets.success)return res.status(400).json({message:"Select at least one valid employee on this run."});
+    const requestedIds=Array.from(new Set(targets.data.employeeIds));
     const [run] = await db.select().from(payrollRuns).where(and(eq(payrollRuns.id, runId), eq(payrollRuns.companyId, companyId)));
     if (!run) return res.status(404).json({ error: "NOT_FOUND", message: "Run not found" });
     if (!["APPROVED", "LOCKED"].includes(run.status)) {
@@ -7591,6 +7617,8 @@ router.post("/runs/:runId/email-payslips", requirePayrollApproval, async (req, r
       .innerJoin(employees, eq(payrollRunEmployees.employeeId, employees.id))
       .where(and(...conditions));
 
+    if(records.length!==requestedIds.length||records.some(({employee})=>employee.companyId!==companyId))
+      return res.status(409).json({message:"Recipient list has changed. Reload the run before sending."});
     const [company] = await db.select().from(companies).where(eq(companies.id, companyId));
     const emailSettings = (company as any)?.emailSettings as any;
     const periodLabel = `${run.periodStart} to ${run.periodEnd}`;

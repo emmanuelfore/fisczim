@@ -8,7 +8,7 @@ import { useActiveCompany } from "@/hooks/use-active-company";
 import {
   ListPagination,
   useListPagination,
-} from "@/components/ui/list-pagination";
+} from "@/components/hr/pagination";
 import { Input } from "@/components/ui/input";
 import { HRLayout } from "./layout";
 

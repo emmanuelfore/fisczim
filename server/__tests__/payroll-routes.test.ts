@@ -1231,3 +1231,10 @@ describe("payroll segregation of duties",()=>{
     expect((await call("POST",base+"methods",{})).status).toBe(403);
   });
 });
+
+describe("payslip delivery requires an explicit roster",()=>{
+  test.each([{}, {employeeIds:[]},{employeeIds:[null]},{employeeIds:[1,-1]}])("invalid targets never expand to all employees %#",async body=>{
+    expect((await call("POST","/api/companies/12/payroll/runs/33/email-payslips",body)).status).toBe(400);
+    expect(readSqlFor("payroll_run_employees")).toHaveLength(0);
+  });
+});

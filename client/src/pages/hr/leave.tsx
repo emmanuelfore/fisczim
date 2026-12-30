@@ -1,4 +1,5 @@
-import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
+import {countLeaveDays} from "@shared/payroll-automation";
+import { ListPagination, useListPagination } from "@/components/hr/pagination";
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useActiveCompany } from "@/hooks/use-active-company";
@@ -23,6 +24,7 @@ export default function LeaveManagement() {
   const queryClient = useQueryClient();
   const [isModalOpen, setIsModalOpen] = useState(false);
   
+  const calendar=useQuery<any>({queryKey:["/api/companies/"+companyId+"/payroll/controls/leave-calendar"],enabled:!!companyId,staleTime:0});
   const [formData, setFormData] = useState({
     employeeId: "",
     leaveType: "ANNUAL",
@@ -45,10 +47,7 @@ export default function LeaveManagement() {
 
   const createRequestMutation = useMutation({
     mutationFn: async (data: typeof formData) => {
-      const s = new Date(data.startDate);
-      const e = new Date(data.endDate);
-      const workingDays = Math.max(1, Math.floor((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24)) + 1);
-
+      const workingDays=countLeaveDays(data.startDate,data.endDate,data.leaveType,calendar.data);
       const res = await apiRequest("POST", `/api/companies/${companyId}/payroll/leave/requests`, {
         ...data,
         employeeId: Number(data.employeeId),
@@ -92,14 +91,7 @@ export default function LeaveManagement() {
     createRequestMutation.mutate(formData);
   };
 
-  const calculateDays = (start: string, end: string) => {
-    if (!start || !end) return 0;
-    const s = new Date(start);
-    const e = new Date(end);
-    if (s > e) return 0;
-    // Basic calculation (does not exclude weekends/holidays yet)
-    return Math.floor((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-  };
+  const calculateDays=(a:string,b:string)=>calendar.data?countLeaveDays(a,b,formData.leaveType,calendar.data):0;
 
   if (!companyId) return <HRLayout><div>Please select a company first.</div></HRLayout>;
 
@@ -305,7 +297,7 @@ export default function LeaveManagement() {
               <Input placeholder="Enter brief reason..." value={formData.reason} onChange={(e) => setFormData({...formData, reason: e.target.value})} />
             </div>
             <div className="p-3 bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-lg flex justify-between items-center">
-              <span className="text-sm font-medium">Calendar days (inclusive)</span>
+              <span className="text-sm font-medium">{calendar.isError?"Calendar unavailable":calendar.data?.annualWorkingDays&&formData.leaveType==="ANNUAL"?"Working days excluding listed holidays":"Calendar days (inclusive)"}</span>
               <span className="text-lg font-bold text-purple-800">{calculateDays(formData.startDate, formData.endDate)}</span>
             </div>
             <div className="flex justify-end gap-2 pt-4 border-t">

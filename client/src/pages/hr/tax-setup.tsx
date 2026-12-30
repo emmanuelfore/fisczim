@@ -1,3 +1,4 @@
+import {PagedRows} from "@/components/hr/pagination";
 import { Fragment, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import {
@@ -462,7 +463,8 @@ export function TaxTablesTab() {
               <p className="text-sm">No tax configurations found.</p>
             </div>
           ) : (
-            <Table>
+            <PagedRows items={taxConfigs}>{shown=>(
+<Table>
               <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
                 <TableRow className="hover:bg-transparent">
                   <TableHead>Effective Period</TableHead>
@@ -472,7 +474,7 @@ export function TaxTablesTab() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {taxConfigs.map((config: any) => (
+                {shown.map((config: any) => (
                   <Fragment key={config.id}>
                     <TableRow className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                       <TableCell className="font-medium">
@@ -586,6 +588,7 @@ export function TaxTablesTab() {
                 ))}
               </TableBody>
             </Table>
+          )}</PagedRows>
           )}
         </CardContent>
       </Card>

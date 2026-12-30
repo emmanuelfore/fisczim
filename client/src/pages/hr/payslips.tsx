@@ -1,3 +1,4 @@
+import {PagedRows} from "@/components/hr/pagination";
 import {useEmployer, EmployerHeader} from "./employer"
 import {employerLines} from "@shared/payroll-employer"
 import {BankExportDialog} from "./bank-export-dialog";
@@ -46,7 +47,11 @@ export default function HRPayslips() {
   const { runId } = useParams();
   const { activeCompany: company } = useActiveCompany();
   const companyId = company?.id;
+  const {data:access}=useQuery<{bank:boolean;approve:boolean;export:boolean}>({
+    queryKey:["/api/companies/"+companyId+"/payroll/controls/access"],enabled:!!companyId,staleTime:0
+  });
   const [bankOpen,setBankOpen]=useState(false);
+  const [slipSearch,findSlip]=useState("");
   const [selected,select]=useState<number[]>([]);
   const employer=useEmployer(companyId).data?.employer;
   const fa = useFiscalAuthority();
@@ -61,7 +66,7 @@ export default function HRPayslips() {
   const [reconciling, setReconciling] = useState(false);
   const { data: paymentReconciliation } = useQuery<any>({
     queryKey: [`/api/companies/${companyId}/payroll/runs/${runId}/payment-reconciliation`],
-    enabled: !!companyId && !!runId,
+    enabled: !!companyId && !!runId && !!access?.bank,
   });
   const reconcilePayment = async () => {
     if (!companyId || !runId || !/^\d+$/.test(statementLineId)) return;
@@ -101,6 +106,7 @@ export default function HRPayslips() {
   }
 
   const { run, payslips } = data;
+  const matched=payslips.filter((r:any)=>[r.employee.employeeNumber,r.employee.firstName,r.employee.lastName].join(" ").toLowerCase().includes(slipSearch.trim().toLowerCase()));
   const batch=payslips.filter((p:any)=>selected.includes(p.runData.id));
 
   const jurisdiction = jurisdictionForCountry(company?.country);
@@ -370,7 +376,7 @@ td,th{padding:4px 6px}.net-pay{font-size:16px;padding:8px;margin:6px 0}
 
     setEmailBusy(employeeIds ? employeeIds : "all");
     try {
-      const res = await apiRequest("POST", `/api/companies/${companyId}/payroll/runs/${runId}/email-payslips`, { employeeIds });
+      const res = await apiRequest("POST", `/api/companies/${companyId}/payroll/runs/${runId}/email-payslips`, { employeeIds:employeeIds??payslips.map((r:any)=>r.employee.id) });
       const result = await res.json();
       const parts = [`Sent: ${result.sent.length}`];
       if (result.skipped.length) parts.push(`skipped ${result.skipped.length} (no email)`);
@@ -415,7 +421,7 @@ Print all ({payslips.length})
             <Button
               variant="outline"
               onClick={() => emailPayslips()}
-              disabled={emailBusy !== null || !payslips?.length}
+              disabled={!access?.approve||!["APPROVED","LOCKED"].includes(run.status)||emailBusy !== null || !payslips?.length}
             >
               {emailBusy === "all" ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -430,7 +436,7 @@ Print all ({payslips.length})
                 Run Report
               </Button>
             </Link>
-            <Button
+            <Button disabled={!access?.export}
               variant="outline"
               onClick={() => {
                 downloadExcel(`/api/companies/${companyId}/payroll/report/csv?runId=${runId}`, `payroll_report_run_${runId}.csv`);
@@ -439,12 +445,12 @@ Print all ({payslips.length})
               <Download className="mr-2 h-4 w-4" />
               Summary CSV
             </Button>
-<Button onClick={()=>setBankOpen(true)} disabled={!isPayable} title={isPayable?"Choose a bank layout":"Approval required"}>Bank file…</Button>
+<Button onClick={()=>setBankOpen(true)} disabled={!access?.bank||!isPayable} title={isPayable?"Choose a bank layout":"Approval required"}>Bank file…</Button>
 {bankOpen&&companyId&&<BankExportDialog companyId={companyId} run={run.id} onClose={()=>setBankOpen(false)}/>}
           </div>
         </div>
 
-        <Card>
+        {access?.bank&&<Card>
           <CardHeader>
             <CardTitle>Payroll payment reconciliation</CardTitle>
             <CardDescription>Match a bank statement debit after it has been reconciled to a posted bank ledger entry in Accounting.</CardDescription>
@@ -466,12 +472,12 @@ Print all ({payslips.length})
                 value={statementLineId}
                 onChange={(event) => setStatementLineId(event.target.value)}
               />
-              <Button onClick={reconcilePayment} disabled={run.status !== "LOCKED" || reconciling || !/^\d+$/.test(statementLineId)}>
+              <Button onClick={reconcilePayment} disabled={!access?.approve||run.status !== "LOCKED" || reconciling || !/^\d+$/.test(statementLineId)}>
                 {reconciling ? "Matching…" : "Match payment"}
               </Button>
             </div>
           </CardContent>
-        </Card>
+        </Card>}
 
         <div className="grid gap-4 md:grid-cols-4">
           <Card className="bg-blue-50/50 border-blue-100 dark:bg-blue-900/10 dark:border-blue-900/50">
@@ -510,12 +516,23 @@ Print all ({payslips.length})
 
         <Card className="border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
-            <Table>
+            <div className="flex flex-wrap items-center gap-3 p-4 text-sm">
+            <input className="rounded-lg border bg-background p-2 w-full sm:w-72" type="search" placeholder="Search name or staff number" value={slipSearch} onChange={e=>findSlip(e.target.value)}/>
+            <span>{batch.length} selected across all pages</span>
+            <button type="button" className="underline" onClick={()=>select(matched.map((r:any)=>r.runData.id))}>Select all {matched.length} matches</button>
+            {!!batch.length&&<button type="button" onClick={()=>select([])}>Clear selection</button>}
+          </div>
+          {!matched.length&&<p role="status" className="px-4 pb-3">No payslips match your search.</p>}
+          <PagedRows items={matched}>{shown=>(
+<Table>
               <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
                 <TableRow>
-<TableHead><input type="checkbox" aria-label="Select all payslips" checked={!!batch.length&&batch.length===payslips.length} onChange={e=>select(e.target.checked?payslips.map((p:any)=>p.runData.id):[])}/></TableHead>
+<TableHead><input type="checkbox" aria-label="Select payslips on this page" title="Select this page" checked={shown.length>0&&shown.every((r:any)=>selected.includes(r.runData.id))} onChange={e=>{
+ const ids=shown.map((r:any)=>r.runData.id);
+ select(e.target.checked?Array.from(new Set([...selected,...ids])):selected.filter(id=>!ids.includes(id)));
+}}/> Page</TableHead>
                   <TableHead>Employee</TableHead>
-                  <TableHead>Role</TableHead>
+                  <TableHead>Staff number</TableHead>
                   <TableHead className="text-right">Gross Pay</TableHead>
                   <TableHead className="text-right">Taxes</TableHead>
                   <TableHead className="text-right">Net Pay</TableHead>
@@ -523,7 +540,7 @@ Print all ({payslips.length})
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {payslips?.map((p: any) => (
+                {shown.map((p: any) => (
                   <>
                     <TableRow 
                       key={p.runData.id}
@@ -541,10 +558,10 @@ Print all ({payslips.length})
                         <div className="font-medium text-slate-900 dark:text-white">
                           {p.employee.firstName} {p.employee.lastName}
                         </div>
-                        <div className="text-xs text-slate-500">{p.employee.employeeNumber}</div>
+
                       </TableCell>
                       <TableCell>
-                        <div className="text-sm">{p.employee.nationalId || '-'}</div>
+                        <div className="text-sm">{p.employee.employeeNumber || "—"}</div>
                       </TableCell>
                       <TableCell className="text-right font-medium text-slate-700 dark:text-slate-300">
                         {runMoney(p.runData.grossSalary)}
@@ -570,7 +587,7 @@ Print all ({payslips.length})
                             variant="ghost" 
                             size="sm" 
                             className="h-8 hover:bg-emerald-100 hover:text-emerald-700 dark:hover:bg-emerald-900/50 dark:hover:text-emerald-400"
-                            disabled={emailBusy !== null}
+                            disabled={!access?.approve||!["APPROVED","LOCKED"].includes(run.status)||emailBusy !== null}
                             onClick={() => emailPayslips([p.employee.id])}
                           >
                             {emailBusy !== null && Array.isArray(emailBusy) && emailBusy[0] === p.employee.id ? (
@@ -580,7 +597,7 @@ Print all ({payslips.length})
                             )}
                             Email
                           </Button>
-                          <Button 
+                          <Button disabled={!access?.export}
                             variant="outline" 
                             size="sm" 
                             className="h-8 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-800 hover:bg-blue-50 dark:hover:bg-blue-900/20"
@@ -592,7 +609,7 @@ Print all ({payslips.length})
                             <Download className="mr-2 h-4 w-4" />
                             PDF
                           </Button>
-                          {fa.isZimbabwe && (
+                          {fa.isZimbabwe && access?.export && (
                             <Button
                               variant="ghost"
                               size="sm"
@@ -717,6 +734,7 @@ Print all ({payslips.length})
                 ))}
               </TableBody>
             </Table>
+          )}</PagedRows>
           </div>
         </Card>
       </div>

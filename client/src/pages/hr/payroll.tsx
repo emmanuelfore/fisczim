@@ -1,6 +1,6 @@
 import {overtimeRows,overtimeEntries,reviewRoster} from "@shared/payroll-inputs";
 import {BankExportDialog} from "./bank-export-dialog";
-import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
+import { ListPagination, useListPagination } from "@/components/hr/pagination";
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { downloadExcel } from "@/lib/export-utils";
@@ -86,6 +86,9 @@ export default function HRPayrollRuns() {
   // from clicking their way to an error they cannot act on.
   const { can } = usePermissions();
   const canRunPayroll = can("payroll.write");
+  const {data:access}=useQuery<{bank:boolean;approve:boolean;export:boolean}>({
+    queryKey:["/api/companies/"+companyId+"/payroll/controls/access"],enabled:!!companyId,staleTime:0
+  });
   const canApprovePayroll = can("payroll.approve");
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -567,7 +570,7 @@ export default function HRPayrollRuns() {
 </DropdownMenuTrigger><DropdownMenuContent align="end" className="min-w-52">
 <DropdownMenuItem asChild><Link href={`/hr/payroll/${run.id}/report`}>Run report</Link></DropdownMenuItem>
 <DropdownMenuItem asChild><Link href={`/hr/payroll/${run.id}/payslips`}>View & print payslips</Link></DropdownMenuItem>
-<DropdownMenuItem disabled={!["APPROVED","PENDING_GL","LOCKED"].includes(run.status)} onSelect={()=>setBankRun(run.id)}>Bank file…</DropdownMenuItem>
+<DropdownMenuItem disabled={!access?.bank||!["APPROVED","PENDING_GL","LOCKED"].includes(run.status)} onSelect={()=>setBankRun(run.id)}>Bank file…</DropdownMenuItem>
 <div className="my-1 border-t"/>
                                 {run.status === "DRAFT" && canRunPayroll && (
                                   <DropdownMenuItem onClick={() => submitRunMutation.mutate(run.id)}>

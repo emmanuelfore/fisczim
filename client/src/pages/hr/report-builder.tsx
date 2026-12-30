@@ -19,7 +19,7 @@ import { useAuth } from "@/hooks/use-auth";
 import {
   ListPagination,
   useListPagination,
-} from "@/components/ui/list-pagination";
+} from "@/components/hr/pagination";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -255,6 +255,9 @@ export default function PayrollReportBuilder({
   const { user } = useAuth();
   const { activeCompanyId } = useActiveCompany(!!user, user?.id ?? null);
   const companyId = activeCompanyId ?? null;
+  const {data:access}=useQuery<{bank:boolean;approve:boolean;export:boolean}>({
+    queryKey:["/api/companies/"+companyId+"/payroll/controls/access"],enabled:!!companyId,staleTime:0
+  });
   const searchParams = useSearch();
   const requestedPreset =
     new URLSearchParams(searchParams).get("preset") ?? "salary";
@@ -688,7 +691,7 @@ export default function PayrollReportBuilder({
               <Button
                 variant="outline"
                 onClick={exportCsv}
-                disabled={!lines.length || !visible.length}
+                title={access?.export?"Download current report":"Payroll export permission required"} disabled={!access?.export||!lines.length || !visible.length}
               >
                 Export CSV
               </Button>

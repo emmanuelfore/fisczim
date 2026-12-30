@@ -141,7 +141,7 @@ export function buildPayrollJournal(input: {
     const bucket = bucketsByRunLine.get(deduction.runEmployeeId);
     if (!bucket) continue; // a stray row from an employee no longer on the run
     const amount = cents(deduction.amount);
-    if (amount <= 0) continue;
+    if (amount <= 0 && !TAX_DEDUCTION_TYPES.has(deduction.deductionType)) continue;
     bucket.total += amount;
     if (TAX_DEDUCTION_TYPES.has(deduction.deductionType)) bucket.tax += amount;
     else if (CONTRIBUTION_DEDUCTION_TYPES.has(deduction.deductionType)) bucket.contributions += amount;
@@ -193,7 +193,7 @@ export function buildPayrollJournal(input: {
   push(amounts, "payrollExpenseAccountCode", totals.grossPayCents);
   push(amounts, "employerPayrollLevyAccountCode", totals.employerStatutoryCents);
   push(amounts, "wagesPayableAccountCode", totals.netPayCents);
-  push(amounts, "payrollTaxPayableAccountCode", totals.taxCents);
+  push(amounts, "payrollTaxPayableAccountCode", Math.abs(totals.taxCents));
   push(amounts, "statutoryContributionsPayableAccountCode", totals.contributionCents + totals.employerStatutoryCents);
   push(amounts, "employeeDeductionsPayableAccountCode", totals.otherCents);
   push(amounts, "staffLoansReceivableAccountCode", totals.loanCents);
@@ -205,7 +205,7 @@ export function buildPayrollJournal(input: {
     debit("payrollExpenseAccountCode", "Gross pay for the period"),
     debit("employerPayrollLevyAccountCode", "Employer statutory contributions and levies"),
     credit("wagesPayableAccountCode", "Net pay owed to staff"),
-    credit("payrollTaxPayableAccountCode", "PAYE and AIDS levy withheld"),
+    totals.taxCents<0?debit("payrollTaxPayableAccountCode","FDS refunds"):credit("payrollTaxPayableAccountCode", "PAYE and AIDS levy withheld"),
     credit("statutoryContributionsPayableAccountCode", "Employee and employer statutory contributions"),
     credit("employeeDeductionsPayableAccountCode", "Other deductions owed to assigned creditors"),
     credit("staffLoansReceivableAccountCode", "Staff loan capital repaid through payroll"),

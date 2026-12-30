@@ -1,3 +1,4 @@
+import {PagedRows} from "@/components/hr/pagination";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Plus, Search, RefreshCw, Loader2, Save, FileSpreadsheet, Lock } from "lucide-react";
@@ -177,7 +178,8 @@ export function IncomesTab() {
         <Card className="border-slate-200/60 dark:border-slate-800/60 shadow-sm backdrop-blur-xl bg-white/50 dark:bg-slate-900/50">
           <CardContent className="p-0">
             <div className="overflow-x-auto">
-              <Table>
+              <PagedRows items={filtered}>{shown=>(
+<Table>
                 <TableHeader className="bg-slate-50/50 dark:bg-slate-800/50 backdrop-blur-sm sticky top-0 z-10">
                   <TableRow className="border-slate-200 dark:border-slate-800">
                     <TableHead className="w-[100px] font-semibold text-slate-600 dark:text-slate-300">Code</TableHead>
@@ -209,7 +211,7 @@ export function IncomesTab() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filtered.map((et: any) => (
+                    shown.map((et: any) => (
                       <TableRow 
                         key={et.id} 
                         onClick={() => openEditModal(et)}
@@ -249,6 +251,7 @@ export function IncomesTab() {
                   )}
                 </TableBody>
               </Table>
+          )}</PagedRows>
             </div>
           </CardContent>
         </Card>

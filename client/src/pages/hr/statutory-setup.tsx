@@ -1,3 +1,4 @@
+import {PagedRows} from "@/components/hr/pagination";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
@@ -647,7 +648,8 @@ export function StatutoryTab({ category }: { category: "EMPLOYEE_DEDUCTION" | "E
                   <CardDescription>{section.description}</CardDescription>
                 </CardHeader>
                 <CardContent className="p-0 overflow-x-auto">
-                  <Table>
+                  <PagedRows items={sectionRules}>{shown=>(
+<Table>
                     <TableHeader className="bg-slate-50 dark:bg-slate-800/50">
                       <TableRow>
                         <TableHead className="w-[26%] min-w-[220px]">Rule</TableHead>
@@ -658,7 +660,7 @@ export function StatutoryTab({ category }: { category: "EMPLOYEE_DEDUCTION" | "E
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {sectionRules.map((rule: any) => {
+                      {shown.map((rule: any) => {
                         const fixed = isFixedRateRule(rule);
                         const employeeRate = rule.employeeRate ?? rule.rate;
                         const employerRate = rule.employerRate;
@@ -748,6 +750,7 @@ export function StatutoryTab({ category }: { category: "EMPLOYEE_DEDUCTION" | "E
                       })}
                     </TableBody>
                   </Table>
+          )}</PagedRows>
                 </CardContent>
               </Card>
             );
@@ -943,7 +946,8 @@ function ApwcsSetupSection({ companyId }: { companyId: number | null }) {
         </div>
       </form>
 
-      <Table>
+      <PagedRows items={premiums}>{shown=>(
+<Table>
         <TableHeader>
           <TableRow>
             <TableHead>Code</TableHead>
@@ -956,7 +960,7 @@ function ApwcsSetupSection({ companyId }: { companyId: number | null }) {
         <TableBody>
           {!premiums?.length ? (
             <TableRow><TableCell colSpan={5} className="text-center py-6 text-muted-foreground">No APWCS premium configured. Payroll will report zero with a warning.</TableCell></TableRow>
-          ) : premiums.map((rate) => (
+          ) : shown.map((rate) => (
             <TableRow key={rate.id}>
               <TableCell className="font-medium">{rate.industryCode}</TableCell>
               <TableCell>{Number((Number(rate.rate) * 100).toFixed(4))}%</TableCell>
@@ -970,6 +974,7 @@ function ApwcsSetupSection({ companyId }: { companyId: number | null }) {
           ))}
         </TableBody>
       </Table>
+          )}</PagedRows>
     </section>
   );
 }
@@ -1115,7 +1120,8 @@ function TaxCreditClaimsSection({ companyId }: { companyId: number | null }) {
         <Button type="submit" disabled={!form.employeeId || createMutation.isPending} className="md:w-fit">Submit claim</Button>
       </form>
 
-      <Table>
+      <PagedRows items={credits}>{shown=>(
+<Table>
         <TableHeader>
           <TableRow>
             <TableHead>Employee</TableHead>
@@ -1129,7 +1135,7 @@ function TaxCreditClaimsSection({ companyId }: { companyId: number | null }) {
         <TableBody>
           {!credits?.length ? (
             <TableRow><TableCell colSpan={6} className="text-center py-6 text-muted-foreground">No tax credit claims captured.</TableCell></TableRow>
-          ) : credits.map((claim) => (
+          ) : shown.map((claim) => (
             <TableRow key={claim.id}>
               <TableCell className="font-medium">{employeeName(claim.employeeId)}</TableCell>
               <TableCell>{String(claim.creditCode).replace(/_/g, " ")}</TableCell>
@@ -1161,6 +1167,7 @@ function TaxCreditClaimsSection({ companyId }: { companyId: number | null }) {
           ))}
         </TableBody>
       </Table>
+          )}</PagedRows>
     </section>
   );
 }

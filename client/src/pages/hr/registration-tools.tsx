@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import {
   ListPagination,
   useListPagination,
-} from "@/components/ui/list-pagination";
+} from "@/components/hr/pagination";
 import {
   compact,
   prepare,

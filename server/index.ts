@@ -283,6 +283,17 @@ async function initializeApp() {
     }
   }
 
+  if(countryScope!=="lesotho" && process.env.NODE_ENV==="production"){
+    const {checkScheduledPayroll}=await import("./api/v1/payroll.js");
+    let busy=false;
+    const tick=async()=>{
+      if(busy)return;
+      busy=true;
+      try{await checkScheduledPayroll()}catch{log("Payroll automation check failed")}finally{busy=false}
+    };
+    setInterval(tick,15*60*1000).unref();
+    setTimeout(tick,30000).unref();
+  }
   app.route("/api/user").get((req: any, res: Response) => {
     if (!req.isAuthenticated()) return res.json({ user: null });
     const { password: _password, pin: _pin, ...safeUser } = req.user;

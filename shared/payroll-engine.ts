@@ -99,6 +99,8 @@ export interface CalculationInput {
 
   ytdTaxableIncome?: number;
   ytdPayePaid?: number;
+  priorPaye?: number;
+  priorLevy?: number;
   ytdPensionContribution?: number;
   monthNumber?: number;
   
@@ -410,7 +412,15 @@ export class ZimbabwePayrollEngine {
     const standalonePaye = ZimbabwePayrollEngine.computePAYE(taxableIncome, brackets, true);
 
     if (useFds && monthNum > 0) {
-      if (fdsMethod === "FORECASTING") {
+      if(monthNum===12 && periodsPerYear===12){
+        // Settle once against annual bands. Keep tax and levy refunds signed.
+        const annual=r2(ytdTaxable+taxableIncome);
+        const band=selectBracket(annual/12,brackets);
+        if(!band && annual>0) throw Error("Missing annual FDS tax band");
+        const annualTax=band?ZimbabwePayrollEngine.computePAYE(annual,
+          [{...band,min:0,max:null,deduction:Number(band.deduction)*12}],true):0;
+        payeRaw=r2(annualTax-ytdPaid);
+      }else if (fdsMethod === "FORECASTING") {
         const remainingMonths = 12 - monthNum;
         const regularTaxableIncome = r2(input.baseSalary + regularTaxableAllowances - totalTaxDeductible - nssaEmployee);
         const annualizedTaxable = r2(ytdTaxable + taxableIncome + (Math.max(0, regularTaxableIncome) * remainingMonths));
@@ -464,13 +474,17 @@ export class ZimbabwePayrollEngine {
     const carriedOver = monthNum === 1 ? 0 : Number(input.rolledOverCredits || 0);
     const totalPeriodCredit = r2(periodCredits + carriedOver);
 
-    const taxCreditApplied = Math.min(payeRaw, totalPeriodCredit);
-    const payeAfterCredit = Math.max(0, r2(payeRaw - taxCreditApplied));
+    const settlement=useFds && monthNum===12 && periodsPerYear===12;
+    const priorPaid=input.priorPaye??ytdPaid;
+    const taxCreditApplied = Math.min(Math.max(0,settlement?r2(priorPaid+payeRaw):payeRaw), totalPeriodCredit);
+    const payeAfterCredit = Math.max(settlement?-priorPaid:0, r2(payeRaw - taxCreditApplied));
     const rolledOverCredits = monthNum === 12 ? 0 : r2(totalPeriodCredit - taxCreditApplied);
 
     // ── 12. AIDS Levy ──────────────────────────────────────────────────────
     const aidsLevyRate = ruleRate("AIDS_LEVY", "employeeRate", input.statutoryConfig.aidsLevyRate);
-    const aidsLevy = r2(payeAfterCredit * aidsLevyRate);
+    const aidsLevy = settlement && input.priorLevy!=null
+      ? r2(r2(r2(priorPaid+payeAfterCredit)*aidsLevyRate)-input.priorLevy)
+      : r2(payeAfterCredit * aidsLevyRate);
     const payeFinal = r2(payeAfterCredit + aidsLevy);
 
     // ── 13. Net Salary ─────────────────────────────────────────────────────
@@ -502,7 +516,7 @@ export class ZimbabwePayrollEngine {
         { code: "NHIF", name: ruleName("NHIF", "NHIF Contribution"), amount: nhifAmount, responsibleParty: "EMPLOYEE" },
         { code: "PENSION_EMPLOYEE", name: "Pension Fund", amount: pensionEmployee, responsibleParty: "EMPLOYEE" },
         { code: "NEC_EMPLOYEE", name: "NEC", amount: necEmployee, responsibleParty: "EMPLOYEE" },
-      ].filter((item) => item.amount > 0),
+      ].filter((item) => item.amount !== 0),
       employerCosts: [
         { code: "NSSA_POBS_EMPLOYER", name: ruleName("NSSA_POBS_EMPLOYER", "NSSA POBS"), amount: nssaEmployer, responsibleParty: "EMPLOYER" },
         { code: "ZIMDEF", name: ruleName("ZIMDEF", "ZIMDEF Training Levy"), amount: zimdefAmount, responsibleParty: "EMPLOYER" },

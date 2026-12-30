@@ -1,3 +1,4 @@
+import {PagedRows} from "@/components/hr/pagination";
 import React, { useMemo, useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -386,7 +387,8 @@ export default function HRPositions() {
         </div>
 
         <div className="rounded-xl border bg-card text-card-foreground shadow-sm overflow-hidden">
-          <Table>
+          <PagedRows items={sortedRows}>{shown=>(
+<Table>
             <TableHeader className="bg-muted/50">
               <TableRow>
                 <TableHead className="font-semibold text-foreground">Position</TableHead>
@@ -428,7 +430,7 @@ export default function HRPositions() {
                   </TableCell>
                 </TableRow>
               ) : (
-                sortedRows.map((row) => {
+                shown.map((row) => {
                   const overApproved = row.occupied > Number(row.approvedHeadcount ?? 0);
                   return (
                     <TableRow key={row.id} className="hover:bg-muted/50 transition-colors">
@@ -511,6 +513,7 @@ export default function HRPositions() {
               )}
             </TableBody>
           </Table>
+          )}</PagedRows>
         </div>
 
         <Dialog open={dialogOpen} onOpenChange={(val) => (val ? null : closeDialog())}>

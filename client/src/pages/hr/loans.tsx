@@ -1,5 +1,5 @@
 import {StaffAction} from "./people";
-import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
+import { ListPagination, useListPagination } from "@/components/hr/pagination";
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useActiveCompany } from "@/hooks/use-active-company";

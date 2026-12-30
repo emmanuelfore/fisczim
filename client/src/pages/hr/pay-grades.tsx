@@ -1,3 +1,4 @@
+import {PagedRows} from "@/components/hr/pagination";
 import React, { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useActiveCompany } from "@/hooks/use-active-company";
@@ -237,7 +238,8 @@ export function PayGradesTab() {
         </div>
 
         <div className="rounded-xl border bg-card text-card-foreground shadow-sm overflow-hidden">
-          <Table>
+          <PagedRows items={payGrades}>{shown=>(
+<Table>
             <TableHeader className="bg-muted/50">
               <TableRow>
                 <TableHead className="font-semibold text-foreground">Code</TableHead>
@@ -261,7 +263,7 @@ export function PayGradesTab() {
                   </TableCell>
                 </TableRow>
               ) : (
-                payGrades.map((grade) => (
+                shown.map((grade) => (
                   <TableRow key={grade.id} className="hover:bg-muted/50 transition-colors">
                     <TableCell className="font-medium">{grade.code}</TableCell>
                     <TableCell>{grade.name}</TableCell>
@@ -273,6 +275,7 @@ export function PayGradesTab() {
               )}
             </TableBody>
           </Table>
+          )}</PagedRows>
         </div>
       </div>
   );

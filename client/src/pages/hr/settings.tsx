@@ -1,3 +1,4 @@
+import {Automation} from "./automation";
 import {Governance} from "./governance";
 import { Link, useSearch } from "wouter";
 import { Building2, Hash, ShieldCheck, Landmark, Mail } from "lucide-react";
@@ -9,6 +10,7 @@ import { PayrollEmailSetup } from "./email-setup";
 import { BankExportSettingsModal } from "@/components/hr/BankExportSettingsModal";
 
 const sections = [
+  ["automation","Automation",ShieldCheck],
   ["methods","PAYE methods",Landmark],
   ["access","Permissions",ShieldCheck],
   ["audit","Audit trail",ShieldCheck],
@@ -58,6 +60,8 @@ export default function PayrollSettings() {
         >
           {!id ? (
             <p>Select a company to manage payroll settings.</p>
+          ) : tab === "automation" ? (
+            <Automation companyId={id}/>
           ) : ["methods","access","audit","alerts"].includes(tab) ? (
             <Governance companyId={id} tab={tab}/>
           ) : tab === "employer" ? (

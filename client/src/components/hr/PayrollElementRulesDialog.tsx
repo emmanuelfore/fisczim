@@ -1,3 +1,4 @@
+import {PagedRows} from "@/components/hr/pagination";
 import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
@@ -423,7 +424,8 @@ export function PayrollElementRulesDialog({
                     No bulk pay rules yet.
                   </p>
                 ) : (
-                  <Table>
+                  <PagedRows items={rules}>{shown=>(
+<Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead>Rule</TableHead>
@@ -433,7 +435,7 @@ export function PayrollElementRulesDialog({
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {rules.map((rule) => (
+                      {shown.map((rule) => (
                         <TableRow key={rule.id} className={cn(!rule.isActive && "opacity-60")}>
                           <TableCell>
                             <div className="font-medium text-xs">{rule.name}</div>
@@ -470,6 +472,7 @@ export function PayrollElementRulesDialog({
                       ))}
                     </TableBody>
                   </Table>
+          )}</PagedRows>
                 )}
               </div>
             </div>

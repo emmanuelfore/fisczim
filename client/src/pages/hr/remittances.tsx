@@ -1,3 +1,4 @@
+import {PagedRows} from "@/components/hr/pagination";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { HRLayout } from "./layout";
@@ -152,7 +153,8 @@ export default function StatutoryRemittances() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <Table>
+                <PagedRows items={remittances}>{shown=>(
+<Table>
                   <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
                     <TableRow>
                       <TableHead>Period</TableHead>
@@ -164,7 +166,7 @@ export default function StatutoryRemittances() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {remittances.map((r: any) => {
+                    {shown.map((r: any) => {
                       const state = dueState(r);
                       const overdue = r.status !== "SUBMITTED" && new Date(r.dueDate).getTime() < Date.now();
                       return (
@@ -206,6 +208,7 @@ export default function StatutoryRemittances() {
                     })}
                   </TableBody>
                 </Table>
+          )}</PagedRows>
               </div>
             )}
           </CardContent>

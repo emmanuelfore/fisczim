@@ -1,5 +1,5 @@
 import { matchesEmployeeSearch } from "./employee-search";
-import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
+import { ListPagination, useListPagination } from "@/components/hr/pagination";
 import { Link } from "wouter";
 import { isHrOnly } from "@/lib/product-scope";
 import { cn } from "@/lib/utils";

@@ -7095,7 +7095,12 @@ export async function registerRoutes(
         : Math.abs(requestedAmount - lineAmountSum) <= 0.02 &&
           Math.abs(requestedAmount - (lineAmountSum + requestedTax)) > 0.02;
 
-      // Fetch or create customer
+      // Fetch or create customer (save TIN and backfill missing details on existing customers)
+      const incomingTin = String(CUSTOMERTIN || (req.body as any).CustomerTIN || (req.body as any).customerTin || (req.body as any).TIN || "").trim() || null;
+      const incomingVat = String(CUSTOMERVATNUMBER || "").trim() || null;
+      const incomingEmail = String(CUSTOMEREMAIL || "").trim() || null;
+      const incomingPhone = String(CUSTOMERTELEPHONENUMBER || "").trim() || null;
+      const incomingAddress = String(CUSTOMERADDRESS || "").trim() || null;
       const targetCustomerName = CUSTOMERNAME || "Walk-in Customer";
       let customerId: number;
       const customers = await storage.getCustomers(companyId);
@@ -7103,14 +7108,24 @@ export async function registerRoutes(
       
       if (existingCustomer) {
         customerId = existingCustomer.id;
+        const backfill: Record<string, any> = {};
+        if (!String(existingCustomer.tin || "").trim() && incomingTin) backfill.tin = incomingTin;
+        if (!String(existingCustomer.vatNumber || "").trim() && incomingVat) backfill.vatNumber = incomingVat;
+        if (!String(existingCustomer.email || "").trim() && incomingEmail) backfill.email = incomingEmail;
+        if (!String(existingCustomer.phone || "").trim() && incomingPhone) backfill.phone = incomingPhone;
+        if (!String(existingCustomer.address || "").trim() && incomingAddress) backfill.address = incomingAddress;
+        if (Object.keys(backfill).length > 0) {
+          await storage.updateCustomer(existingCustomer.id, backfill);
+        }
       } else {
         const newCustomer = await storage.createCustomer({
           companyId,
           name: targetCustomerName,
-          email: CUSTOMEREMAIL || null,
-          phone: CUSTOMERTELEPHONENUMBER || null,
-          vatNumber: CUSTOMERVATNUMBER || null,
-          address: CUSTOMERADDRESS || null,
+          tin: incomingTin,
+          email: incomingEmail,
+          phone: incomingPhone,
+          vatNumber: incomingVat,
+          address: incomingAddress,
           currency: CURRENCY || "USD"
         } as any);
         customerId = newCustomer.id;
@@ -7378,7 +7393,12 @@ export async function registerRoutes(
         : Math.abs(extRequestedAmount - extLineAmountSum) <= 0.02 &&
           Math.abs(extRequestedAmount - (extLineAmountSum + extRequestedTax)) > 0.02;
 
-      // Fetch or create customer
+      // Fetch or create customer (save TIN and backfill missing details on existing customers)
+      const incomingExtTin = String((req.body as any).CustomerTIN || (req.body as any).CUSTOMERTIN || (req.body as any).customerTin || (req.body as any).TIN || "").trim() || null;
+      const incomingExtVat = String(CustomerVATNumber || "").trim() || null;
+      const incomingExtEmail = String(CustomerEmail || "").trim() || null;
+      const incomingExtPhone = String(CustomerTelephoneNumber || "").trim() || null;
+      const incomingExtAddress = String(fullAddress || "").trim() || null;
       const targetCustomerName = CustomerRegisteredName || CustomerTradeName || "Walk-in Customer";
       let customerId: number;
       const customers = await storage.getCustomers(companyId);
@@ -7386,14 +7406,24 @@ export async function registerRoutes(
       
       if (existingCustomer) {
         customerId = existingCustomer.id;
+        const backfill: Record<string, any> = {};
+        if (!String(existingCustomer.tin || "").trim() && incomingExtTin) backfill.tin = incomingExtTin;
+        if (!String(existingCustomer.vatNumber || "").trim() && incomingExtVat) backfill.vatNumber = incomingExtVat;
+        if (!String(existingCustomer.email || "").trim() && incomingExtEmail) backfill.email = incomingExtEmail;
+        if (!String(existingCustomer.phone || "").trim() && incomingExtPhone) backfill.phone = incomingExtPhone;
+        if (!String(existingCustomer.address || "").trim() && incomingExtAddress) backfill.address = incomingExtAddress;
+        if (Object.keys(backfill).length > 0) {
+          await storage.updateCustomer(existingCustomer.id, backfill);
+        }
       } else {
         const newCustomer = await storage.createCustomer({
           companyId,
           name: targetCustomerName,
-          email: CustomerEmail || null,
-          phone: CustomerTelephoneNumber || null,
-          vatNumber: CustomerVATNumber || null,
-          address: fullAddress || null,
+          tin: incomingExtTin,
+          email: incomingExtEmail,
+          phone: incomingExtPhone,
+          vatNumber: incomingExtVat,
+          address: incomingExtAddress,
           currency: Currency || "USD"
         } as any);
         customerId = newCustomer.id;

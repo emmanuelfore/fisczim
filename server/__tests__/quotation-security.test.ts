@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-import { products, quotationItems, quotations, taxTypes } from "@shared/schema";
+import { companies, products, quotationItems, quotations, taxTypes } from "@shared/schema";
 
 const state = vi.hoisted(() => ({
   rows: new Map<string, any[][]>(),
@@ -140,6 +140,57 @@ describe("quotation capture", () => {
       taxRate: "15.50",
       lineTotal: "20.00",
     })]);
+  });
+});
+
+describe("VAT registration", () => {
+  const lines = () => state.writes.find(w => w.table === tableNameOf(quotationItems) && w.op === "insert")?.values;
+  const header = (op: string) => state.writes.find(w => w.table === tableNameOf(quotations) && w.op === op)?.values;
+
+  test.each([false, null])("a company that is not registered (%s) quotes without VAT", async (vatRegistered) => {
+    script(companies, [{ vatRegistered }]);
+    script(products, [{ id: 11, taxRate: "15.50", taxTypeId: 4 }]);
+    script(taxTypes, [{ id: 4, rate: "15.50" }]);
+    script(quotations, [], [{ id: 9, quotationNumber: "QT-001" }]);
+
+    await storage.createQuotation(quotationInput as any);
+
+    expect(header("insert")).toMatchObject({ subtotal: "20.00", taxAmount: "0.00", total: "20.00" });
+    expect(lines()).toEqual([expect.objectContaining({ taxRate: "0.00", taxTypeId: null, lineTotal: "20.00" })]);
+  });
+
+  test("tax-inclusive prices of an unregistered company are kept whole", async () => {
+    script(companies, [{ vatRegistered: false }]);
+    script(products, [{ id: 11, taxRate: "15.50", taxTypeId: null }]);
+    script(quotations, [], [{ id: 9, quotationNumber: "QT-001" }]);
+
+    await storage.createQuotation({
+      ...quotationInput, taxInclusive: true, items: [{ ...quotationInput.items[0], taxTypeId: null }],
+    } as any);
+
+    expect(header("insert")).toMatchObject({ subtotal: "20.00", taxAmount: "0.00", total: "20.00" });
+  });
+
+  test("a registered company still charges VAT", async () => {
+    script(companies, [{ vatRegistered: true }]);
+    script(products, [{ id: 11, taxRate: "15.50", taxTypeId: 4 }]);
+    script(taxTypes, [{ id: 4, rate: "15.50" }]);
+    script(quotations, [], [{ id: 9, quotationNumber: "QT-001" }]);
+
+    await storage.createQuotation(quotationInput as any);
+
+    expect(header("insert")).toMatchObject({ subtotal: "20.00", taxAmount: "3.10", total: "23.10" });
+  });
+
+  test("saving an existing draft drops VAT it should not carry", async () => {
+    script(companies, [{ vatRegistered: false }]);
+    script(quotations, [{ id: 9, companyId: 21, status: "draft" }], [{ id: 9, status: "draft" }]);
+    script(products, [{ id: 11, taxRate: "15.50", taxTypeId: 4 }]);
+    script(taxTypes, [{ id: 4, rate: "15.50" }]);
+
+    await storage.updateQuotation(9, { items: quotationInput.items } as any);
+
+    expect(header("update")).toMatchObject({ taxAmount: "0.00", total: "20.00" });
   });
 });
 

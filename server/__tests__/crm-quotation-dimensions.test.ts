@@ -448,6 +448,23 @@ describe("optional invoice dimensions", () => {
 });
 
 describe("CRM enquiry to quotation", () => {
+  test.each([
+    { vatRegistered: false, taxRate: "0.00", taxAmount: "0.00", total: "10.00" },
+    { vatRegistered: true, taxRate: "15.50", taxAmount: "1.55", total: "11.55" },
+  ])("VAT follows the company's registration ($vatRegistered)", async ({ vatRegistered, taxRate, taxAmount, total }) => {
+    script("companies", [{ vatRegistered }]);
+    script("products", [{ id: 11 }], []);
+    script("quotations", [], [quotationRow]);
+    script("enquiries", [enquiry], [{ ...enquiry }]);
+
+    const result = await request("POST", "/api/companies/21/crm/enquiries/5/quotation", {
+      items: [{ ...body.items[0], taxRate: 15.5 }],
+    });
+    expect(result.status).toBe(201);
+    expect(quotationWrites()[0].values).toMatchObject({ subtotal: "10.00", taxAmount, total });
+    expect(state.writes.find((w) => w.table === "quotation_items")?.values).toEqual([expect.objectContaining({ taxRate })]);
+  });
+
   test("configured tenant without resolvable dimensions is rejected before an insert", async () => {
     script("enquiries", [enquiry]);
     script("products", [{ id: 11 }], []); // ownership check, then no product dimensions

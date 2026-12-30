@@ -26,6 +26,7 @@ import {
   crmCommissions,
   crmTasks,
   crmTaskPenalties,
+  companies,
 } from "../../shared/schema.js";
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -929,16 +930,25 @@ export function createCrmRouter(requireAuth: any, requireCompanyAccess: any) {
         locationId: locationId ?? null,
       };
 
+      // A company without VAT registration never charges VAT, whatever the form sends.
+      const [company] = await db
+        .select({ vatRegistered: companies.vatRegistered })
+        .from(companies)
+        .where(eq(companies.id, companyId))
+        .limit(1);
+      const chargesVat = !company || Boolean(company.vatRegistered);
+
       const computed = items.map((item) => {
         const lineTotal = item.quantity * item.unitPrice;
+        const taxRate = chargesVat ? item.taxRate : 0;
         return {
           productId: item.productId ?? null,
           description: item.description,
           quantity: item.quantity.toFixed(2),
           unitPrice: item.unitPrice.toFixed(2),
-          taxRate: item.taxRate.toFixed(2),
+          taxRate: taxRate.toFixed(2),
           lineTotal: lineTotal.toFixed(2),
-          taxTotal: lineTotal * (item.taxRate / 100),
+          taxTotal: lineTotal * (taxRate / 100),
         };
       });
       const subtotal = computed.reduce((sum, i) => sum + Number(i.lineTotal), 0);

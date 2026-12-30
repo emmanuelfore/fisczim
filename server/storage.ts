@@ -5235,6 +5235,10 @@ export class DatabaseStorage implements IStorage {
       throw new Error("At least one quotation line is required");
     }
 
+    const [company] = await tx.select({ vatRegistered: companies.vatRegistered })
+      .from(companies).where(eq(companies.id, companyId));
+    const chargesVat = !company || Boolean(company.vatRegistered);
+
     const productIds = Array.from(new Set(rawItems
       .map((item) => Number(item.productId))
       .filter((id) => Number.isInteger(id) && id > 0)));
@@ -5278,10 +5282,16 @@ export class DatabaseStorage implements IStorage {
         throw new Error("Quotation lines must have a valid quantity and unit price");
       }
       const product = productById.get(Number(raw.productId));
-      const taxTypeId = raw.taxTypeId != null ? Number(raw.taxTypeId) : product?.taxTypeId ?? null;
-      const taxRate = taxTypeId != null && taxRateById.has(taxTypeId)
+      let taxTypeId = raw.taxTypeId != null ? Number(raw.taxTypeId) : product?.taxTypeId ?? null;
+      let taxRate = taxTypeId != null && taxRateById.has(taxTypeId)
         ? taxRateById.get(taxTypeId)!
         : product ? Number(product.taxRate ?? 0) : Number(raw.taxRate ?? 0);
+      // As on invoices: a company without VAT registration never charges VAT,
+      // whatever rate its products still carry.
+      if (!chargesVat && taxRate > 0) {
+        taxRate = 0;
+        taxTypeId = null;
+      }
       if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) {
         throw new Error("Quotation line tax rate must be between 0 and 100");
       }

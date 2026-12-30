@@ -776,14 +776,14 @@ describe("payslip adjustments", () => {
     expect(state.writes).toHaveLength(0);
   });
 
-  test("an engine-calculated deduction cannot be typed in by hand", async () => {
+  test.each(["PAYE","LOAN_REPAYMENT"])("a reserved %s deduction cannot be typed in by hand", async (deductionType) => {
     script("companies", [{ country: "Zimbabwe" }]);
     script("payroll_runs", [{ id: 40, companyId: 12, status: "DRAFT" }]);
     script("payroll_run_employees", [{ id: 7, payrollRunId: 40, employeeId: 3, grossSalary: "1000.00", netSalary: "800.00" }]);
 
     const { status, body } = await call("PUT", "/api/companies/12/payroll/runs/40/adjustments", {
       employeeId: 3,
-      deductions: [{ name: "Tax", amount: 150, deductionType: "PAYE" }],
+      deductions: [{ name: "Tax", amount: 150, deductionType }],
     });
 
     expect(status).toBe(400);

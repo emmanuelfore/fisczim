@@ -5494,7 +5494,7 @@ router.put("/runs/:id/adjustments", requirePayrollWrite, async (req, res) => {
 
     const reservedSubmitted = [...new Set((parsed.data.deductions || [])
       .map((d) => String(d.deductionType || "OTHER").toUpperCase())
-      .filter((type) => ENGINE_DEDUCTION_TYPES.has(type)))];
+      .filter((type) => ENGINE_DEDUCTION_TYPES.has(type) || type === "LOAN_REPAYMENT"))];
     if (reservedSubmitted.length > 0) {
       return res.status(400).json({
         error: "RESERVED_DEDUCTION_TYPE",
@@ -5526,6 +5526,7 @@ router.put("/runs/:id/adjustments", requirePayrollWrite, async (req, res) => {
         const editable = [...ENGINE_DEDUCTION_TYPES].map((type) => sql`${payrollDeductions.deductionType} != ${type}`);
         await tx.delete(payrollDeductions).where(and(
           eq(payrollDeductions.payrollRunEmployeeId, runLine.id),
+          sql`${payrollDeductions.deductionType} != 'LOAN_REPAYMENT'`,
           ...editable
         ));
         if (parsed.data.deductions.length > 0) {
@@ -5709,10 +5710,9 @@ router.put("/runs/:id/adjustments", requirePayrollWrite, async (req, res) => {
         .where(eq(payrollRunEmployees.id, runLine.id));
 
       // 4. Rewrite the calculated deduction lines to match the recalculation
-      const keep = [...ENGINE_DEDUCTION_TYPES].map((type) => sql`${payrollDeductions.deductionType} != ${type}`);
       await tx.delete(payrollDeductions).where(and(
         eq(payrollDeductions.payrollRunEmployeeId, runLine.id),
-        ...keep
+        inArray(payrollDeductions.deductionType, [...ENGINE_DEDUCTION_TYPES])
       ));
       const statutoryRows = [
         { name: "PAYE", amount: calcs.payeAfterCredit, isTaxDeductible: false, deductionType: "PAYE" },

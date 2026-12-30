@@ -1322,6 +1322,14 @@ function respondMixedReportCurrency(res: any, runs: any[], currency?: string): b
  * The ?currency= filter on a report route. Codes reach payroll_runs.currency
  * verbatim, so "ZiG" stays mixed-case and an empty param means "do not filter".
  */
+function setReportPaymentSummary(res: any, report: Awaited<ReturnType<typeof loadFinalizedReport>>) {
+  if (!report.runs.some((run:any)=>run.currency==="SPLIT")) return;
+  const total = (key:string) => sumMoney(report.lines.map(({line}:any)=>line[key])).toFixed(2);
+  // Keep the filing CSV unchanged. The preview and printable summary show the payout currencies.
+  res.setHeader("X-Payroll-Net-USD",total("netSalaryUsd"));
+  res.setHeader("X-Payroll-Net-ZiG",total("netSalaryZig"));
+}
+
 function reportCurrencyParam(value: unknown): string | undefined {
   const text = typeof value === "string" ? value.trim() : "";
   return text || undefined;
@@ -4753,7 +4761,7 @@ router.get("/dashboard", async (req, res) => {
     // money, so they are totalled apart instead of added into one meaningless sum.
     const year = String(new Date().getFullYear());
     const yearRuns = await db.select({
-      totalGross: payrollRuns.totalGross,
+      id: payrollRuns.id, totalGross: payrollRuns.totalGross,
       totalDeductions: payrollRuns.totalDeductions,
       totalNet: payrollRuns.totalNet,
       currency: payrollRuns.currency,
@@ -4769,6 +4777,16 @@ router.get("/dashboard", async (req, res) => {
       .from(companies)
       .where(eq(companies.id, companyId));
 
+    const splitIds = [...new Set([...yearRuns, ...recentRuns].filter(r=>r.currency==="SPLIT").map(r=>r.id))];
+    const payments = splitIds.length ? await db.select({
+      id: payrollRunEmployees.payrollRunId, usd:sql<string>`sum(${payrollRunEmployees.netSalaryUsd})`,
+      zig:sql<string>`sum(${payrollRunEmployees.netSalaryZig})`
+    }).from(payrollRunEmployees).where(inArray(payrollRunEmployees.payrollRunId,splitIds)).groupBy(payrollRunEmployees.payrollRunId) : [];
+    const byRun = new Map(payments.map(row=>[row.id,row]));
+    const yearNetPayments = {
+      USD:sumMoney(yearRuns.map(r=>r.currency==="SPLIT"?byRun.get(r.id)?.usd:r.currency==="USD"?r.totalNet:0)),
+      ZiG:sumMoney(yearRuns.map(r=>r.currency==="SPLIT"?byRun.get(r.id)?.zig:r.currency.toUpperCase()==="ZIG"?r.totalNet:0))
+    };
     const grouped = new Map<string, typeof yearRuns>();
     for (const run of yearRuns) {
       const key = displayCurrency(run.currency);
@@ -4795,8 +4813,10 @@ router.get("/dashboard", async (req, res) => {
       totalDepartments: deptCount?.count ?? 0,
       pendingLeaveRequests: leavePending?.count ?? 0,
       pendingLoans: loansPending?.count ?? 0,
-      latestRun: recentRuns[0] ?? null,
+      yearNetPayments,
+      latestRun: recentRuns[0] ? {...recentRuns[0], payments:byRun.get(recentRuns[0].id)} : null,
       recentRuns: recentRuns.map((r) => ({
+        payments:byRun.get(r.id),
         id: r.id,
         periodStart: r.periodStart,
         periodEnd: r.periodEnd,
@@ -4852,7 +4872,9 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
     periodEnd: z.string(),
     payFrequency: z.string().default("MONTHLY"),
     currency: z.string().default("USD"),
-    exchangeRate: z.coerce.string().default("1.000000"),
+    exchangeRate: z.coerce.string().optional(),
+    splitUsdPercent: z.coerce.number().min(0).max(100).optional(),
+    employeeIds: z.array(z.number().int().positive()).min(1).max(10000).optional(),
     branchId: z.coerce.number().int().optional().nullable(),
     runType: z.enum(["REGULAR", "BONUS"]).default("REGULAR"),
     prorate: z.boolean().default(true),
@@ -4861,9 +4883,14 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return respondValidationErrors(res, parsed.error.errors);
-  if (!Number.isFinite(Number(parsed.data.exchangeRate)) || Number(parsed.data.exchangeRate) <= 0) {
-    return res.status(400).json({ error: "VALIDATION_ERROR", message: "A positive exchange rate is required." });
-  }
+  const split = parsed.data.currency === "SPLIT";
+  const needsFx = split || parsed.data.currency.toUpperCase() === "ZIG";
+  const fx = needsFx ? Number(parsed.data.exchangeRate) : 1;
+  if (!Number.isFinite(fx) || fx <= 0 || fx >= 10000 || Math.abs(Math.round(fx*1e6)-fx*1e6)>0.00001)
+    return res.status(400).json({ error: "VALIDATION_ERROR", message: "Enter the ZiG value of 1 USD with up to six decimal places." });
+  const override = parsed.data.splitUsdPercent;
+  if (override !== undefined && (!split || override <= 0 || override >= 100 || Math.abs(override*100-Math.round(override*100))>1e-6))
+    return res.status(400).json({error:"VALIDATION_ERROR",message:"Use a USD share between 0 and 100 with up to two decimals for split pay."});
 
   const isBonusRun = parsed.data.runType === "BONUS";
   const bonusMap = new Map((parsed.data.bonuses || []).map((b) => [b.employeeId, b.amount]));
@@ -4910,6 +4937,8 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
       employeeConditions.push(eq(employees.branchId, parsed.data.branchId));
     }
     
+    const roster = parsed.data.employeeIds;
+    if (roster) employeeConditions.push(inArray(employees.id, roster));
     const activeEmployees = await db.query.employees.findMany({
       where: and(...employeeConditions),
       with: {
@@ -4951,7 +4980,7 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
           periodEnd: parsed.data.periodEnd,
           payFrequency: parsed.data.payFrequency,
           currency: parsed.data.currency,
-          exchangeRate: parsed.data.exchangeRate,
+          exchangeRate: fx.toFixed(6),
           runType: parsed.data.runType,
           prorationBasis: parsed.data.prorationBasis,
           status: "DRAFT"
@@ -4993,10 +5022,8 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
         const contract = emp.contracts[0];
         if (!contract) continue; // Skip if no active contract
 
-        // Skip employees whose contract currency does not match run currency (unless contract is SPLIT)
-        if (contract.currency !== "SPLIT" && contract.currency !== parsed.data.currency) {
-          continue;
-        }
+        // A one-run split explicitly includes USD contracts, leaving the contract unchanged.
+        if (contract.currency !== parsed.data.currency && !(split && override !== undefined && contract.currency === "USD")) continue;
 
         // --- Proration: mid-period joins and terminations ---
         // Salary is scaled by calendar days actually worked inside the period.
@@ -5204,18 +5231,20 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
         };
 
         const isZigRun = parsed.data.currency.toUpperCase() === "ZIG";
-        const employeeUsdPercentage = isZigRun ? 0 : toNumber(effectiveSalary.usdPercentage);
-        const employeeZigPercentage = isZigRun ? 100 : toNumber(effectiveSalary.zigPercentage);
-        const calculationExchangeRate = isZigRun ? 1 : toNumber(parsed.data.exchangeRate);
+        const employeeUsdPercentage = isZigRun ? 0 : split ? override ?? toNumber(effectiveSalary.usdPercentage) : 100;
+        const employeeZigPercentage = isZigRun ? 100 : !split ? 0 : override == null ? toNumber(effectiveSalary.zigPercentage) : roundMoney(100 - override);
+        if (split && (employeeUsdPercentage <= 0 || employeeZigPercentage <= 0 || Math.round(employeeUsdPercentage*100) + Math.round(employeeZigPercentage*100) !== 10000))
+          throw new PayrollHttpError(422, "Check split percentages for " + emp.employeeNumber, "INVALID_SPLIT");
+        const calculationExchangeRate = split ? fx : 1;
         if (isZigRun && appliedStatutoryRates.nssaCeilingLimit !== null) {
           appliedStatutoryRates.nssaCeilingLimit = roundMoney(
-            appliedStatutoryRates.nssaCeilingLimit * toNumber(parsed.data.exchangeRate)
+            appliedStatutoryRates.nssaCeilingLimit * fx
           );
         }
 
         const calculationRules = isZigRun
           ? engineStatutoryRules.map((rule) => rule.ruleCode.startsWith("NSSA_POBS") && rule.ceilingAmount !== null && rule.ceilingAmount !== undefined
-              ? { ...rule, ceilingAmount: roundMoney(rule.ceilingAmount * toNumber(parsed.data.exchangeRate)) }
+              ? { ...rule, ceilingAmount: roundMoney(rule.ceilingAmount * fx) }
               : rule)
           : engineStatutoryRules;
 
@@ -5383,6 +5412,17 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
 
       // 4. Update run metrics totals
       const lines = await tx.select().from(payrollRunEmployees).where(eq(payrollRunEmployees.payrollRunId, newRun.id));
+      if (roster && lines.length !== roster.length) throw new PayrollHttpError(422, "Selected employees must each have one eligible contract for this period.", "ROSTER_MISMATCH");
+      if (!lines.length) throw new PayrollHttpError(422, "No eligible contracts in this currency and period.", "NO_ELIGIBLE_EMPLOYEES");
+      if (split || parsed.data.currency === "USD") {
+        const prior = await tx.select({id: payrollRunEmployees.employeeId}).from(payrollRunEmployees)
+          .innerJoin(payrollRuns,eq(payrollRunEmployees.payrollRunId,payrollRuns.id))
+          .where(and(eq(payrollRuns.companyId,companyId),eq(payrollRuns.runType,parsed.data.runType),
+            ne(payrollRuns.id,newRun.id),ne(payrollRuns.status,"REVERSED"),
+            lte(payrollRuns.periodStart,parsed.data.periodEnd),gte(payrollRuns.periodEnd,parsed.data.periodStart),
+            inArray(payrollRunEmployees.employeeId,lines.map(l=>l.employeeId)))).limit(1);
+        if(prior.length) throw new PayrollHttpError(409,"An employee is already on a run for this period.","DUPLICATE_PAYROLL_RUN");
+      }
       const totalBasic = sumMoney(lines.map((line) => line.basicSalary));
       const totalGross = sumMoney(lines.map((line) => line.grossSalary));
       const totalDeductions = sumMoney(lines.map((line) => line.totalDeductions));
@@ -5406,6 +5446,7 @@ router.post("/runs", requirePayrollWrite, async (req, res) => {
       periodEnd: run.periodEnd,
       currency: run.currency,
       totalNet: run.totalNet,
+      exchangeRate: fx, splitUsdPercent: override, selectedEmployees: roster?.length,
     });
     await safeNotifyRun(companyId, run, "CREATED");
     res.status(201).json(run);
@@ -6009,17 +6050,21 @@ router.post("/runs/:id/lock", requirePayrollApproval, async (req, res) => {
         referenceId: runId.toString(),
         createdBy: userId || null,
         postingKey,
-        currency: run.currency,
-        exchangeRate,
-        lines: journal.lines.map((line) => ({
-          accountCode: accountCodes[line.accountKey],
-          type: line.type,
-          amount: line.amount,
-          memo: line.memo,
-          branchId: run.branchId ?? undefined,
-          currency: run.currency,
-          exchangeRate,
-        })),
+        currency: run.currency === "SPLIT" ? "USD" : run.currency,
+        exchangeRate: run.currency === "SPLIT" ? 1 : exchangeRate,
+        lines: journal.lines.flatMap((line) => {
+          const entry = {accountCode:accountCodes[line.accountKey],type:line.type,amount:line.amount,
+            memo:line.memo,branchId:run.branchId ?? undefined,currency:run.currency,exchangeRate};
+          if(run.currency!=="SPLIT") return [entry];
+          const base = {...entry,currency:"USD",exchangeRate:1};
+          if(line.accountKey!=="wagesPayableAccountCode") return [base];
+          const usd=sumMoney(lines.map(l=>l.netSalaryUsd));
+          const zig=sumMoney(lines.map(l=>l.netSalaryZig));
+          if(Math.round(usd*100)+Math.round(zig*100/exchangeRate)!==Math.round(line.amount*100))
+            throw new PayrollHttpError(422,"Split amounts do not reconcile at the run exchange rate.","PAYROLL_FX_IMBALANCE");
+          return [{...base,amount:usd,memo:"Net wages payable USD"},
+            {...entry,amount:zig,currency:"ZiG",memo:"Net wages payable ZiG"}].filter(l=>l.amount>0);
+        }),
       } as any, tx);
 
       // 2. Record loan capital recovered by this run
@@ -7656,6 +7701,7 @@ router.get("/exports/itf16", async (req, res) => {
 
     // One return cannot mix currencies: ZiG and USD amounts would be added together.
     if (respondMixedReportCurrency(res, report.runs, currency)) return;
+    setReportPaymentSummary(res,report);
 
     const HEADER = "Employee ID,Surname,First Name,Tax Year,Period Employed (months),Total Gross Income,Total Taxable Income,Total PAYE,Total AIDS Levy,Total Medical Aid Credits,Total Net PAYE Payable\n";
 
@@ -7717,6 +7763,7 @@ router.get("/exports/p2", async (req, res) => {
     const report = await loadFinalizedReport(companyId, start, end, "P2", currency);
     if (respondReportBlocked(res, report)) return;
     if (respondMixedReportCurrency(res, report.runs, currency)) return;
+    setReportPaymentSummary(res,report);
 
     const lines = report.lines.map(({ line }: any) => line);
     const totalGross = sumMoney(lines.map((line: any) => line.grossSalary));
@@ -7765,6 +7812,7 @@ router.get("/exports/zimdef", async (req, res) => {
     const report = await loadFinalizedReport(companyId, start, end, "ZIMDEF", currency);
     if (respondReportBlocked(res, report)) return;
     if (respondMixedReportCurrency(res, report.runs, currency)) return;
+    setReportPaymentSummary(res,report);
 
     // The levy actually charged, not a rate re-applied here: the percentage can
     // differ from 1% / 0.5%, and the return has to match the locked payroll.
@@ -8072,6 +8120,7 @@ router.get("/exports/p6", async (req, res) => {
     const report = await loadFinalizedReport(companyId, startDate, endDate, "P6", currency, employeeId);
     if (respondReportBlocked(res, report)) return;
     if (respondMixedReportCurrency(res, report.runs, currency)) return;
+    setReportPaymentSummary(res,report);
 
     const header = "Employee ID,Surname,First Name,National ID,PAYE Number,Tax Year,Months Employed,Total Gross Income,Total Taxable Income,Total PAYE,Total AIDS Levy,Total NSSA,Total Net PAYE Payable\n";
 

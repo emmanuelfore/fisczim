@@ -231,11 +231,11 @@ export default function HRPayslips() {
         </table>
 
         <div class="net-pay">
-          Net Pay: ${money(p.runData.netSalary)}
+          ${run.currency==="SPLIT"?"Net pay (USD equivalent)":"Net pay"} ${money(p.runData.netSalary)}
         </div>
-        ${run.currency === "SPLIT" && netZig > 0 ? `
+        ${run.currency === "SPLIT" ? `
         <div class="split">
-          Paid in two currencies: ${money(p.runData.netSalaryUsd)} and ${escapeHtml(formatMoney(netZig, "ZWG"))}
+          USD ${num(p.runData.netSalaryUsd).toFixed(2)} · ZiG ${netZig.toFixed(2)} · 1 USD = ${num(run.exchangeRate)} ZiG
         </div>` : ""}
 
         <div class="ytd">
@@ -387,6 +387,7 @@ td,th{padding:4px 6px}.net-pay{font-size:16px;padding:8px;margin:6px 0}
     <HRLayout>
       <div className="space-y-6">
         <EmployerHeader companyId={companyId}/>
+        {run.currency==="SPLIT" && <div className="rounded-xl border p-4 font-semibold">Net payments · USD {payslips.reduce((a:number,p:any)=>a+cents(p.runData.netSalaryUsd),0)/100} · ZiG {payslips.reduce((a:number,p:any)=>a+cents(p.runData.netSalaryZig),0)/100} · 1 USD = {num(run.exchangeRate)} ZiG</div>}
         <div className="flex items-center gap-4">
           <Link href="/hr/payroll">
             <Button variant="outline" size="icon" className="h-9 w-9">
@@ -552,7 +553,7 @@ Print all ({payslips.length})
                         {runMoney(taxesOf(p))}
                       </TableCell>
                       <TableCell className="text-right font-bold text-emerald-600 dark:text-emerald-400">
-                        {runMoney(p.runData.netSalary)}
+                        {run.currency==="SPLIT"?<><div>USD {num(p.runData.netSalaryUsd).toFixed(2)}</div><div>ZiG {num(p.runData.netSalaryZig).toFixed(2)}</div></>:runMoney(p.runData.netSalary)}
                       </TableCell>
                       <TableCell className="text-right pr-6" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-end gap-1">

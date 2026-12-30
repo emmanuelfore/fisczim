@@ -113,7 +113,8 @@ export class ReportService {
         nssa: nssa.toFixed(2),
         aidsLevy: aidsLevy.toFixed(2),
         otherDeductions: toMoneyString(cents(totalDeductions) - cents(paye) - cents(aidsLevy) - cents(nssa)),
-        netPay: num(r.runEmployee.netSalary).toFixed(2)
+        netPay: num(r.runEmployee.netSalary).toFixed(2),
+        ...(run.currency==="SPLIT"?{netUsd:r.runEmployee.netSalaryUsd, netZig:r.runEmployee.netSalaryZig, rate:run.exchangeRate}:{})
       };
     });
 
@@ -222,12 +223,8 @@ export class ReportService {
     ]);
     const totals = ytdTotals.get(employee.id);
 
-    const employerCost = sumMoney([
-      grossSalary,
-      num(runEmployee.nssaEmployer),
-      num(runEmployee.necEmployer),
-      num(runEmployee.pensionEmployer),
-    ]) - sumMoney([num(runEmployee.nssaEmployee), num(runEmployee.necEmployee), num(runEmployee.pensionEmployee)]);
+    const employerCost = sumMoney([grossSalary,runEmployee.nssaEmployer,runEmployee.necEmployer,
+      runEmployee.pensionEmployer,runEmployee.apwcsAmount,runEmployee.zimdefAmount,runEmployee.standardsLevyAmount]);
 
     const {employer}=await employerProfile(companyId)
     const payslipData: PayslipData = {
@@ -241,7 +238,8 @@ export class ReportService {
       periodStart: String(run.periodStart).slice(0, 10),
       periodEnd: String(run.periodEnd).slice(0, 10),
       currency: displayCurrency(run.currency),
-      currencyCode: run.currency,
+      currencyCode: displayCurrency(run.currency),
+      splitPayment:run.currency==="SPLIT"?{usd:num(runEmployee.netSalaryUsd),zig:num(runEmployee.netSalaryZig),rate:num(run.exchangeRate)}:undefined,
       nationalId: employee.nationalId ?? null,
       taxNumber: employee.zimraTaxNumber ?? null,
       nssaNumber: employee.nssaNumber ?? null,

@@ -20,6 +20,16 @@ const STATUTORY = {
 };
 
 describe("ZimbabwePayrollEngine", () => {
+  test.each([33.33, 50, 70, 0, 100])("allocates %s percent in USD without losing the residual", usdPercentage => {
+    const result = ZimbabwePayrollEngine.calculateEmployeeLine({
+      baseSalary: 1000, elements: [], pensionEmployeeRate: 0,pensionEmployerRate:0,
+      necRate:0,necEmployerRate:0,necFixedAmount:0,usdPercentage,zigPercentage:100-usdPercentage,
+      exchangeRate:25,taxConfig:{brackets:[{min:0,max:null,rate:20,deduction:20}]},statutoryConfig:STATUTORY
+    });
+    expect(result.netSalaryUsd).toEqual(Math.round(result.netSalary*usdPercentage)/100);
+    expect(result.netSalaryUsd + result.netSalaryZig/25).toBeCloseTo(result.netSalary, 2);
+    if(usdPercentage===33.33) expect(result.netSalaryUsd).toBe(263.17);
+  });
   test("applies tax-deductible deductions, NSSA cap and pension/nec rates", () => {
     const result = ZimbabwePayrollEngine.calculateEmployeeLine({
       baseSalary: 1000,
@@ -53,7 +63,7 @@ describe("ZimbabwePayrollEngine", () => {
     expect(result.totalDeductions).toBe(374.47);
     expect(result.netSalary).toBe(775.53);
     expect(result.netSalaryUsd).toBeCloseTo(542.87, 2);
-    expect(result.netSalaryZig).toBeCloseTo(3140.9, 2);
+    expect(result.netSalaryZig).toBeCloseTo(3140.91, 2);
   });
 
   test("keeps a zero USD leg at zero for a fully ZiG payment", () => {

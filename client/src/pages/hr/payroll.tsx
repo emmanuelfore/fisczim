@@ -93,6 +93,7 @@ export default function HRPayrollRuns() {
     periodEnd: format(new Date(), "yyyy-MM-28"),
     payFrequency: "MONTHLY",
     currency: jurisdiction.currencies[0] ?? "USD",
+    exchangeRate: "", splitUsdPercent: "",
     runType: "REGULAR" as "REGULAR" | "BONUS",
     prorate: true,
     prorationBasis: "CALENDAR_DAYS" as "CALENDAR_DAYS" | "WORKING_DAYS" | "PAYABLE_DAYS" | "HOURS_WORKED",
@@ -246,6 +247,8 @@ export default function HRPayrollRuns() {
     e.preventDefault();
     const payload: any = {
       ...formData,
+      exchangeRate: ["ZiG","ZIG","SPLIT"].includes(formData.currency) ? formData.exchangeRate : undefined,
+      splitUsdPercent: formData.currency==="SPLIT" && formData.splitUsdPercent ? Number(formData.splitUsdPercent) : undefined,
       bonuses: formData.runType === "BONUS"
         ? Object.entries(formData.bonuses).filter(([, v]) => v > 0).map(([employeeId, amount]) => ({ employeeId: Number(employeeId), amount }))
         : undefined,
@@ -280,7 +283,7 @@ export default function HRPayrollRuns() {
                 New Payroll Run
               </Button>
             </DialogTrigger>
-            <DialogContent className="sm:max-w-[425px]">
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[530px]">
               <DialogHeader>
                 <DialogTitle>New Payroll Run</DialogTitle>
                 <DialogDescription>
@@ -314,7 +317,7 @@ export default function HRPayrollRuns() {
                   </div>
                   <div className="space-y-2">
                     <Label>Currency</Label>
-                    <Select value={formData.currency} onValueChange={(v) => setFormData({...formData, currency: v})}>
+                    <Select value={formData.currency} onValueChange={(v) => setFormData({...formData, currency: v, exchangeRate:"",splitUsdPercent:""})}>
                       <SelectTrigger>
                         <SelectValue />
                       </SelectTrigger>
@@ -328,6 +331,15 @@ export default function HRPayrollRuns() {
                     </Select>
                   </div>
                 </div>
+                {["ZiG","ZIG","SPLIT"].includes(formData.currency) && <div className="grid gap-3 rounded-xl border p-4">
+                  <label className="text-sm font-medium">ZiG per 1 USD
+                    <Input required type="number" step="0.000001" min="0.000001" max="9999.999999" placeholder="Enter the rate for this run" value={formData.exchangeRate} onChange={e=>setFormData({...formData,exchangeRate:e.target.value})}/>
+                  </label>
+                  {formData.currency==="SPLIT" && <label className="text-sm font-medium">USD share for this run (%)
+                    <Input type="number" min="0.01" max="99.99" step="0.01" placeholder="Use split contracts only" value={formData.splitUsdPercent} onChange={e=>setFormData({...formData,splitUsdPercent:e.target.value})}/>
+                    <span className="text-xs text-muted-foreground">{formData.splitUsdPercent ? "Includes USD and split contracts. ZiG share "+(100-Number(formData.splitUsdPercent)).toFixed(2)+"%. Contracts stay unchanged." : "Leave blank for contract percentages. Enter a share to include USD contracts too."}</span>
+                  </label>}
+                </div>}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <Label>Run Type</Label>

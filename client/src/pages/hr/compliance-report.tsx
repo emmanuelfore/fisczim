@@ -156,7 +156,10 @@ export default function ZimraReports() {
       const [headers, ...rows] = parseReportCsv(csv);
       if (!headers || headers.length < 2)
         throw new Error("Unexpected report format");
-      return { csv, headers, rows };
+      const usd=response.headers.get("X-Payroll-Net-USD");
+      const zig=response.headers.get("X-Payroll-Net-ZiG");
+      const payments=usd!==null && zig!==null ? "Net payments · USD "+usd+" · ZiG "+zig : "";
+      return { csv, headers, rows, payments };
     },
   });
   const page = useListPagination<string[]>(data?.rows ?? [], [path]);
@@ -178,6 +181,7 @@ export default function ZimraReports() {
       <div className="space-y-5">
         <h1 className="text-2xl font-bold">{titles[kind]}</h1>
         <EmployerHeader companyId={companyId} />
+        {data?.payments && <p className="text-sm"><strong>{data.payments}</strong> · Return amounts in USD equivalent</p>}
         <Card>
           <CardContent className="pt-5 space-y-5">
             <div className="flex flex-wrap items-end gap-4">
@@ -206,7 +210,7 @@ export default function ZimraReports() {
               {!!data?.rows.length && (
                 <PrintReport
                   companyId={companyId}
-                  title={[titles[kind], period, reportCurrency].join(" · ")}
+                  title={[titles[kind], period, data.payments ? "USD equivalent · "+data.payments : reportCurrency].join(" · ")}
                   columns={data.headers}
                   rows={() => data.rows}
                 />

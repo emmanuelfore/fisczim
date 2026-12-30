@@ -37,6 +37,7 @@ type Column = {
   title: string;
   value: (line: any) => unknown;
   money?: boolean;
+  denomination?: string;
 };
 const amount = (n: unknown) => Math.round(Number(n ?? 0) * 100);
 const columns: Column[] = [
@@ -332,9 +333,21 @@ export default function PayrollReportBuilder({
     queryKey: [`/api/companies/${companyId}/payroll/runs/${runId}/report`],
     enabled: !!companyId && !!runId,
   });
-  const visible = selected
+  const visible: Column[] = selected
     .map((key) => available.find((c) => c.key === key)!)
     .filter(Boolean);
+  const split = data?.run?.currency === "SPLIT";
+  if(split){
+    for(const [key,field,label] of [["net","netSalary","Net"],["paye","paye","PAYE + levy"],["nssa","nssaEmployee","Employee NSSA"]]){
+      const index=visible.findIndex(c=>c.key===key);
+      if(index<0)continue;
+      visible.splice(index,1,{...visible[index],title:visible[index].title+" (USD equivalent)"},
+        ...["USD","ZiG"].map(denomination=>({
+          key:key+denomination,title:label+" "+denomination,denomination,money:true,
+          value:(l:any)=>l.runData[field+(denomination==="USD"?"Usd":"Zig")]
+        })));
+    }
+  }
   const source = data?.lines ?? [];
   const lines = filterRows(source, search, filters);
   const activeCount =
@@ -640,7 +653,8 @@ export default function PayrollReportBuilder({
               <div>
                 {!fixed && <CardTitle>Report preview</CardTitle>}
                 <p className="text-sm text-muted-foreground">
-                  {lines.length} employees · {currency} · {data.run.status}
+                  {lines.length} employees · {split ? "USD equivalent · 1 USD = "+Number(data.run.exchangeRate)+" ZiG" : currency} · {data.run.status}
+                  {split && <span className="block font-semibold">Net payments · USD {(lines.reduce((a,l)=>a+amount(l.runData.netSalaryUsd),0)/100).toFixed(2)} · ZiG {(lines.reduce((a,l)=>a+amount(l.runData.netSalaryZig),0)/100).toFixed(2)}</span>}
                 </p>
               </div>
               <Button
@@ -657,7 +671,7 @@ export default function PayrollReportBuilder({
                     title || "Payroll report",
                     data.run.periodStart,
                     data.run.periodEnd,
-                    currency,
+                    split ? "USD equivalent · 1 USD = "+Number(data.run.exchangeRate)+" ZiG" : currency,
                     data.run.status,
                   ].join(" · ")}
                   columns={visible.map((c) => c.title)}
@@ -697,7 +711,7 @@ export default function PayrollReportBuilder({
                             {c.money
                               ? c.value(l) == null
                                 ? "—"
-                                : formatMoney(c.value(l), currency)
+                                : formatMoney(c.value(l), c.denomination ?? currency)
                               : String(c.value(l) ?? "")}
                           </td>
                         ))}
@@ -721,7 +735,7 @@ export default function PayrollReportBuilder({
                                         ),
                                       0,
                                     ) / 100,
-                                    currency,
+                                    c.denomination ?? currency,
                                   )
                               : i === 0
                                 ? "Total"

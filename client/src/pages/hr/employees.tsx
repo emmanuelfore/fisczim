@@ -1,3 +1,4 @@
+import { matchesEmployeeSearch } from "./employee-search";
 import { ListPagination, useListPagination } from "@/components/ui/list-pagination";
 import { Link } from "wouter";
 import { isHrOnly } from "@/lib/product-scope";
@@ -91,6 +92,7 @@ const EMPLOYEE_STEPS = [
   { id: "banking", label: "Banking" },
   { id: "statutory", label: "Statutory" },
   { id: "salary", label: "Contract" },
+  { id: "review", label: "Review" },
 ] as const;
 
 export default function HREmployees() {
@@ -265,7 +267,7 @@ export default function HREmployees() {
     if (payload.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(payload.email))) return `"${payload.email}" is not a valid email address.`;
     const usd = Number(payload.contract.usdPercentage || 0);
     const zig = Number(payload.contract.zigPercentage || 0);
-    if (Math.abs(usd + zig - 100) > 0.01) return "USD and ZiG salary split percentages must total 100.";
+    if (!Number.isFinite(usd+zig) || usd<0 || zig<0 || Math.abs(usd + zig - 100)>0.000001) return "USD and ZiG salary split percentages must total 100.";
     if (Number.isNaN(Number(payload.contract.baseSalary))) return "Base salary must be a valid number.";
     return null;
   };
@@ -296,12 +298,12 @@ export default function HREmployees() {
         if (!statutoryData.nationalId.trim()) return "National ID is required for ZIMRA reporting.";
         return null;
       case 5: {
-        if (Number.isNaN(Number(contractData.baseSalary)) || Number(contractData.baseSalary) < 0) {
+        if (!String(contractData.baseSalary).trim() || !Number.isFinite(Number(contractData.baseSalary)) || Number(contractData.baseSalary) < 0) {
           return "Base salary must be zero or a positive number.";
         }
         const usd = Number(contractData.usdPercentage || 0);
         const zig = Number(contractData.zigPercentage || 0);
-        if (Math.abs(usd + zig - 100) > 0.01) return "USD and ZiG salary split percentages must total 100.";
+        if (!Number.isFinite(usd+zig) || usd<0 || zig<0 || Math.abs(usd + zig - 100)>0.000001) return "USD and ZiG salary split percentages must total 100.";
         return null;
       }
       default:
@@ -603,6 +605,10 @@ export default function HREmployees() {
 
   const handleSaveEmployee = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedEmployeeId && wizardStep < EMPLOYEE_STEPS.length - 1) {
+      goToWizardStep(wizardStep + 1);
+      return;
+    }
     if (!selectedEmployeeId) {
       for (let step = 0; step < EMPLOYEE_STEPS.length; step++) {
         const stepError = validateWizardStep(step);
@@ -742,14 +748,7 @@ export default function HREmployees() {
     setIsEmployeeModalOpen(true);
   };
 
-  const filteredEmployees = employees.filter((emp: any) => {
-    const term = search.toLowerCase();
-    return (
-      emp.firstName.toLowerCase().includes(term) ||
-      emp.lastName.toLowerCase().includes(term) ||
-      emp.employeeNumber.toLowerCase().includes(term)
-    );
-  });
+  const filteredEmployees = employees.filter((emp: any) => matchesEmployeeSearch(emp, search));
   const filteredEmployeesPage = useListPagination(filteredEmployees, [companyId, search]);
 
   // Compact staff-file verdict for a row, straight from the summary's fileStatus.
@@ -881,7 +880,7 @@ export default function HREmployees() {
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">You can go back, but forward steps need validation.</p>
               </div>
-              <ol className="mt-3 grid grid-cols-6 gap-1.5">
+              <ol className="mt-3 grid grid-cols-4 sm:grid-cols-7 gap-1.5">
                 {EMPLOYEE_STEPS.map((step, index) => (
                   <li key={step.id}>
                     <button
@@ -1196,15 +1195,32 @@ export default function HREmployees() {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-100 dark:border-slate-800">
                     <div className="space-y-2">
                       <Label className="text-xs">USD %</Label>
-                      <Input type="number" step="0.1" value={contractData.usdPercentage} onChange={(e) => setContractData({...contractData, usdPercentage: e.target.value})} className="h-8" />
+                      <Input type="number" min="0" max="100" step="0.01" value={contractData.usdPercentage} onChange={(e) => setContractData({...contractData, usdPercentage: e.target.value})} className="h-8" />
                     </div>
                     <div className="space-y-2">
                       <Label className="text-xs">ZiG %</Label>
-                      <Input type="number" step="0.1" value={contractData.zigPercentage} onChange={(e) => setContractData({...contractData, zigPercentage: e.target.value})} className="h-8" />
+                      <Input type="number" min="0" max="100" step="0.01" value={contractData.zigPercentage} onChange={(e) => setContractData({...contractData, zigPercentage: e.target.value})} className="h-8" />
                     </div>
                   </div>
                 )}
               </TabsContent>
+              {!selectedEmployeeId && <TabsContent value="review" className="space-y-4">
+                <div><h3 className="text-lg font-semibold">Review employee</h3>
+                <p className="text-sm text-muted-foreground">Nothing has been saved. Check these details before creating the employee.</p></div>
+                <dl className="divide-y rounded-xl border px-4">
+                {[
+                  [0,"Employee", [formData.firstName,formData.lastName].join(" ")+" · "+(formData.employeeNumber||"Automatic number")],
+                  [1,"Contact", [formData.email,formData.phone].filter(Boolean).join(" · ")],
+                  [2,"Next of kin",formData.nextOfKinName],
+                  [3,"Bank", [formData.bankName,formData.bankAccountNumber && "•••• "+String(formData.bankAccountNumber).slice(-4)].filter(Boolean).join(" · ")],
+                  [4,"Registration",[statutoryData.zimraTaxNumber?"TIN recorded":"TIN missing",statutoryData.nssaNumber?"NSSA recorded":"NSSA missing"].join(" · ")],
+                  [5,"Contract",[contractData.contractType,contractData.payFrequency,contractData.currency,Number(contractData.baseSalary).toFixed(2),contractData.currency==="SPLIT"?contractData.usdPercentage+"% USD / "+contractData.zigPercentage+"% ZiG":""].filter(Boolean).join(" · ")]
+                ].map(([index,label,value])=><div key={String(label)} className="flex flex-wrap gap-2 py-3 text-sm items-center">
+                  <dt className="w-28 text-muted-foreground">{label}</dt><dd className="flex-1 break-words font-medium">{value||"Not provided"}</dd>
+                  <Button type="button" variant="ghost" size="sm" aria-label={"Edit "+label} onClick={()=>goToWizardStep(Number(index))}>Edit</Button>
+                </div>)}</dl>
+                {Number(contractData.baseSalary)===0&&<p role="alert" className="text-sm text-amber-800">Base salary is zero. Confirm this is intentional before creating an active employee.</p>}
+              </TabsContent>}
             </Tabs>
             <div className="flex flex-col gap-3 pt-4 border-t border-slate-100 sm:flex-row sm:items-center sm:justify-between">
               {selectedEmployeeId ? (
@@ -1233,11 +1249,11 @@ export default function HREmployees() {
                       </Button>
                     )}
                     {wizardStep < EMPLOYEE_STEPS.length - 1 ? (
-                      <Button type="button" onClick={() => goToWizardStep(wizardStep + 1)}>
+                      <Button key="next-step" type="button" onClick={(event) => { event.preventDefault(); goToWizardStep(wizardStep + 1); }}>
                         Next: {EMPLOYEE_STEPS[wizardStep + 1].label} <ChevronRight className="ml-2 h-4 w-4" />
                       </Button>
                     ) : (
-                      <Button type="submit" disabled={createEmployeeMutation.isPending} className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-md">
+                      <Button key="create-employee" type="submit" disabled={createEmployeeMutation.isPending} className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-md">
                         {createEmployeeMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                         Create Employee
                       </Button>
@@ -1346,11 +1362,11 @@ export default function HREmployees() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3 bg-slate-50 dark:bg-slate-900/50 rounded-lg border border-slate-100 dark:border-slate-800">
                   <div className="space-y-2">
                     <Label className="text-xs">USD %</Label>
-                    <Input type="number" step="0.1" value={contractData.usdPercentage} onChange={(e) => setContractData({...contractData, usdPercentage: e.target.value})} className="h-8" />
+                    <Input type="number" min="0" max="100" step="0.01" value={contractData.usdPercentage} onChange={(e) => setContractData({...contractData, usdPercentage: e.target.value})} className="h-8" />
                   </div>
                   <div className="space-y-2">
                     <Label className="text-xs">ZiG %</Label>
-                    <Input type="number" step="0.1" value={contractData.zigPercentage} onChange={(e) => setContractData({...contractData, zigPercentage: e.target.value})} className="h-8" />
+                    <Input type="number" min="0" max="100" step="0.01" value={contractData.zigPercentage} onChange={(e) => setContractData({...contractData, zigPercentage: e.target.value})} className="h-8" />
                   </div>
                 </div>
               )}

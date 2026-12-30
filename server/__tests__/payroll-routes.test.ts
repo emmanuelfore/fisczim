@@ -544,6 +544,17 @@ describe("a pay period is a real date range, in the currency the market pays", (
     expect(readParamsFor("payroll_runs")).not.toContain("2025-02-31");
   });
 
+  test.each(["ZiG","SPLIT"])("requires an explicit exchange rate for %s",async currency=>{
+    const {status,body}=await call("POST","/api/companies/12/payroll/runs",{periodStart:"2026-12-21",periodEnd:"2026-12-31",currency})
+    expect(status).toBe(400)
+    expect(body.error).toBe("VALIDATION_ERROR")
+    expect(state.writes).toHaveLength(0)
+  })
+  test("an empty selection cannot accidentally run the whole branch",async()=>{
+    const {status}=await call("POST","/api/companies/12/payroll/runs",{periodStart:"2026-12-21",periodEnd:"2026-12-31",currency:"SPLIT",exchangeRate:25,splitUsdPercent:70,employeeIds:[]})
+    expect(status).toBe(400)
+    expect(state.writes).toHaveLength(0)
+  })
   test("a run in a currency the market does not pay is refused", async () => {
     script("companies", [{ country: "Zimbabwe" }]);
 

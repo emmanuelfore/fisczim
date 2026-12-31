@@ -3989,6 +3989,12 @@ async function taxConfigView(tx: any, table: any) {
   return { ...table, brackets, stale: isTaxTableStale(Number(table.taxYear)) };
 }
 
+function validateTaxCurrency(countryCode: string, currency: string) {
+  if (countryCode === "ZW" && !["USD", "ZiG"].includes(currency)) {
+    throw new PayrollHttpError(400, "Choose USD or ZiG for the Zimbabwe tax table.", "VALIDATION_ERROR");
+  }
+}
+
 const taxConfigInputSchema = z.object({
   currency: z.string().default("USD"),
   // Omitted means "the tenant's own country" - a default of "ZW" stamped a
@@ -4054,6 +4060,7 @@ router.post("/tax-config", requirePayrollApproval, async (req, res) => {
   try {
     const companyId = getTargetCompanyId(req);
     const countryCode = parsed.data.countryCode || (await payrollJurisdiction(companyId)).countryCode;
+    validateTaxCurrency(countryCode, parsed.data.currency);
     const overlapError = await assertTaxConfigNoOverlap(db, companyId, parsed.data.currency, countryCode, parsed.data.payFrequency, parsed.data.effectiveFrom, parsed.data.effectiveTo);
     if (overlapError) return res.status(409).json({ error: "OVERLAPPING_PERIOD", message: overlapError });
 
@@ -4668,6 +4675,7 @@ router.patch("/tax-config/:id", requirePayrollApproval, async (req, res) => {
 
     // An edit that does not name a country keeps the table where it is.
     const countryCode = parsed.data.countryCode || existing.countryCode;
+    validateTaxCurrency(countryCode, parsed.data.currency);
     const overlapError = await assertTaxConfigNoOverlap(db, companyId, parsed.data.currency, countryCode, parsed.data.payFrequency, parsed.data.effectiveFrom, parsed.data.effectiveTo, id);
     if (overlapError) return res.status(409).json({ error: "OVERLAPPING_PERIOD", message: overlapError });
 

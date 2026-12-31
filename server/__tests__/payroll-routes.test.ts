@@ -1276,3 +1276,16 @@ describe("bank status on the payroll list", () => {
     expect(readSqlFor("payroll_payment_matches")[0]).toContain("company_id");
   });
 });
+
+describe("Zimbabwe PAYE table currency", () => {
+  test.each(["ZWG", "SPLIT", "EUR"])("rejects %s as a tax table currency", async currency => {
+    script("companies", [{ country: "Zimbabwe" }]);
+    const { status, body } = await call("POST", "/api/companies/12/payroll/tax-config", {
+      currency, effectiveFrom: "2026-01-01", sourceReference: "Demo",
+      brackets: [{ min: 0, max: 100, rate: 0, deduction: 0 }, { min: 100, max: null, rate: 20, deduction: 20 }],
+    });
+    expect(status).toBe(400);
+    expect(body.message).toContain("USD or ZiG");
+    expect(state.writes).toHaveLength(0);
+  });
+});

@@ -217,7 +217,7 @@ export class ZimbabwePayrollEngine {
   // PAYE uses the published table for the run's own frequency. The API only
   // loads a table whose pay_frequency matches the run, so weekly/daily bands are
   // never derived by dividing a monthly table.
-  private static computePAYE(periodIncome: number, brackets: TaxBracket[], roundPeriod = false): number {
+  static computePAYE(periodIncome: number, brackets: TaxBracket[], roundPeriod = false): number {
     if (!brackets?.length || periodIncome <= 0) return 0;
     const income = Number(periodIncome);
     const bracket = selectBracket(income, brackets);

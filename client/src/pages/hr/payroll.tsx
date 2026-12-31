@@ -3,7 +3,7 @@ import {BankExportDialog} from "./bank-export-dialog";
 import { ListPagination, useListPagination } from "@/components/hr/pagination";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { paymentLabels } from "./run-payments";
+import { paymentLabels, paymentBadgeClasses } from "./run-payments";
 import { downloadExcel } from "@/lib/export-utils";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { 
@@ -593,9 +593,24 @@ export default function HRPayrollRuns() {
                           </Badge>
                         </TableCell>
                         <TableCell>
-                          {run.paymentStatus ? <span className={run.paymentStatus === "PAID" ? "font-medium text-emerald-700 dark:text-emerald-400" : "text-sm"}>
-                            {paymentLabels[run.paymentStatus] ?? "Check payments"}
-                          </span> : <span className="text-muted-foreground">{run.status === "REVERSED" ? "Reversed" : "Pending lock"}</span>}
+                          {run.paymentStatus ? (
+                            <div className="flex flex-col items-start gap-0.5">
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${paymentBadgeClasses[run.paymentStatus] ?? "bg-slate-100 text-slate-700 border-slate-200"}`}
+                              >
+                                {paymentLabels[run.paymentStatus] ?? "Check payments"}
+                              </span>
+                              {run.payoutMeta?.bankReference && (
+                                <span className="font-mono text-[10px] text-slate-500">
+                                  Ref: {run.payoutMeta.bankReference}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs font-medium text-slate-500">
+                              {run.status === "REVERSED" ? "Reversed" : "Pending lock"}
+                            </span>
+                          )}
                         </TableCell>
 <TableCell data-run-actions className="sticky right-0 bg-background text-right">
 <DropdownMenu><DropdownMenuTrigger asChild>

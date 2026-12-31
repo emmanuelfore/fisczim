@@ -90,6 +90,26 @@ import multer from "multer";
 import { userHasPermission } from "../../lib/permissions.js";
 import sopRouter from "./payroll-sop.js";
 
+const payoutMetaPath = (companyId: number) =>
+  path.join(process.cwd(), "uploads", "payroll-payments", `${companyId}.json`);
+function readRunPayoutMeta(companyId: number): Record<string, any> {
+  try {
+    const fp = payoutMetaPath(companyId);
+    if (!fs.existsSync(fp)) return {};
+    return JSON.parse(fs.readFileSync(fp, "utf8")) || {};
+  } catch {
+    return {};
+  }
+}
+function writeRunPayoutMeta(companyId: number, runId: number, entry: any | null) {
+  const dir = path.join(process.cwd(), "uploads", "payroll-payments");
+  fs.mkdirSync(dir, { recursive: true });
+  const all = readRunPayoutMeta(companyId);
+  if (entry === null) delete all[String(runId)];
+  else all[String(runId)] = entry;
+  fs.writeFileSync(payoutMetaPath(companyId), JSON.stringify(all, null, 2));
+}
+
 const fdsOpeningYtdPath = (companyId: number) =>
   path.join(process.cwd(), "uploads", "payroll-ytd", `${companyId}.json`);
 function readFdsOpeningYtd(companyId: number, taxYear: number): Record<number, any> {
@@ -5121,9 +5141,22 @@ router.get("/runs", async (req, res) => {
       inArray(auditLogs.action,["PAYROLL_RUN_CREATED","PAYROLL_RUN_SUBMITTED"]))) : [];
     const prepared=new Set(mine.map(x=>x.id));
     const payments = await paymentStatuses(companyId, results);
-    res.json(results.map(run => ({
-      ...run, preparedByMe: prepared.has(String(run.id)), paymentStatus: payments.get(run.id) ?? null,
-    })));
+    const payoutMetaAll = readRunPayoutMeta(companyId);
+    res.json(results.map(run => {
+      const bankStat = payments.get(run.id) ?? null;
+      const meta = payoutMetaAll[String(run.id)] || null;
+      let effectivePaymentStatus = bankStat;
+      if (run.status === "LOCKED" && (!bankStat || bankStat === "UNMATCHED")) {
+        if (meta?.stage === "PAID_OUT") effectivePaymentStatus = "PAID";
+        else if (meta?.stage === "SENT_TO_BANK") effectivePaymentStatus = "SENT_TO_BANK";
+      }
+      return {
+        ...run,
+        preparedByMe: prepared.has(String(run.id)),
+        paymentStatus: effectivePaymentStatus,
+        payoutMeta: meta,
+      };
+    }));
 
   } catch (err: any) {
     respondPayrollError(res, err);
@@ -8098,6 +8131,13 @@ router.get("/runs/:runId/payment-reconciliation/candidates", requirePayrollAppro
         eq(bankStatementLines.isReconciled, true), sql`${bankStatementLines.amount} < 0`,
         eq(ledgerEntries.accountId, bankStatements.accountId), eq(ledgerEntries.type, "CREDIT"),
         sql`${ledgerEntries.amount} = -${bankStatementLines.amount}`,
+        sql`replace(upper(${ledgerEntries.currency}), 'ZWG', 'ZIG') =
+            replace(upper(${bankStatements.currency}), 'ZWG', 'ZIG')`,
+        sql`NOT EXISTS (
+          SELECT 1 FROM payroll_payment_matches pm
+          JOIN bank_statement_lines used ON used.id = pm.bank_statement_line_id
+          WHERE used.matched_ledger_entry_id = ${ledgerEntries.id}
+        )`,
         isNull(payrollPaymentMatches.id), or(...allowed),
         search ? sql`strpos(lower(concat_ws(' ', ${accounts.name}, ${bankStatementLines.description},
           ${bankStatements.currency}, ${bankStatementLines.date}::date, -${bankStatementLines.amount})), lower(${search})) > 0` : undefined,
@@ -8111,6 +8151,46 @@ router.get("/runs/:runId/payment-reconciliation/candidates", requirePayrollAppro
       hasNext: rows.length > limit,
     });
   } catch (err: any) { respondPayrollError(res, err); }
+});
+
+router.post("/runs/:runId/payment-stage", requirePayrollApproval, async (req, res) => {
+  try {
+    const companyId = getTargetCompanyId(req);
+    const runId = Number(req.params.runId);
+    if (!Number.isSafeInteger(runId) || runId <= 0) {
+      return res.status(400).json({ message: "Valid runId required" });
+    }
+    const [run] = await db.select().from(payrollRuns)
+      .where(and(eq(payrollRuns.id, runId), eq(payrollRuns.companyId, companyId))).limit(1);
+    if (!run) return res.status(404).json({ message: "Payroll run not found" });
+    if (!["APPROVED", "LOCKED"].includes(run.status)) {
+      return res.status(422).json({ message: "Approve or lock the pay run before updating bank payout status." });
+    }
+    const schema = z.object({
+      stage: z.enum(["READY", "SENT_TO_BANK", "PAID_OUT"]),
+      bankReference: z.string().max(120).optional(),
+      bankName: z.string().max(80).optional(),
+      paidDate: z.string().max(30).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid payment stage payload" });
+    if (parsed.data.stage === "READY") {
+      writeRunPayoutMeta(companyId, runId, null);
+      return res.json({ ok: true, payoutMeta: null });
+    }
+    const entry = {
+      stage: parsed.data.stage,
+      bankReference: (parsed.data.bankReference || "").trim() || undefined,
+      bankName: (parsed.data.bankName || "").trim() || undefined,
+      paidDate: (parsed.data.paidDate || "").trim() || new Date().toISOString().slice(0, 10),
+      updatedAt: new Date().toISOString(),
+      updatedBy: (req as any).user?.email || (req as any).user?.id || "hr",
+    };
+    writeRunPayoutMeta(companyId, runId, entry);
+    res.json({ ok: true, payoutMeta: entry });
+  } catch (err: any) {
+    respondPayrollError(res, err);
+  }
 });
 
 router.post("/runs/:runId/payment-reconciliation", requirePayrollApproval, async (req, res) => {
@@ -8142,6 +8222,8 @@ router.post("/runs/:runId/payment-reconciliation", requirePayrollApproval, async
       if (!bankEntry || bankEntry.journal.companyId !== companyId || bankEntry.journal.status !== "POSTED"
           || bankEntry.ledger.accountId !== statement.accountId
           || bankEntry.ledger.type !== "CREDIT"
+          || !bankEntry.ledger.currency
+          || bankEntry.ledger.currency.toUpperCase().replace(/^ZWG$/, "ZIG") !== String(statement.currency).toUpperCase().replace(/^ZWG$/, "ZIG")
           || roundMoney(Number(bankEntry.ledger.amount)) !== roundMoney(Math.abs(Number(line.amount)))) {
         throw new PayrollHttpError(422, "The reconciled bank entry must be a posted credit to this bank account for the statement debit.", "BANK_LEDGER_MISMATCH");
       }
@@ -8154,7 +8236,9 @@ router.post("/runs/:runId/payment-reconciliation", requirePayrollApproval, async
         throw new PayrollHttpError(422, "Use a USD or ZiG statement for a split run.", "CURRENCY_MISMATCH");
       }
       const [already] = await tx.select({ id: payrollPaymentMatches.id }).from(payrollPaymentMatches)
-        .where(eq(payrollPaymentMatches.bankStatementLineId, statementLineId)).limit(1);
+        .innerJoin(bankStatementLines, eq(payrollPaymentMatches.bankStatementLineId, bankStatementLines.id))
+        .where(or(eq(payrollPaymentMatches.bankStatementLineId, statementLineId),
+          eq(bankStatementLines.matchedLedgerEntryId, bankEntry.ledger.id))).limit(1);
       if (already) throw new PayrollHttpError(409, "This bank statement line was already matched to payroll.", "BANK_LINE_ALREADY_USED");
 
       const lines = await tx.select().from(payrollRunEmployees).where(eq(payrollRunEmployees.payrollRunId, runId));

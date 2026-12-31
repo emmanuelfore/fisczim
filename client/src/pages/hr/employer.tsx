@@ -47,9 +47,9 @@ function Header({ value }: { value: Employer }) {
 }
 export function EmployerHeader({ companyId }: { companyId?: number | null }) {
   const { data, isError } = useEmployer(companyId);
-  return data ? (
+  return data?.employer ? (
     <Header value={data.employer} />
-  ) : isError ? (
+  ) : isError || data ? (
     <p role="alert">Employer information unavailable</p>
   ) : null;
 }

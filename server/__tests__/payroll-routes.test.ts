@@ -1238,3 +1238,14 @@ describe("payslip delivery requires an explicit roster",()=>{
     expect(readSqlFor("payroll_run_employees")).toHaveLength(0);
   });
 });
+
+describe("payroll report selection",()=>{
+  test.each(["csv?runId=0","csv?runId=abc","csv?month=2026-13","payslip/11?period=2026-00","payslip/11?runId=2147483648"])("rejects invalid selection %s instead of using the current month",async path=>{
+    state.permissions=new Set(["payroll.view","payroll.export"]);
+    expect((await call("GET","/api/companies/12/payroll/report/"+path)).status).toBe(400);
+  });
+  test("returns a missing report for an empty month",async()=>{
+    state.permissions=new Set(["payroll.view","payroll.export"]);
+    expect((await call("GET","/api/companies/12/payroll/report/csv?month=2026-11")).status).toBe(404);
+  });
+});

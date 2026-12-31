@@ -50,8 +50,8 @@ export function Automation({companyId}:{companyId:number}){
  {p.payroll!=="OFF"&&plan.needsRate&&<p>A fresh rate for this month is required before a draft can run.</p>}
  {p.leave&&<p>Applies the full rate to existing active balances only. A second approver must confirm each batch.</p>}
  </div>
- <div className="flex flex-wrap gap-2"><Button disabled={!editing||busy||!valid.success}>Save company policy</Button>
- {editing?<Button type="button" variant="outline" onClick={()=>edit(undefined)}>Discard</Button>:<Button type="button" variant="outline" disabled={busy||!plan.ready||(!p.leave&&p.payroll==="OFF")} onClick={()=>act("/check")}>Prepare due jobs for review</Button>}</div>
+ <div className="flex flex-wrap gap-2 [&>button]:max-w-full [&>button]:whitespace-normal [&>button]:h-auto"><Button disabled={!editing||busy||!valid.success}>Save company policy</Button>
+ {editing?<Button type="button" variant="outline" onClick={()=>edit(undefined)}>Discard</Button>:<Button type="button" variant="outline" disabled={busy||!plan.ready||(!p.leave&&p.payroll==="OFF")} onClick={()=>act("/check")}>Review due jobs</Button>}</div>
  {!valid.success&&<p role="alert">{valid.error.issues[0].message}</p>}</form>
  {notice&&<p role="status" className="rounded-lg border p-3">{notice}</p>}
  <div className="flex justify-between"><h3 className="font-semibold">Recent jobs</h3><Link href="/hr/payroll" className="underline">Processing</Link></div>

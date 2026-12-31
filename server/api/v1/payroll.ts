@@ -53,7 +53,7 @@ import {
 } from "../../../shared/staff-file.js";
 import { displayCurrency } from "../../../shared/currency.js";
 import { computeProration, blendSalary, prorateAmount } from "../../../shared/proration.js";
-import { reportService } from "../../services/reportService.js";
+import { reportService, PayrollReportNotFound } from "../../services/reportService.js";
 import { storage } from "../../storage.js";
 import {
   buildPayrollJournal,
@@ -403,6 +403,10 @@ export function respondValidationErrors(res: any, issues: any[]): void {
  * cannot branch on a 500 that carries a SQL message.
  */
 export function respondPayrollError(res: any, err: any): void {
+  if (err instanceof PayrollReportNotFound) {
+    res.status(404).json({error:"PAYROLL_REPORT_NOT_FOUND",message:"No payroll data found for this selection."});
+    return;
+  }
   if (err instanceof PayrollHttpError) {
     res.status(err.status).json({ error: err.code, message: err.message });
     return;
@@ -5277,6 +5281,20 @@ async function createDraft(req:any,res:any){
         FROM payroll_run_employees l JOIN payroll_runs r ON r.id=l.payroll_run_id
         WHERE r.company_id=${companyId} AND r.id<>${newRun.id}
           AND extract(year FROM r.period_end)=${taxYear} AND r.status NOT IN ('REVERSED','CANCELLED','REJECTED')`) : {rows:[]};
+      // Index once per draft so each payslip reads only its own rows.
+      const priorByEmployee=new Map<number,any[]>();
+      for(const row of history.rows){
+        if(!choices.has(Number(row.employee_id))) continue;
+        const prior=priorByEmployee.get(Number(row.employee_id))??[];
+        prior.push(row);
+        priorByEmployee.set(Number(row.employee_id),prior);
+      }
+      const hoursByNumber=new Map<string,typeof overtime>();
+      for(const row of overtime){
+        const rows=hoursByNumber.get(row.number)??[];
+        rows.push(row);
+        hoursByNumber.set(row.number,rows);
+      }
       for (const emp of activeEmployees) {
         const contract = emp.contracts[0];
         if (!contract) continue; // Skip if no active contract
@@ -5412,7 +5430,7 @@ async function createDraft(req:any,res:any){
         // engine received elements: [] and the recurring amounts only appeared
         // as side rows on the payslip without affecting the calculation.)
         // Bonus runs contain only the bonus payment - no recurring items/loans.
-        const worked=overtime.filter(row=>row.number===emp.employeeNumber);
+        const worked=hoursByNumber.get(emp.employeeNumber)??[];
         for(const row of worked){
           if(applied.has(row)||row.date<emp.joiningDate||(emp.terminationDate&&row.date>emp.terminationDate))
             throw new PayrollHttpError(422,"Review overtime dates and employee number for "+row.number);
@@ -5521,7 +5539,7 @@ async function createDraft(req:any,res:any){
         // Perform calculation
         const taxMethod=choices.get(emp.id)??"NON_FDS";
         if(taxMethod!=="NON_FDS" && Number(taxConfig.taxYear)!==taxYear)throw new PayrollHttpError(422,"An FDS run needs a tax table for the selected year.");
-        const prior=taxMethod==="NON_FDS"?[]:history.rows.filter((r:any)=>r.employee_id===emp.id);
+        const prior=taxMethod==="NON_FDS"?[]:priorByEmployee.get(emp.id)??[];
         let taxEvidence;
         try{taxEvidence=taxInputs(taxMethod,parsed.data,prior)}
         catch(err:any){throw new PayrollHttpError(422,emp.employeeNumber+" · "+err.message,"FDS_HISTORY")}
@@ -5688,7 +5706,11 @@ async function createDraft(req:any,res:any){
       }
 
       // 4. Update run metrics totals
-      const lines = await tx.select().from(payrollRunEmployees).where(eq(payrollRunEmployees.payrollRunId, newRun.id));
+      const lines = await tx.select({
+        employeeId:payrollRunEmployees.employeeId,basicSalary:payrollRunEmployees.basicSalary,
+        grossSalary:payrollRunEmployees.grossSalary,totalDeductions:payrollRunEmployees.totalDeductions,
+        netSalary:payrollRunEmployees.netSalary
+      }).from(payrollRunEmployees).where(eq(payrollRunEmployees.payrollRunId, newRun.id));
       if(applied.size!==overtime.length)throw new PayrollHttpError(422,"Some overtime rows did not match eligible employees. Check the period, currency and staff numbers.");
       if (roster && lines.length !== roster.length) throw new PayrollHttpError(422, "Selected employees must each have one eligible contract for this period.", "ROSTER_MISMATCH");
       if (!lines.length) throw new PayrollHttpError(422, "No eligible contracts in this currency and period.", "NO_ELIGIBLE_EMPLOYEES");
@@ -7520,11 +7542,17 @@ router.get("/month-end-checklist", async (req, res) => {
 
 
 
+function reportSelection(query:any, key:"month"|"period"){
+  const runId = z.string().regex(/^[1-9]\d{0,9}$/).transform(Number).pipe(z.number().max(2147483647)).optional().safeParse(query.runId);
+  const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional().safeParse(query[key]);
+  if(!runId.success || !month.success) throw new PayrollHttpError(400,"Select a valid pay run or month (YYYY-MM).","VALIDATION_ERROR");
+  return {runId:runId.data,month:month.data??monthStartIso().slice(0,7)};
+}
+
 router.get("/report/csv", async (req, res) => {
   try {
     const companyId = getTargetCompanyId(req);
-    const runId = typeof req.query.runId === "string" && /^\d+$/.test(req.query.runId) ? parseInt(req.query.runId, 10) : undefined;
-    const month = typeof req.query.month === "string" ? req.query.month : monthStartIso().slice(0, 7);
+    const {runId,month:month}=reportSelection(req.query,"month");
     const csvData = await reportService.generatePayrollReport(companyId, month, runId);
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader('Content-Disposition', `attachment; filename="payroll_report_${runId ?? month}.csv"`);
@@ -7539,8 +7567,7 @@ router.get("/report/payslip/:employeeId", async (req, res) => {
     const companyId = getTargetCompanyId(req);
     const employeeId = parseInt(req.params.employeeId, 10);
     if (!Number.isInteger(employeeId)) return res.status(400).json({ error: "VALIDATION_ERROR", message: "Invalid employee id" });
-    const period = typeof req.query.period === "string" ? req.query.period : monthStartIso().slice(0, 7);
-    const runId = typeof req.query.runId === "string" && /^\d+$/.test(req.query.runId) ? parseInt(req.query.runId, 10) : undefined;
+    const {runId,month:period}=reportSelection(req.query,"period");
     const pdfData = await reportService.generatePayslip(companyId, employeeId, period, runId);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="payslip_${employeeId}_${period}.pdf"`);

@@ -46,6 +46,8 @@ function parseSnapshot(value: unknown): Record<string, any> | null {
   return typeof value === 'object' ? value as Record<string, any> : null;
 }
 
+export class PayrollReportNotFound extends Error {}
+
 export class ReportService {
   /**
    * Generates a CSV summary for a given payroll run (or month, when runId is omitted).
@@ -62,7 +64,7 @@ export class ReportService {
           eq(payrollRuns.id, runId),
           eq(payrollRuns.companyId, companyId)
         ));
-      if (!run) throw new Error(`Payroll run ${runId} not found`);
+      if (!run) throw new PayrollReportNotFound(`Payroll run ${runId} not found`);
     } else {
       const monthStart = `${month}-01`;
       const monthEnd = monthEndIso(monthStart);
@@ -74,7 +76,7 @@ export class ReportService {
           gte(payrollRuns.periodEnd, monthStart)
         ))
         .orderBy(desc(payrollRuns.createdAt));
-      if (!run) throw new Error(`No payroll run found for ${month}`);
+      if (!run) throw new PayrollReportNotFound(`No payroll run found for ${month}`);
     }
 
     // 2. Fetch run employees joined with employee details
@@ -132,11 +134,11 @@ export class ReportService {
     // employee id from another company's roster is a miss, not that employee.
     const [employee] = await db.select().from(employees)
       .where(and(eq(employees.id, employeeId), eq(employees.companyId, companyId)));
-    if (!employee) throw new Error('Employee not found');
+    if (!employee) throw new PayrollReportNotFound('Employee not found');
 
     // Fetch company
     const company = await storage.getCompany(companyId);
-    if (!company) throw new Error('Company not found');
+    if (!company) throw new PayrollReportNotFound('Company not found');
 
     // Fetch payroll run: explicit runId wins, otherwise period overlap
     let run;
@@ -147,7 +149,7 @@ export class ReportService {
           eq(payrollRuns.id, runId),
           eq(payrollRuns.companyId, company.id)
         ));
-      if (!run) throw new Error('Payroll run not found');
+      if (!run) throw new PayrollReportNotFound('Payroll run not found');
     } else {
       const monthStart = `${period}-01`;
       const monthEnd = monthEndIso(monthStart);
@@ -159,7 +161,7 @@ export class ReportService {
           gte(payrollRuns.periodEnd, monthStart)
         ))
         .orderBy(desc(payrollRuns.createdAt));
-      if (!run) throw new Error(`No payroll run found for period ${period}`);
+      if (!run) throw new PayrollReportNotFound(`No payroll run found for period ${period}`);
     }
 
     // Fetch run employee
@@ -170,7 +172,7 @@ export class ReportService {
         eq(payrollRunEmployees.employeeId, employee.id)
       ));
 
-    if (!runEmployee) throw new Error('No payroll data found for this employee in the given period');
+    if (!runEmployee) throw new PayrollReportNotFound('No payroll data found for this employee in the given period');
 
     // Fetch audit record if available
     const audits = await storage.listPayrollAudits(runEmployee.id);

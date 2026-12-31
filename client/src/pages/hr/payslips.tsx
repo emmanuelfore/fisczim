@@ -107,7 +107,8 @@ export default function HRPayslips() {
 
   const { run, payslips } = data;
   const matched=payslips.filter((r:any)=>[r.employee.employeeNumber,r.employee.firstName,r.employee.lastName].join(" ").toLowerCase().includes(slipSearch.trim().toLowerCase()));
-  const batch=payslips.filter((p:any)=>selected.includes(p.runData.id));
+  const selectedSet=new Set(selected);
+  const batch=payslips.filter((p:any)=>selectedSet.has(p.runData.id));
 
   const jurisdiction = jurisdictionForCountry(company?.country);
   const levies = (ruleCode: string) => jurisdictionLevies(jurisdiction, ruleCode);
@@ -394,9 +395,9 @@ td,th{padding:4px 6px}.net-pay{font-size:16px;padding:8px;margin:6px 0}
       <div className="space-y-6">
         <EmployerHeader companyId={companyId}/>
         {run.currency==="SPLIT" && <div className="rounded-xl border p-4 font-semibold">Net payments · USD {payslips.reduce((a:number,p:any)=>a+cents(p.runData.netSalaryUsd),0)/100} · ZiG {payslips.reduce((a:number,p:any)=>a+cents(p.runData.netSalaryZig),0)/100} · 1 USD = {num(run.exchangeRate)} ZiG</div>}
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
           <Link href="/hr/payroll">
-            <Button variant="outline" size="icon" className="h-9 w-9">
+            <Button aria-label="Back to payroll" variant="outline" size="icon" className="h-9 w-9">
               <ArrowLeft className="h-4 w-4" />
             </Button>
           </Link>
@@ -408,7 +409,7 @@ td,th{padding:4px 6px}.net-pay{font-size:16px;padding:8px;margin:6px 0}
               Period: {format(new Date(run.periodStart), 'MMM d, yyyy')} - {format(new Date(run.periodEnd), 'MMM d, yyyy')}
             </p>
           </div>
-<div className="ml-auto flex flex-wrap items-center gap-2">
+<div className="w-full lg:w-auto lg:ml-auto flex flex-wrap items-center gap-2">
 {batch.length>0&&<Button variant="outline" onClick={()=>printHtml(batch.map(buildPayslipHtml).join(""),"Selected payslips")}>Print selected ({batch.length})</Button>}
             <Button
               variant="outline"
@@ -523,14 +524,15 @@ Print all ({payslips.length})
             {!!batch.length&&<button type="button" onClick={()=>select([])}>Clear selection</button>}
           </div>
           {!matched.length&&<p role="status" className="px-4 pb-3">No payslips match your search.</p>}
-          <PagedRows items={matched}>{shown=>(
+          <PagedRows items={matched}>{shown=>(<>
+{shown.length>0&&<label className="flex items-center gap-2 px-4 py-3 text-sm cursor-pointer"><input className="size-5 accent-purple-800" type="checkbox" aria-label="Select payslips on this page" title="Select this page" checked={shown.length>0&&shown.every((r:any)=>selectedSet.has(r.runData.id))} onChange={e=>{
+ const ids=shown.map((r:any)=>r.runData.id);
+ select(e.target.checked?Array.from(new Set([...selected,...ids])):selected.filter(id=>!ids.includes(id)));
+}}/> Select this page ({shown.length})</label>}
 <Table>
               <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
                 <TableRow>
-<TableHead><input type="checkbox" aria-label="Select payslips on this page" title="Select this page" checked={shown.length>0&&shown.every((r:any)=>selected.includes(r.runData.id))} onChange={e=>{
- const ids=shown.map((r:any)=>r.runData.id);
- select(e.target.checked?Array.from(new Set([...selected,...ids])):selected.filter(id=>!ids.includes(id)));
-}}/> Page</TableHead>
+<TableHead>Select</TableHead>
                   <TableHead>Employee</TableHead>
                   <TableHead>Staff number</TableHead>
                   <TableHead className="text-right">Gross Pay</TableHead>
@@ -547,7 +549,7 @@ Print all ({payslips.length})
                       className={`cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-900/50 ${expandedId === p.runData.id ? 'bg-blue-50/30 dark:bg-blue-900/10' : ''}`}
                       onClick={() => setExpandedId(expandedId === p.runData.id ? null : p.runData.id)}
                     >
-<TableCell><input type="checkbox" aria-label={"Select payslip for "+p.employee.firstName+" "+p.employee.lastName} checked={selected.includes(p.runData.id)} onClick={e=>e.stopPropagation()} onChange={e=>select(e.target.checked?[...selected,p.runData.id]:selected.filter(id=>id!==p.runData.id))}/>
+<TableCell><input type="checkbox" aria-label={"Select payslip for "+p.employee.firstName+" "+p.employee.lastName} checked={selectedSet.has(p.runData.id)} onClick={e=>e.stopPropagation()} onChange={e=>select(e.target.checked?[...selected,p.runData.id]:selected.filter(id=>id!==p.runData.id))}/>
                         {expandedId === p.runData.id ? (
                           <ChevronDown className="h-4 w-4 text-slate-500" />
                         ) : (
@@ -573,7 +575,7 @@ Print all ({payslips.length})
                         {run.currency==="SPLIT"?<><div>USD {num(p.runData.netSalaryUsd).toFixed(2)}</div><div>ZiG {num(p.runData.netSalaryZig).toFixed(2)}</div></>:runMoney(p.runData.netSalary)}
                       </TableCell>
                       <TableCell className="text-right pr-6" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1">
+                        <div className="flex flex-wrap items-center justify-end gap-1">
                           <Button 
                             variant="ghost" 
                             size="sm" 
@@ -733,7 +735,7 @@ Print all ({payslips.length})
                   </>
                 ))}
               </TableBody>
-            </Table>
+            </Table></>
           )}</PagedRows>
           </div>
         </Card>

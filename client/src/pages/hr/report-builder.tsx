@@ -473,8 +473,8 @@ export default function PayrollReportBuilder({
             <div
               className={
                 fixed
-                  ? "grid gap-4 md:grid-cols-2"
-                  : "grid gap-4 md:grid-cols-3"
+                  ? "grid min-w-0 grid-cols-1 gap-4 [&>div]:min-w-0 md:grid-cols-2"
+                  : "grid min-w-0 grid-cols-1 gap-4 [&>div]:min-w-0 md:grid-cols-3"
               }
             >
               <div>
@@ -488,8 +488,8 @@ export default function PayrollReportBuilder({
                     clear();
                   }}
                 >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Choose a pay run" />
+                  <SelectTrigger className="min-w-0 h-auto min-h-10 text-left whitespace-normal max-w-full">
+                    <SelectValue className="min-w-0 whitespace-normal break-words" placeholder="Choose a pay run" />
                   </SelectTrigger>
                   <SelectContent>
                     {runs.map((r: any) => (

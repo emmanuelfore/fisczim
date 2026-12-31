@@ -1,3 +1,4 @@
+import { isHrOnly } from "@/lib/product-scope";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -47,11 +48,12 @@ function Header({ value }: { value: Employer }) {
 }
 export function EmployerHeader({ companyId }: { companyId?: number | null }) {
   const { data, isError } = useEmployer(companyId);
-  return data?.employer ? (
+  const header = data?.employer ? (
     <Header value={data.employer} />
   ) : isError || data ? (
     <p role="alert">Employer information unavailable</p>
   ) : null;
+  return isHrOnly ? <div className="hidden print:block">{header}</div> : header;
 }
 export function EmployerSetup({ companyId }: { companyId: number }) {
   const { data, isError } = useEmployer(companyId);

@@ -555,47 +555,11 @@ function WorkspaceShell({
 
   const hrOnlyNavItems: NavItem[] = [
     { icon: Briefcase, label: "Overview", href: "/hr" },
-    {
-      icon: FileSpreadsheet,
-      label: "Payroll",
-      children: [
-        { icon: FileSpreadsheet, label: "Payroll Processing", href: "/hr/payroll" },
-
-      ],
-    },
-    { icon: Users, label: "Staff", href: "/hr/employees" },
-    ...(isHrOnly ? [{icon:Users,label:"Employee records",href:"/hr/people"}] : []),
-    { icon: ClipboardCheck, label: "Staff registration", href: "/hr/employees/registration" },
-    { icon: Settings, label: "Settings", href: "/hr/settings" },
-    {
-      icon: Users,
-      label: "People",
-      children: [
-        { icon: Target, label: "Positions & Vacancies", href: "/hr/positions" },
-        { icon: CalendarDays, label: "Leave", href: "/hr/leave" },
-        { icon: CreditCard, label: "Loans & Advances", href: "/hr/loans" },
-        { icon: ClipboardCheck, label: "Procedures & Sign-offs", href: "/hr/sop" },
-      ],
-    },
-    { icon: BarChart3, label: "Reports", children: [
-      { icon: FileSpreadsheet, label: "Salary register", href: "/hr/reports" },
-      { icon: FileSpreadsheet, label: "Net pay schedule", href: "/hr/reports/net" },
-      { icon: FileSpreadsheet, label: "Deductions register", href: "/hr/reports/deductions" },
-      { icon: FileSpreadsheet, label: "Tax analysis", href: "/hr/reports/tax" },
-      { icon: FileSpreadsheet, label: "Employer cost", href: "/hr/reports/cost" },
-      { icon: FileSpreadsheet, label: "Year-to-date summary", href: "/hr/reports/ytd" },
-      { icon: FileSpreadsheet, label: "NSSA contributions", href: "/hr/reports/nssa" },
-      { icon: FileSpreadsheet, label: "Employee registration gaps", href: "/hr/reports/registrations" },
-      { icon: FileText, label: "P2 monthly return", href: "/hr/reports/p2" },
-      { icon: FileText, label: "ITF16 annual return", href: "/hr/reports/itf16" },
-      { icon: FileText, label: "P6 certificates", href: "/hr/reports/p6" },
-      { icon: FileText, label: "ZIMDEF and standards levy", href: "/hr/reports/zimdef" },
-      { icon: FileSpreadsheet, label: "Remittances", href: "/hr/reports/remittances" },
-      { icon: FileSpreadsheet, label: "Report builder", href: "/hr/reports/builder" },
-    ] },
-    { icon: Settings, label: "Payroll Setup", href: "/hr/setup" },
-    { icon: UserCog, label: "User Management", href: "/team-settings" },
-    ...(can("payroll.approve") ? [{ icon: ClipboardCheck, label: "Activity & Support", href: "/hr/operations" }] : []),
+    { icon: Users, label: "People", href: "/hr/employees" },
+    { icon: FileSpreadsheet, label: "Payroll", href: "/hr/payroll" },
+    { icon: FileText, label: "Filings", href: "/hr/reports/p2" },
+    { icon: BarChart3, label: "Reports", href: "/hr/reports" },
+    { icon: Settings, label: "Settings", href: "/hr/setup" },
   ];
 
   const allNavItems: NavItem[] = isHrOnly

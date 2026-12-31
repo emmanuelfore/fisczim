@@ -73,13 +73,32 @@ export default function HRDashboard() {
             <p className="text-muted-foreground">See your people, latest pay run and actions that need attention.</p>
           </div>
         )}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button variant="outline" size="sm" onClick={() => setOffboardOpen(true)}>
-            Termination / Final Pay Calculator
-          </Button>
-          <Link href="/hr/reports/p6">
-            <Button variant="outline" size="sm">P6 Certificates</Button>
-          </Link>
+        {/* Overview Action Center: Next Payday + Zimbabwe Statutory Deadlines */}
+        <div className="flex flex-col gap-3 rounded-xl border border-purple-200/80 bg-gradient-to-r from-[#f8f6ff] to-white p-4 shadow-xs dark:border-purple-900/40 dark:from-[#6545df]/10 dark:to-slate-950 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <span className="font-semibold text-sm text-slate-900 dark:text-white mr-1">
+              Statutory Deadlines:
+            </span>
+            <Link href="/hr/reports/p2" className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800 hover:bg-emerald-100">
+              ZIMRA P2 &amp; NSSA · Due 10th →
+            </Link>
+            <Link href="/hr/reports/zimdef" className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 font-medium text-amber-800 hover:bg-amber-100">
+              ZIMDEF (1%) · Due 15th →
+            </Link>
+            <Link href="/hr/reports/p6" className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-50">
+              P6 Certificates
+            </Link>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => setOffboardOpen(true)}>
+              Final Pay Calculator
+            </Button>
+            <Link href="/hr/payroll">
+              <Button size="sm" className="bg-[#6545df] hover:bg-[#5436c8] text-white">
+                {latest && ["DRAFT", "REVIEW"].includes(latest.status) ? "Continue Pay Run →" : "Run Payroll →"}
+              </Button>
+            </Link>
+          </div>
         </div>
         {!isLoading && !data?.latestRun && (() => {
           const hasEmployees = Number(data?.totalEmployees ?? 0) > 0;

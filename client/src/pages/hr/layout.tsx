@@ -12,147 +12,262 @@ import {
   FileBarChart2,
   Landmark,
   ClipboardCheck,
+  FileText,
+  ShieldCheck,
 } from "lucide-react";
 import { Layout } from "@/components/layout";
 import { cn } from "@/lib/utils";
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem, SelectGroup, SelectLabel } from "@/components/ui/select";
-import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  SelectGroup,
+  SelectLabel,
+} from "@/components/ui/select";
 
-const hrNavigation = [
-  { name: "Home", href: "/hr", icon: PieChart },
-  { name: "Employees", href: "/hr/employees", icon: Users },
-  { name: "Positions & Vacancies", href: "/hr/positions", icon: Briefcase },
-  { name: "Pay Runs", href: "/hr/payroll", icon: FileSpreadsheet },
-  { name: "Leave", href: "/hr/leave", icon: CalendarCheck },
-  { name: "Loans & Advances", href: "/hr/loans", icon: Banknote },
-  { name: "Procedures & Sign-offs", href: "/hr/sop", icon: ClipboardCheck },
+type PillarId = "overview" | "people" | "payroll" | "filings" | "reports" | "settings";
+type TabItem = { name: string; href: string; icon: any };
+
+const PILLARS: { id: PillarId; name: string; href: string; icon: any }[] = [
+  { id: "overview", name: "Overview", href: "/hr", icon: PieChart },
+  { id: "people", name: "People", href: "/hr/employees", icon: Users },
+  { id: "payroll", name: "Payroll", href: "/hr/payroll", icon: FileSpreadsheet },
+  { id: "filings", name: "Filings", href: "/hr/reports/p2", icon: Landmark },
+  { id: "reports", name: "Reports", href: "/hr/reports", icon: FileBarChart2 },
+  { id: "settings", name: "Settings", href: "/hr/setup", icon: Settings },
 ];
 
-const hrSetupNav = [
-  { name: "Settings", href: "/hr/setup", icon: Settings },
-  { name: "Users & Roles", href: "/team-settings", icon: UserCog },
-  { name: "Activity & Support", href: "/hr/operations", icon: ClipboardCheck },
-];
+const SUB_TABS: Record<PillarId, TabItem[]> = {
+  overview: [],
+  people: [
+    { name: "Directory", href: "/hr/employees", icon: Users },
+    { name: "Leave", href: "/hr/leave", icon: CalendarCheck },
+    { name: "Loans & Advances", href: "/hr/loans", icon: Banknote },
+    { name: "Positions & Grades", href: "/hr/positions", icon: Briefcase },
+    { name: "Registration Gaps", href: "/hr/reports/registrations", icon: ShieldCheck },
+  ],
+  payroll: [
+    { name: "Pay Runs", href: "/hr/payroll", icon: FileSpreadsheet },
+    { name: "Remittances", href: "/hr/reports/remittances", icon: Landmark },
+  ],
+  filings: [
+    { name: "P2 Monthly", href: "/hr/reports/p2", icon: FileText },
+    { name: "NSSA P4A", href: "/hr/reports/nssa", icon: Landmark },
+    { name: "ZIMDEF", href: "/hr/reports/zimdef", icon: FileText },
+    { name: "ITF16 Annual", href: "/hr/reports/itf16", icon: FileText },
+    { name: "P6 Certificates", href: "/hr/reports/p6", icon: FileText },
+    { name: "Remittances", href: "/hr/reports/remittances", icon: Landmark },
+    { name: "Registration Gaps", href: "/hr/reports/registrations", icon: ShieldCheck },
+  ],
+  reports: [
+    { name: "Salary Register", href: "/hr/reports", icon: FileSpreadsheet },
+    { name: "Net Pay", href: "/hr/reports/net", icon: FileSpreadsheet },
+    { name: "Deductions", href: "/hr/reports/deductions", icon: FileSpreadsheet },
+    { name: "Tax Analysis", href: "/hr/reports/tax", icon: FileSpreadsheet },
+    { name: "Employer Cost", href: "/hr/reports/cost", icon: FileSpreadsheet },
+    { name: "YTD Summary", href: "/hr/reports/ytd", icon: FileSpreadsheet },
+    { name: "Report Builder", href: "/hr/reports/builder", icon: FileBarChart2 },
+  ],
+  settings: [
+    { name: "Payroll Setup", href: "/hr/setup", icon: Settings },
+    { name: "Employer Profile", href: "/hr/settings", icon: Briefcase },
+    { name: "Procedures & Sign-offs", href: "/hr/sop", icon: ClipboardCheck },
+    { name: "Users & Roles", href: "/team-settings", icon: UserCog },
+    { name: "Activity & Support", href: "/hr/operations", icon: ClipboardCheck },
+  ],
+};
+
+function resolvePillar(pathname: string): PillarId {
+  const path = pathname.split("?")[0];
+  if (path === "/hr" || path === "/hr/") return "overview";
+  if (
+    path.startsWith("/hr/employees") ||
+    path.startsWith("/hr/people") ||
+    path.startsWith("/hr/leave") ||
+    path.startsWith("/hr/loans") ||
+    path.startsWith("/hr/positions")
+  ) {
+    return "people";
+  }
+  if (path.startsWith("/hr/payroll")) return "payroll";
+  if (
+    path === "/hr/reports/p2" ||
+    path === "/hr/reports/nssa" ||
+    path === "/hr/reports/zimdef" ||
+    path === "/hr/reports/itf16" ||
+    path === "/hr/reports/p6" ||
+    path === "/hr/reports/zimra" ||
+    path === "/hr/reports/remittances" ||
+    path === "/hr/reports/registrations"
+  ) {
+    return "filings";
+  }
+  if (path.startsWith("/hr/reports")) return "reports";
+  if (
+    path.startsWith("/hr/setup") ||
+    path.startsWith("/hr/settings") ||
+    path.startsWith("/hr/sop") ||
+    path.startsWith("/hr/operations") ||
+    path.startsWith("/team-settings")
+  ) {
+    return "settings";
+  }
+  return "overview";
+}
+
+function SubTabBar({ pillar, location }: { pillar: PillarId; location: string }) {
+  const tabs = SUB_TABS[pillar];
+  if (!tabs.length) return null;
+  const cleanLoc = location.split("?")[0];
+  const normalizedLoc = cleanLoc === "/hr/reports/zimra" ? "/hr/reports/p2" : cleanLoc;
+  return (
+    <nav
+      aria-label={`${pillar} sections`}
+      className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 shadow-sm dark:border-slate-800 dark:bg-slate-950"
+    >
+      {tabs.map((tab) => {
+        const active =
+          normalizedLoc === tab.href ||
+          (tab.href !== "/hr/reports" && tab.href !== "/hr/payroll" && normalizedLoc.startsWith(tab.href + "/")) ||
+          (tab.href === "/hr/payroll" && normalizedLoc.startsWith("/hr/payroll"));
+        const Icon = tab.icon;
+        return (
+          <Link
+            key={tab.href}
+            href={tab.href}
+            aria-current={active ? "page" : undefined}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+              active
+                ? "bg-[#6545df] text-white shadow-xs"
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800",
+            )}
+          >
+            <Icon className="h-3.5 w-3.5 shrink-0" />
+            <span>{tab.name}</span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
 
 export function HRLayout({ children }: { children: React.ReactNode }) {
   const [location, setLocation] = useLocation();
-  const fa = useFiscalAuthority();
-  const hrReportsNav = [
-    { name: "All Payroll Reports", href: "/hr/reports", icon: FileSpreadsheet },
-    { name: `${fa.authorityShortName} Compliance`, href: "/hr/reports/zimra", icon: FileBarChart2 },
-    { name: "Statutory Remittances", href: "/hr/reports/remittances", icon: Landmark },
-    { name: "Registration Gaps", href: "/hr/reports/registrations", icon: Users },
-    { name: "Report Builder", href: "/hr/reports/builder", icon: FileBarChart2 },
-  ];
+  const activePillar = resolvePillar(location);
 
   if (isHrOnly) {
-    if (!location.startsWith("/hr/reports")) return <Layout headerSubtitle="HR & Payroll">{children}</Layout>;
-    const groups = [
-      { title: "Payroll", items: [{ name: "Salary register", href: "/hr/reports", icon: FileSpreadsheet }, { name: "Net pay schedule", href: "/hr/reports/net", icon: FileSpreadsheet }, { name: "Deductions register", href: "/hr/reports/deductions", icon: FileSpreadsheet }, { name: "Tax analysis", href: "/hr/reports/tax", icon: FileSpreadsheet }, { name: "Employer cost", href: "/hr/reports/cost", icon: FileSpreadsheet }, { name: "Year-to-date summary", href: "/hr/reports/ytd", icon: FileSpreadsheet }] },
-      { title: "Compliance", items: [{ name: "NSSA contributions", href: "/hr/reports/nssa", icon: Landmark }, { name: "Employee registration gaps", href: "/hr/reports/registrations", icon: Landmark }, { name: "P2 monthly return", href: "/hr/reports/p2", icon: Landmark }, { name: "ITF16 annual return", href: "/hr/reports/itf16", icon: Landmark }, { name: "P6 certificates", href: "/hr/reports/p6", icon: Landmark }, { name: "ZIMDEF and standards levy", href: "/hr/reports/zimdef", icon: Landmark }, { name: "Remittances", href: "/hr/reports/remittances", icon: Landmark }] },
-      { title: "Custom", items: [{ name: "Report builder", href: "/hr/reports/builder", icon: FileBarChart2 }] },
-    ];
-    const currentReport = location === "/hr/reports/zimra" ? "/hr/reports/p2" : location;
-    const activeGroup = groups.find(group => group.items.some(item => item.href === currentReport)) ?? groups[0];
-    return <Layout headerSubtitle="HR & Payroll"><div className="space-y-5">
-      <div className="sm:hidden"><label className="mb-1 block text-sm font-medium">Reports area</label><Select value={currentReport} onValueChange={setLocation}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{groups.map(group => <SelectGroup key={group.title}><SelectLabel>{group.title}</SelectLabel>{group.items.map(item => <SelectItem key={item.href} value={item.href}>{item.name}</SelectItem>)}</SelectGroup>)}</SelectContent></Select></div>
-      <nav aria-label="Payroll reports sections" className="hidden overflow-hidden rounded-2xl border bg-white shadow-sm dark:bg-slate-950 sm:block">
-        <div className="flex gap-2 overflow-x-auto border-b px-3 py-2 sm:px-5">{groups.map(group => <Link key={group.title} href={group.items[0].href} className={cn("inline-flex min-h-11 items-center rounded-xl px-4 py-2.5 text-sm font-semibold", group === activeGroup ? "bg-[#6545df] text-white" : "text-muted-foreground hover:bg-slate-50")}>{group.title}</Link>)}</div>
-        <div className="flex flex-wrap gap-2 px-3 py-3 sm:px-5">{activeGroup.items.map(item => <Link key={item.href} href={item.href} aria-current={item.href === currentReport ? "page" : undefined} className={cn("inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold", item.href === currentReport ? "bg-[#f3f0ff] text-[#6545df]" : "text-muted-foreground hover:bg-slate-50")}><item.icon className="h-4 w-4" />{item.name}</Link>)}</div>
-      </nav>
-      <main className="min-w-0">{children}</main>
-    </div></Layout>;
-  }
-
-  function NavItem({ item }: { item: { name: string; href: string; icon: any } }) {
-    const isActive = location === item.href || (item.href !== "/hr" && location.startsWith(item.href + "/"));
     return (
-      <Link href={item.href}>
-        <a className={cn(
-          "flex items-center gap-2.5 rounded-lg px-3 py-2 text-base font-medium transition-all duration-200 group relative",
-          isActive
-            ? "bg-blue-50/60 text-blue-700 dark:bg-blue-900/20 dark:text-blue-400 shadow-sm ring-1 ring-blue-500/10"
-            : "text-muted-foreground hover:bg-slate-100 hover:text-foreground dark:hover:bg-slate-800"
-        )}>
-          {isActive && <div className="absolute left-0 top-0 bottom-0 w-1 bg-blue-600 rounded-r-full" />}
-          <item.icon className={cn("h-4 w-4 shrink-0", isActive ? "text-blue-600 dark:text-blue-400" : "text-muted-foreground")} />
-          {item.name}
-        </a>
-      </Link>
+      <Layout headerSubtitle="HR & Payroll">
+        <div className="space-y-4">
+          <SubTabBar pillar={activePillar} location={location} />
+          <main className="min-w-0">{children}</main>
+        </div>
+      </Layout>
     );
   }
-
 
   return (
     <Layout>
       <div className="hr-dashboard relative flex flex-col md:flex-row gap-6 min-h-[calc(100vh-8rem)]">
-        <img src="/logo.svg" alt="FiscalStack" className="hr-dashboard-logo absolute right-6 top-2 hidden sm:block h-8 w-auto object-contain" />
         {/* Sidebar */}
-        <aside className="hr-product-sidebar w-full md:w-56 shrink-0">
-          <div className="hidden md:flex h-14 items-center px-3 mb-3">
-            <img src="/logo.svg" alt="FiscalStack" className="h-9 w-auto object-contain" />
-          </div>
+        <aside className="hr-product-sidebar w-full md:w-52 shrink-0">
           {/* Mobile Navigation */}
-          <div className="md:hidden sticky top-4 z-10 mb-4 bg-white/80 backdrop-blur-md rounded-2xl p-4 shadow-sm border border-slate-200">
-            <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 py-1 mb-2">HR Menu</h4>
-            <Select 
-              value={[...hrNavigation, ...hrSetupNav, ...hrReportsNav].find(item => location === item.href || (item.href !== "/hr" && location.startsWith(item.href + "/")))?.href || "/hr"} 
+          <div className="md:hidden sticky top-4 z-10 mb-4 bg-white/90 backdrop-blur-md rounded-2xl p-3.5 shadow-sm border border-slate-200 dark:bg-slate-950/90 dark:border-slate-800">
+            <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1 mb-1.5">
+              HR &amp; Payroll
+            </h4>
+            <Select
+              value={PILLARS.find((p) => p.id === activePillar)?.href || "/hr"}
               onValueChange={(href) => setLocation(href)}
             >
-              <SelectTrigger className="w-full h-12 bg-slate-50 border border-slate-200 rounded-xl px-4 font-semibold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500">
-                <SelectValue placeholder="Select section" />
+              <SelectTrigger className="w-full h-11 bg-slate-50 border border-slate-200 rounded-xl px-3.5 font-semibold text-slate-700">
+                <SelectValue placeholder="Select workspace" />
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  <SelectLabel>Main</SelectLabel>
-                  {hrNavigation.map(item => <SelectItem key={item.name} value={item.href}>{item.name}</SelectItem>)}
-                </SelectGroup>
-                <SelectGroup>
-                  <SelectLabel>Setup</SelectLabel>
-                  {hrSetupNav.map(item => <SelectItem key={item.name} value={item.href}>{item.name}</SelectItem>)}
-                </SelectGroup>
-                <SelectGroup>
-                  <SelectLabel>Reports</SelectLabel>
-                  {hrReportsNav.map(item => <SelectItem key={item.name} value={item.href}>{item.name}</SelectItem>)}
+                  <SelectLabel>HR &amp; Payroll</SelectLabel>
+                  {PILLARS.map((item) => (
+                    <SelectItem key={item.id} value={item.href}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
                 </SelectGroup>
               </SelectContent>
             </Select>
           </div>
 
-          {/* Desktop Navigation */}
+          {/* Desktop 6-Pillar Sidebar */}
           <div className="hidden md:flex sticky top-6 flex-col gap-1">
             <div className="mb-3 px-3 py-2">
-              <h2 className="text-xl font-bold tracking-tight bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
+              <h2 className="text-lg font-bold tracking-tight text-[#6545df]">
                 HR &amp; Payroll
               </h2>
-              <p className="text-xs text-muted-foreground mt-0.5">Enterprise Management</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Zimbabwe Statutory Suite</p>
             </div>
 
-            <nav className="flex flex-col gap-0.5 px-1">
-              {hrNavigation.map(item => <NavItem key={item.name} item={item} />)}
+            <nav className="flex flex-col gap-1 px-1">
+              {PILLARS.slice(0, 5).map((item) => {
+                const isActive = activePillar === item.id;
+                const Icon = item.icon;
+                return (
+                  <Link key={item.id} href={item.href}>
+                    <a
+                      className={cn(
+                        "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-all relative",
+                        isActive
+                          ? "bg-[#f3f0ff] text-[#6545df] dark:bg-[#6545df]/20 dark:text-[#b4a0ff] font-semibold"
+                          : "text-muted-foreground hover:bg-slate-100 hover:text-foreground dark:hover:bg-slate-800",
+                      )}
+                    >
+                      {isActive && (
+                        <div className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-[#6545df] rounded-r-full" />
+                      )}
+                      <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-[#6545df]" : "text-muted-foreground")} />
+                      {item.name}
+                    </a>
+                  </Link>
+                );
+              })}
             </nav>
 
-            <div className="mt-3 px-3">
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 px-2">Setup</p>
-              <nav className="flex flex-col gap-0.5">
-                {hrSetupNav.map(item => <NavItem key={item.name} item={item} />)}
-              </nav>
+            <div className="mt-4 pt-3 border-t border-slate-200 dark:border-slate-800 px-1">
+              {(() => {
+                const item = PILLARS[5];
+                const isActive = activePillar === item.id;
+                const Icon = item.icon;
+                return (
+                  <Link href={item.href}>
+                    <a
+                      className={cn(
+                        "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-all relative",
+                        isActive
+                          ? "bg-[#f3f0ff] text-[#6545df] dark:bg-[#6545df]/20 dark:text-[#b4a0ff] font-semibold"
+                          : "text-muted-foreground hover:bg-slate-100 hover:text-foreground dark:hover:bg-slate-800",
+                      )}
+                    >
+                      {isActive && (
+                        <div className="absolute left-0 top-1.5 bottom-1.5 w-1 bg-[#6545df] rounded-r-full" />
+                      )}
+                      <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-[#6545df]" : "text-muted-foreground")} />
+                      {item.name}
+                    </a>
+                  </Link>
+                );
+              })()}
             </div>
-
-            <div className="mt-3 px-3">
-              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1.5 px-2">Reports</p>
-              <nav className="flex flex-col gap-0.5">
-                {hrReportsNav.map(item => <NavItem key={item.name} item={item} />)}
-              </nav>
-            </div>
-
           </div>
         </aside>
 
-        {/* Main */}
-        <main className="flex-1 min-w-0 bg-white/50 dark:bg-slate-950/50 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm backdrop-blur-xl">
-          <div className="p-6 md:p-8">{children}</div>
-        </main>
+        {/* Main Workspace with Contextual Sub-Tabs */}
+        <div className="flex-1 min-w-0 space-y-4">
+          <SubTabBar pillar={activePillar} location={location} />
+          <main className="bg-white/70 dark:bg-slate-950/70 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div className="p-5 md:p-7">{children}</div>
+          </main>
+        </div>
       </div>
     </Layout>
   );

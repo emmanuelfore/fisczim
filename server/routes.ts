@@ -233,6 +233,7 @@ import { resolveProductScope } from "@shared/product-scope";
 import { isQuotationDocument } from "@shared/quotation-document";
 import { allocateOrderDiscount, linesWithOrderDiscount } from "@shared/order-discount";
 import { currentVatRate, standardVatRate } from "@shared/vat-rate";
+import { NON_OPERATIONAL, isNonOperational, statusOnReturn } from "@shared/client-status";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -16553,6 +16554,34 @@ export async function registerRoutes(
       res.json({ message: "Subscription activated manually", subscription });
     } catch (error: any) {
       res.status(500).json({ message: error.message });
+    }
+  });
+
+  // A client that has left: kept with all its records, but no longer worked on every night.
+  app.patch("/api/admin/companies/:companyId/operational", requireSuperAdmin, async (req, res) => {
+    try {
+      const companyId = Number(req.params.companyId);
+      const parsed = z.object({ operational: z.boolean() }).safeParse(req.body);
+      if (!Number.isInteger(companyId) || !parsed.success) {
+        return res.status(400).json({ message: "Say whether the client is operational" });
+      }
+      const company = await storage.getCompany(companyId);
+      if (!company) return res.status(404).json({ message: "Company not found" });
+
+      const { operational } = parsed.data;
+      if (operational === isNonOperational(company)) {
+        const subscriptionStatus = operational ? statusOnReturn(company.subscriptionEndDate) : NON_OPERATIONAL;
+        await storage.updateCompany(companyId, { subscriptionStatus });
+        await logAction(companyId, req.user!.id, "UPDATE_COMPANY_SETTINGS", "Company", String(companyId), {
+          action: operational ? "marked_operational" : "marked_non_operational",
+          from: company.subscriptionStatus,
+          to: subscriptionStatus,
+        });
+      }
+      res.json({ id: companyId, operational });
+    } catch (error: any) {
+      console.error("Update client status error:", error);
+      res.status(500).json({ message: "Failed to update the client status" });
     }
   });
 

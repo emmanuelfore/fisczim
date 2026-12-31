@@ -20,7 +20,7 @@ if (enabled) process.env.DATABASE_URL = testUrl;
 vi.mock("../auth.js", () => ({
   setupAuth: (app: any) => app.use((req: any, _res: any, next: any) => {
     const id = req.headers["x-test-user"];
-    req.user = id ? { id, email: `${id}@example.test`, isSuperAdmin: false } : undefined;
+    req.user = id ? { id, email: `${id}@example.test`, isSuperAdmin: req.headers["x-test-super"] === "yes" } : undefined;
     req.isAuthenticated = () => !!id;
     next();
   }),
@@ -132,6 +132,32 @@ describe.skipIf(!enabled)("company integrity on a real database", () => {
       expect(after.name).toBe("Shared rule");
       await db.delete(schema.payrollStatutoryRules).where(eq(schema.payrollStatutoryRules.ruleCode, `T${suffix}`));
     });
+  });
+
+  test("only a super admin marks a client as non-operational, and it can be undone", async () => {
+    const path = `/api/admin/companies/${company.id}/operational`;
+    const superAdmin = { "X-Test-Super": "yes" };
+    const status = async () => (await storage.getCompany(company.id)).subscriptionStatus;
+    const before = await status();
+    expect((await call(owner, "PATCH", path, { operational: false })).status).toBe(403);
+    await call(owner, "PATCH", at(""), { subscriptionStatus: "non_operational" });
+    expect(await status()).toBe(before);
+
+    expect((await call(owner, "PATCH", path, {}, superAdmin)).status).toBe(400);
+    expect((await call(owner, "PATCH", "/api/admin/companies/999999999/operational", { operational: false }, superAdmin)).status).toBe(404);
+
+    expect((await call(owner, "PATCH", path, { operational: false }, superAdmin)).status).toBe(200);
+    expect(await status()).toBe("non_operational");
+    const listed = await call(owner, "GET", "/api/companies?view=summary");
+    expect(listed.body.find((c: any) => c.id === company.id).subscriptionStatus).toBe("non_operational");
+
+    await storage.updateCompany(company.id, { subscriptionEndDate: new Date(Date.now() + 86_400_000) });
+    expect((await call(owner, "PATCH", path, { operational: true }, superAdmin)).status).toBe(200);
+    expect(await status()).toBe("active");
+    await storage.updateCompany(company.id, { subscriptionEndDate: new Date(Date.now() - 86_400_000) });
+    await call(owner, "PATCH", path, { operational: false }, superAdmin);
+    await call(owner, "PATCH", path, { operational: true }, superAdmin);
+    expect(await status()).toBe("inactive");
   });
 
   describe("staff permissions", () => {

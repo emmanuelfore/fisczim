@@ -3,6 +3,7 @@ import { financeHref, financeSections, getFinanceSection, isFinancePageActive } 
 import { getWorkspacePage, workspaceSections, type WorkspaceSection } from "@/lib/workspace-navigation";
 import { useAuth } from "@/hooks/use-auth";
 import { useCompanies } from "@/hooks/use-companies";
+import { isNonOperational } from "@shared/client-status";
 import {
   LayoutDashboard,
   LayoutGrid,
@@ -231,6 +232,8 @@ function WorkspaceShell({
       filtered = companies.filter((c: any) => c.name.toLowerCase().includes(q));
     }
     return [...filtered].sort((a: any, b: any) => {
+      const gone = Number(isNonOperational(a)) - Number(isNonOperational(b));
+      if (gone) return gone;
       const dateA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
       const dateB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
       return dateA - dateB;
@@ -2037,6 +2040,11 @@ function WorkspaceShell({
                       </div>
                       <span className="truncate flex-1 font-medium font-display text-[14px]">
                         {company.name}
+                        {user?.isSuperAdmin && isNonOperational(company) && (
+                          <span className="block text-[10px] font-semibold text-slate-400">
+                            {t("Non-operational")}
+                          </span>
+                        )}
                       </span>
                       {selectedCompanyId === company.id && (
                         <div className="w-1.5 h-1.5 rounded-full bg-[var(--platform-cobalt,#2563EB)]" />

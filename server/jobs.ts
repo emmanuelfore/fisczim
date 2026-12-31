@@ -1,4 +1,5 @@
 import { storage } from "./storage.js";
+import { isNonOperational } from "../shared/client-status.js";
 import { type RecurringInvoice, type InsertJobLog } from "../shared/schema.js";
 import { addDays, addWeeks, addMonths, addYears } from "date-fns";
 import { ZimraDevice } from "./zimra.js";
@@ -271,6 +272,7 @@ export async function closeAllFiscalDays() {
             if (provider !== 'ZIMRA') return false;
             if (String((c as any).country || '').trim().toLowerCase() === 'lesotho') return false;
             if (/^archived\s+/i.test(String(c.name || '').trim())) return false;
+            if (isNonOperational(c)) return false;
             return Boolean(String(c.fdmsDeviceId || '').trim() && c.zimraPrivateKey && c.zimraCertificate);
         });
         

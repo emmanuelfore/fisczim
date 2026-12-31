@@ -415,6 +415,12 @@ describe.skipIf(!enabled)("till sales on a real database", () => {
     device.closeFailed = true;
     await new Promise((resolve) => setTimeout(resolve, 200));
     const { closeAllFiscalDays } = await import("../jobs.js");
+    // A client that has left is not worked on.
+    const { subscriptionStatus } = await storage.getCompany(company.id);
+    await storage.updateCompany(company.id, { subscriptionStatus: "non_operational" });
+    await closeAllFiscalDays();
+    expect(device.closed).toHaveLength(closed);
+    await storage.updateCompany(company.id, { subscriptionStatus });
     await closeAllFiscalDays();
     expect(device.closed).toHaveLength(closed + 1);
     expect(device.closed.at(-1).fiscalDayNo).toBe(day);

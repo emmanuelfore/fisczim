@@ -12,8 +12,10 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
+import { api } from "@shared/routes";
+import { isNonOperational } from "@shared/client-status";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
@@ -117,6 +119,26 @@ export default function SubscriptionPage() {
       });
     }
   };
+
+  const queryClient = useQueryClient();
+  const nonOperational = isNonOperational(activeCompany);
+  const operationalMutation = useMutation({
+    mutationFn: async (target: { id: number; name: string; operational: boolean }) => {
+      const res = await apiFetch(`/api/admin/companies/${target.id}/operational`, {
+        method: "PATCH",
+        body: JSON.stringify({ operational: target.operational }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.message || "Could not change the client status");
+    },
+    onSuccess: (_data, target) => {
+      queryClient.invalidateQueries({ queryKey: [api.companies.list.path] });
+      toast({
+        title: target.operational ? "Marked as operational" : "Marked as non-operational",
+        description: target.name,
+      });
+    },
+    onError: (err: Error) => toast({ title: "Error", description: err.message, variant: "destructive" }),
+  });
 
   const initiateMutation = useMutation({
     mutationFn: async () => {
@@ -440,6 +462,33 @@ export default function SubscriptionPage() {
               </div>
             </CardContent>
           </Card>
+
+          {user?.isSuperAdmin && activeCompany && (
+            <Card className="border-none shadow-sm bg-amber-50 border-amber-200">
+              <CardHeader>
+                <CardTitle className=" flex items-center gap-2 text-amber-900">
+                  <UserCog className="w-4 h-4" />
+                  Super Admin: Client Status
+                </CardTitle>
+                <CardDescription className="text-amber-800/70">
+                  {nonOperational
+                    ? `${activeCompany.name} is marked as non-operational. Its day is not closed automatically.`
+                    : `Mark ${activeCompany.name} as non-operational if they are no longer a client. Records are kept and their logins still work, but their day is no longer closed automatically.`}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button
+                  variant="outline"
+                  className="w-full bg-white border-amber-200 text-amber-900"
+                  onClick={() => operationalMutation.mutate({ id: activeCompany.id, name: activeCompany.name, operational: nonOperational })}
+                  disabled={operationalMutation.isPending}
+                >
+                  {operationalMutation.isPending && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
+                  {nonOperational ? "Mark as operational" : "Mark as non-operational"}
+                </Button>
+              </CardContent>
+            </Card>
+          )}
 
           {/* Super Admin Manual Activation */}
           {user?.isSuperAdmin && (

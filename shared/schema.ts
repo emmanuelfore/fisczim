@@ -132,7 +132,7 @@ export const companies = pgTable("companies", {
   allowNegativeStock: boolean("allow_negative_stock").default(false).notNull(),
 
   subscriptionEndDate: timestamp("subscription_end_date"),
-  subscriptionStatus: text("subscription_status").default("inactive"), // active, inactive, expired
+  subscriptionStatus: text("subscription_status").default("inactive"), // active, inactive, expired, non_operational
   registeredMacAddress: text("registered_mac_address"), // Physical device binding
   restaurantSettings: jsonb("restaurant_settings"), // Stores floor plan layout etc.
   pharmacySettings: jsonb("pharmacy_settings"), // { enabled: boolean, licenseNo: string, etc }
@@ -2036,6 +2036,7 @@ export const companyListColumns = {
   invoiceTerms: companies.invoiceTerms,
   lekukaGatewayUrl: companies.lekukaGatewayUrl,
   cfg1: companies.cfg1,
+  subscriptionStatus: companies.subscriptionStatus,
 };
 export type CompanyListEntry = Pick<Company, keyof typeof companyListColumns> & { role: string };
 export type InsertCompany = z.infer<typeof insertCompanySchema>;

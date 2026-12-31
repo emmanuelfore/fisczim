@@ -579,7 +579,7 @@ const IMPORT_TEMPLATES: Record<string, string[]> = {
   "pay-grades": ["code", "name", "currency", "payFrequency", "minSalary", "midpointSalary", "maxSalary", "effectiveFrom", "necSectorCode"],
   "earning-types": ["code", "name", "category", "taxTreatment", "taxablePercentage", "isPensionable", "isNssaApplicable", "isRecurring", "calculationMethod", "formula", "effectiveFrom"],
   "deduction-types": ["code", "name", "category", "timing", "contributionSide", "calculationMethod", "employeeRate", "employerRate", "maxAmount", "priorityOrder", "formula", "effectiveFrom"],
-  "recurring-items": ["employeeNumber", "type", "name", "amount", "isTaxable", "isTaxDeductible", "startDate", "endDate"],
+  "recurring-items": ["employeeNumber", "type", "name", "amount", "currency", "isTaxable", "isTaxDeductible", "startDate", "endDate"],
   "leave-balances": ["employeeNumber", "leaveType", "accruedDays", "usedDays", "pendingDays", "availableDays"],
   loans: ["employeeNumber", "principalAmount", "interestRate", "repaymentTermMonths", "monthlyRepaymentAmount", "status"],
 };
@@ -823,6 +823,12 @@ async function loadActiveElementRules(
   });
 }
 
+const itemCurrency = z.string().trim().regex(/^[A-Za-z]{3}$/).transform(creditCurrency);
+async function validateItemCurrency(companyId: number, currency: string) {
+  if (!(await payrollJurisdiction(companyId)).currencies.includes(currency))
+    throw new PayrollHttpError(422, "Select a supported payroll currency.");
+}
+
 function elementRuleValidationMessage(data: any): string | null {
   if (!["ALLOWANCE", "DEDUCTION"].includes(data.type)) {
     return "Type must be ALLOWANCE or DEDUCTION.";
@@ -838,6 +844,7 @@ function elementRuleValidationMessage(data: any): string | null {
     if (data.amount === null || data.amount === undefined || String(data.amount).trim() === "" || !Number.isFinite(amount) || amount < 0) {
       return "Enter a fixed amount of zero or more.";
     }
+    if (!data.currency) return "Choose a currency for this fixed amount.";
   } else {
     const rate = Number(data.percentageRate);
     if (data.percentageRate === null || data.percentageRate === undefined || String(data.percentageRate).trim() === "" || !Number.isFinite(rate) || rate <= 0 || rate > 100) {
@@ -3327,7 +3334,8 @@ router.post("/employees/:id/recurring-items", requirePayrollWrite, async (req, r
   const schema = z.object({
     type: z.enum(["ALLOWANCE", "DEDUCTION"]),
     name: z.string().trim().min(1),
-    amount: z.coerce.string(),
+    amount: z.coerce.number().finite().nonnegative().multipleOf(0.01).transform(String),
+    currency: itemCurrency,
     isTaxable: z.boolean().default(true),
     isTaxDeductible: z.boolean().default(false),
     startDate: z.string(),
@@ -3343,6 +3351,7 @@ router.post("/employees/:id/recurring-items", requirePayrollWrite, async (req, r
       .limit(1);
     if (!emp) return res.status(404).json({ message: "Employee not found" });
 
+    await validateItemCurrency(companyId, parsed.data.currency);
     const [item] = await db.insert(payrollRecurringItems)
       .values({ employeeId, ...parsed.data, isActive: true })
       .returning();
@@ -3354,7 +3363,7 @@ router.post("/employees/:id/recurring-items", requirePayrollWrite, async (req, r
         employeeId,
         recurringItemId: item.id,
         name: item.name,
-        amount: item.amount,
+        currency: item.currency, amount: item.amount,
         calculationType: "FIXED",
         isTaxable: item.isTaxable,
         effectiveFrom: item.startDate,
@@ -3368,7 +3377,7 @@ router.post("/employees/:id/recurring-items", requirePayrollWrite, async (req, r
         employeeId,
         recurringItemId: item.id,
         name: item.name,
-        amount: item.amount,
+        currency: item.currency, amount: item.amount,
         calculationType: "FIXED",
         isTaxDeductible: item.isTaxDeductible,
         effectiveFrom: item.startDate,
@@ -3381,7 +3390,7 @@ router.post("/employees/:id/recurring-items", requirePayrollWrite, async (req, r
     await auditPayroll(req, "PAYROLL_RECURRING_ITEM_CREATED", "payroll_recurring_items", item.id, {
       employeeId,
       type: item.type,
-      amount: item.amount,
+      currency: item.currency, amount: item.amount,
     });
     res.status(201).json(item);
   } catch (err: any) {
@@ -3394,7 +3403,8 @@ router.put("/recurring-items/:id", requirePayrollWrite, async (req, res) => {
   const companyId = getTargetCompanyId(req);
   const schema = z.object({
     name: z.string().trim().min(1).optional(),
-    amount: z.coerce.string().optional(),
+    amount: z.coerce.number().finite().nonnegative().multipleOf(0.01).transform(String).optional(),
+    currency: itemCurrency.optional(),
     isTaxable: z.boolean().optional(),
     isTaxDeductible: z.boolean().optional(),
     startDate: z.string().optional(),
@@ -3410,6 +3420,7 @@ router.put("/recurring-items/:id", requirePayrollWrite, async (req, res) => {
         employeeId: payrollRecurringItems.employeeId,
         type: payrollRecurringItems.type,
         name: payrollRecurringItems.name,
+        currency: payrollRecurringItems.currency,
         amount: payrollRecurringItems.amount,
         isTaxable: payrollRecurringItems.isTaxable,
         isTaxDeductible: payrollRecurringItems.isTaxDeductible,
@@ -3424,6 +3435,8 @@ router.put("/recurring-items/:id", requirePayrollWrite, async (req, res) => {
     if (!existing) return res.status(404).json({ message: "Recurring payroll item not found" });
 
     const merged = { ...existing, ...parsed.data };
+    if (merged.isActive && !merged.currency) return res.status(400).json({message:"Select a currency before activating this item."});
+    if (parsed.data.currency) await validateItemCurrency(companyId, parsed.data.currency);
     const [item] = await db.update(payrollRecurringItems)
       .set(parsed.data)
       .where(eq(payrollRecurringItems.id, id))
@@ -3434,7 +3447,7 @@ router.put("/recurring-items/:id", requirePayrollWrite, async (req, res) => {
     const today = new Date().toISOString().slice(0, 10);
     const effectiveFrom = parsed.data.startDate || today;
     const isClosing = parsed.data.isActive === false;
-    const contentChanged = parsed.data.amount != null || parsed.data.name != null || parsed.data.startDate != null ||
+    const contentChanged = parsed.data.currency != null || parsed.data.amount != null || parsed.data.name != null || parsed.data.startDate != null ||
       parsed.data.endDate != null || parsed.data.isTaxable != null || parsed.data.isTaxDeductible != null;
 
     if (isClosing || contentChanged) {
@@ -3455,7 +3468,7 @@ router.put("/recurring-items/:id", requirePayrollWrite, async (req, res) => {
           employeeId: merged.employeeId,
           recurringItemId: item.id,
           name: merged.name,
-          amount: merged.amount,
+          currency: merged.currency, amount: merged.amount,
           calculationType: "FIXED",
           isTaxable: merged.isTaxable,
           effectiveFrom,
@@ -3469,7 +3482,7 @@ router.put("/recurring-items/:id", requirePayrollWrite, async (req, res) => {
           employeeId: merged.employeeId,
           recurringItemId: item.id,
           name: merged.name,
-          amount: merged.amount,
+          currency: merged.currency, amount: merged.amount,
           calculationType: "FIXED",
           isTaxDeductible: merged.isTaxDeductible,
           effectiveFrom,
@@ -3500,6 +3513,7 @@ const elementRuleWriteSchema = z.object({
   name: z.string().trim().min(1),
   calculationMethod: z.enum(["FIXED", "PERCENTAGE"]).default("FIXED"),
   amount: z.union([z.string(), z.number()]).optional().nullable(),
+  currency: itemCurrency.nullish(),
   percentageRate: z.union([z.string(), z.number()]).optional().nullable(),
   isTaxable: z.boolean().default(true),
   isTaxDeductible: z.boolean().default(false),
@@ -3515,6 +3529,7 @@ const elementRulePatchSchema = z.object({
   name: z.string().trim().min(1).optional(),
   calculationMethod: z.enum(["FIXED", "PERCENTAGE"]).optional(),
   amount: z.union([z.string(), z.number()]).optional().nullable(),
+  currency: itemCurrency.nullish(),
   percentageRate: z.union([z.string(), z.number()]).optional().nullable(),
   isTaxable: z.boolean().optional(),
   isTaxDeductible: z.boolean().optional(),
@@ -3578,11 +3593,13 @@ router.post("/element-rules", requirePayrollWrite, async (req, res) => {
   try {
     const employeeIds = await assertEmployeesBelongToCompany(companyId, data.employeeIds);
 
+    if (data.calculationMethod === "FIXED") await validateItemCurrency(companyId, data.currency!);
     const [rule] = await db.insert(payrollElementRules).values({
       companyId,
       type: data.type,
       name: data.name,
       calculationMethod: data.calculationMethod,
+      currency: data.calculationMethod === "FIXED" ? data.currency : null,
       amount: data.calculationMethod === "FIXED" ? String(data.amount) : null,
       percentageRate: data.calculationMethod === "PERCENTAGE" ? String(data.percentageRate) : null,
       isTaxable: data.isTaxable,
@@ -3654,9 +3671,12 @@ router.patch("/element-rules/:id", requirePayrollWrite, async (req, res) => {
     // Keep the unused value column null so the DB value check stays satisfied,
     // including when the calculation method itself is being switched.
     if (merged.calculationMethod === "PERCENTAGE") {
+      updates.currency = null;
       updates.amount = null;
       updates.percentageRate = data.percentageRate !== undefined ? String(data.percentageRate) : merged.percentageRate;
     } else {
+      await validateItemCurrency(companyId, merged.currency!);
+      updates.currency = merged.currency;
       updates.percentageRate = null;
       updates.amount = data.amount !== undefined ? String(data.amount) : merged.amount;
     }
@@ -3731,7 +3751,7 @@ router.get("/employees/:id/effective-elements", async (req, res) => {
         type: item.type,
         name: item.name,
         calculationMethod: "FIXED",
-        amount: item.amount,
+        currency: item.currency, amount: item.amount,
         percentageRate: null,
         isTaxable: item.isTaxable,
         isTaxDeductible: item.isTaxDeductible,
@@ -3747,7 +3767,7 @@ router.get("/employees/:id/effective-elements", async (req, res) => {
         type: rule.type,
         name: rule.name,
         calculationMethod: rule.calculationMethod,
-        amount: rule.amount,
+        currency: rule.currency, amount: rule.amount,
         percentageRate: rule.percentageRate,
         isTaxable: rule.isTaxable,
         isTaxDeductible: rule.isTaxDeductible,
@@ -5518,7 +5538,7 @@ async function createDraft(req:any,res:any){
 
         // Fetch recurring allowances/deductions active in the run period.
         // Items that start/end mid-period are paid pro-rata for the days they ran.
-        const recurringItems = await loadActiveRecurringItems(tx, emp.id, parsed.data.periodStart, parsed.data.periodEnd, {
+        const recurringItems = isBonusRun ? [] : await loadActiveRecurringItems(tx, emp.id, parsed.data.periodStart, parsed.data.periodEnd, {
           basis: parsed.data.prorationBasis,
           prorate: parsed.data.prorate && !isBonusRun,
           joinDate: emp.joiningDate,
@@ -5528,11 +5548,22 @@ async function createDraft(req:any,res:any){
         // Company-wide/selected-employee rules are merged with the personal
         // recurring rows above. They are not expanded into rows, so an employee
         // hired after the rule was created is covered automatically.
-        const elementRules = isBonusRun ? [] : await loadActiveElementRules(tx, companyId, emp.id, parsed.data.periodStart, parsed.data.periodEnd, {
+        const eligibleRules = isBonusRun ? [] : await loadActiveElementRules(tx, companyId, emp.id, parsed.data.periodStart, parsed.data.periodEnd, {
           basis: parsed.data.prorationBasis,
           prorate: parsed.data.prorate,
           joinDate: emp.joiningDate,
           terminationDate: emp.terminationDate,
+        });
+
+        const assessment = creditCurrency(parsed.data.currency);
+        for (const item of recurringItems) {
+          if (!item.currency || creditCurrency(item.currency) !== assessment)
+            throw new PayrollHttpError(422, `Review ${emp.employeeNumber} · ${item.name} (${item.currency || "currency missing"}). This run calculates in ${assessment}. Close or replace the item before processing.`);
+        }
+        const elementRules = eligibleRules.filter((rule: any) => {
+          if (rule.calculationMethod !== "FIXED") return true;
+          if (!rule.currency) throw new PayrollHttpError(422, "Set the currency for " + rule.name);
+          return creditCurrency(rule.currency) === assessment;
         });
 
         // Fetch outstanding loan repayment defaults
@@ -5544,7 +5575,7 @@ async function createDraft(req:any,res:any){
           ))
           .limit(1);
         
-        if(!isBonusRun&&activeLoan?.payrollCurrency&&activeLoan.payrollCurrency!==(split?"USD":parsed.data.currency))
+        if(!isBonusRun&&activeLoan?.payrollCurrency&&creditCurrency(activeLoan.payrollCurrency)!==assessment)
           throw new PayrollHttpError(422,"Loan currency does not match payroll for "+emp.employeeNumber);
         const loanDeduction = activeLoan
           ? centsToMoney(Math.min(centsOf(activeLoan.remainingBalance), centsOf(activeLoan.monthlyRepaymentAmount)))
@@ -8195,20 +8226,39 @@ router.get("/runs/:runId/bank-export", async (req, res) => {
     if (!["CUSTOM", "NEDBANK_ZW", "CBZ_ZW", "STANBIC_ZW", "ECOCASH_ZW"].includes(bankFormat)) {
       return res.status(400).json({ error: "UNKNOWN_BANK_FORMAT", message: "Choose a supported bank export format." });
     }
+    const splitLeg = String(req.query.leg || "").toUpperCase();
+    const resolveLegAmount = (runData: any): { amount: number; currency: string } => {
+      if (run.currency === "SPLIT" && splitLeg === "USD") {
+        return { amount: Number(runData.netSalaryUsd || 0), currency: "USD" };
+      }
+      if (run.currency === "SPLIT" && (splitLeg === "ZIG" || splitLeg === "ZWG")) {
+        return { amount: Number(runData.netSalaryZig || 0), currency: "ZiG" };
+      }
+      return { amount: Number(runData.netSalary || 0), currency: run.currency === "SPLIT" ? "USD" : (run.currency || "USD") };
+    };
+    const legSuffix = run.currency === "SPLIT" && (splitLeg === "USD" || splitLeg === "ZIG" || splitLeg === "ZWG")
+      ? `_${splitLeg.toLowerCase()}`
+      : "";
+
     if (["CBZ_ZW", "STANBIC_ZW", "ECOCASH_ZW"].includes(bankFormat)) {
       let content: string;
-      const mappedRows = records.map(({ runData, employee }) => ({
-        name: `${employee.firstName} ${employee.lastName}`,
-        account: employee.bankAccountNumber || "",
-        branchCode: employee.bankBranch || "",
-        bankName: employee.bankName || "",
-        ecocashNumber: (employee as any).ecocashNumber || "",
-        amount: Number(runData.netSalary),
-        currency: run.currency === "SPLIT" ? "USD" : (run.currency || "USD"),
-        reference: `SALARY ${run.periodStart}`,
-        email: employee.email,
-        phone: employee.phone,
-      }));
+      const mappedRows = records
+        .map(({ runData, employee }) => {
+          const { amount, currency } = resolveLegAmount(runData);
+          return {
+            name: `${employee.firstName} ${employee.lastName}`,
+            account: employee.bankAccountNumber || "",
+            branchCode: employee.bankBranch || "",
+            bankName: employee.bankName || "",
+            ecocashNumber: (employee as any).ecocashNumber || "",
+            amount,
+            currency,
+            reference: `SALARY ${run.periodStart}`,
+            email: employee.email,
+            phone: employee.phone,
+          };
+        })
+        .filter((r) => r.amount > 0);
       try {
         content =
           bankFormat === "CBZ_ZW" ? cbzZimbabweCsv(mappedRows)
@@ -8219,30 +8269,33 @@ router.get("/runs/:runId/bank-export", async (req, res) => {
       }
       const prefix = bankFormat === "CBZ_ZW" ? "cbz" : bankFormat === "STANBIC_ZW" ? "stanbic" : "ecocash";
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
-      res.setHeader("Content-Disposition", `attachment; filename="${prefix}_payroll_run_${runId}.csv"`);
+      res.setHeader("Content-Disposition", `attachment; filename="${prefix}_payroll_run_${runId}${legSuffix}.csv"`);
       return res.send(content);
     }
     if (bankFormat === "NEDBANK_ZW") {
-      if (run.currency === "SPLIT") return res.status(422).json({
+      if (run.currency === "SPLIT" && !["USD", "ZIG", "ZWG"].includes(splitLeg)) return res.status(422).json({
         error: "BANK_FORMAT_CURRENCY",
-        message: "The published Nedbank layout has no currency field. Export separate single-currency runs or use an approved bank-specific split template.",
+        message: "The published Nedbank layout has no currency field. Choose a USD or ZiG leg, or export separate single-currency runs.",
       });
       let content: string;
       try {
-        content = nedbankZimbabweCsv(records.map(({ runData, employee }) => ({
-          name: `${employee.firstName} ${employee.lastName}`,
-          account: employee.bankAccountNumber || "",
-          branchCode: employee.bankBranch || "",
-          amount: Number(runData.netSalary),
-          reference: `SALARY ${run.periodStart}`,
-          email: employee.email,
-          phone: employee.phone,
-        })));
+        const nbRows = records
+          .map(({ runData, employee }) => ({
+            name: `${employee.firstName} ${employee.lastName}`,
+            account: employee.bankAccountNumber || "",
+            branchCode: employee.bankBranch || "",
+            amount: resolveLegAmount(runData).amount,
+            reference: `SALARY ${run.periodStart}`,
+            email: employee.email,
+            phone: employee.phone,
+          }))
+          .filter((r) => r.amount > 0);
+        content = nedbankZimbabweCsv(nbRows);
       } catch (error: any) {
         return res.status(422).json({ error: "BANK_FILE_VALIDATION", message: error.message });
       }
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
-      res.setHeader("Content-Disposition", `attachment; filename="nedbank_payroll_run_${runId}.csv"`);
+      res.setHeader("Content-Disposition", `attachment; filename="nedbank_payroll_run_${runId}${legSuffix}.csv"`);
       return res.send(content);
     }
 

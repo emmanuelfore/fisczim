@@ -22,7 +22,7 @@ const hrNavigation = [
   { name: "Home", href: "/hr", icon: PieChart },
   { name: "Employees", href: "/hr/employees", icon: Users },
   { name: "Positions & Vacancies", href: "/hr/positions", icon: Briefcase },
-  { name: "Processing", href: "/hr/payroll", icon: FileSpreadsheet },
+  { name: "Pay Runs", href: "/hr/payroll", icon: FileSpreadsheet },
   { name: "Leave", href: "/hr/leave", icon: CalendarCheck },
   { name: "Loans & Advances", href: "/hr/loans", icon: Banknote },
   { name: "Procedures & Sign-offs", href: "/hr/sop", icon: ClipboardCheck },
@@ -38,9 +38,11 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
   const [location, setLocation] = useLocation();
   const fa = useFiscalAuthority();
   const hrReportsNav = [
-    { name: "Report Builder", href: "/hr/reports/builder", icon: FileBarChart2 },
+    { name: "All Payroll Reports", href: "/hr/reports", icon: FileSpreadsheet },
     { name: `${fa.authorityShortName} Compliance`, href: "/hr/reports/zimra", icon: FileBarChart2 },
     { name: "Statutory Remittances", href: "/hr/reports/remittances", icon: Landmark },
+    { name: "Registration Gaps", href: "/hr/reports/registrations", icon: Users },
+    { name: "Report Builder", href: "/hr/reports/builder", icon: FileBarChart2 },
   ];
 
   if (isHrOnly) {
@@ -55,8 +57,8 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
     return <Layout headerSubtitle="HR & Payroll"><div className="space-y-5">
       <div className="sm:hidden"><label className="mb-1 block text-sm font-medium">Reports area</label><Select value={currentReport} onValueChange={setLocation}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{groups.map(group => <SelectGroup key={group.title}><SelectLabel>{group.title}</SelectLabel>{group.items.map(item => <SelectItem key={item.href} value={item.href}>{item.name}</SelectItem>)}</SelectGroup>)}</SelectContent></Select></div>
       <nav aria-label="Payroll reports sections" className="hidden overflow-hidden rounded-2xl border bg-white shadow-sm dark:bg-slate-950 sm:block">
-        <div className="flex gap-2 overflow-x-auto border-b px-3 py-2 sm:px-5">{groups.map(group => <Link key={group.title} href={group.items[0].href} className={cn("inline-flex min-h-11 items-center rounded-xl px-4 py-2.5 text-sm font-semibold", group === activeGroup ? "bg-[#702261] text-white" : "text-muted-foreground hover:bg-slate-50")}>{group.title}</Link>)}</div>
-        <div className="flex flex-wrap gap-2 px-3 py-3 sm:px-5">{activeGroup.items.map(item => <Link key={item.href} href={item.href} aria-current={item.href === currentReport ? "page" : undefined} className={cn("inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold", item.href === currentReport ? "bg-[#f6edf4] text-[#702261]" : "text-muted-foreground hover:bg-slate-50")}><item.icon className="h-4 w-4" />{item.name}</Link>)}</div>
+        <div className="flex gap-2 overflow-x-auto border-b px-3 py-2 sm:px-5">{groups.map(group => <Link key={group.title} href={group.items[0].href} className={cn("inline-flex min-h-11 items-center rounded-xl px-4 py-2.5 text-sm font-semibold", group === activeGroup ? "bg-[#6545df] text-white" : "text-muted-foreground hover:bg-slate-50")}>{group.title}</Link>)}</div>
+        <div className="flex flex-wrap gap-2 px-3 py-3 sm:px-5">{activeGroup.items.map(item => <Link key={item.href} href={item.href} aria-current={item.href === currentReport ? "page" : undefined} className={cn("inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold", item.href === currentReport ? "bg-[#f3f0ff] text-[#6545df]" : "text-muted-foreground hover:bg-slate-50")}><item.icon className="h-4 w-4" />{item.name}</Link>)}</div>
       </nav>
       <main className="min-w-0">{children}</main>
     </div></Layout>;

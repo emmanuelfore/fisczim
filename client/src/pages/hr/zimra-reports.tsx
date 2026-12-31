@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
-import { FileText, Download, Building, Users, Calendar, Calculator, Loader2 } from "lucide-react";
+import { FileText, Download, Printer, Building, Users, Calendar, Calculator, Loader2 } from "lucide-react";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
 import { displayCurrency, formatMoney } from "@shared/currency";
 import { jurisdictionForCountry, jurisdictionLevies, STATUTORY_RULE_CODES } from "@shared/statutory/jurisdictions";
@@ -108,6 +108,25 @@ export default function ZimraReports() {
   const previewPage = useListPagination(preview?.rows, [preview?.filename, preview?.context]);
   const [p2, setP2] = useState<P2Result | null>(null);
   const [zimdef, setZimdef] = useState<ZimdefResult | null>(null);
+
+  const printSummary = (title: string, subtitle: string, rows: [string, string][]) => {
+    const win = window.open("", "_blank", "width=820,height=680");
+    if (!win) return;
+    const htmlRows = rows
+      .map(([k, v]) => `<tr><td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-weight:500;">${k}</td><td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-family:monospace;font-weight:600;">${v}</td></tr>`)
+      .join("");
+    win.document.write(`<!doctype html><html><head><title>${title}</title></head><body style="font-family:system-ui,sans-serif;padding:32px;color:#0f172a;">
+      <h2 style="margin:0 0 4px;">${title}</h2>
+      <p style="margin:0 0 20px;color:#475569;font-size:13px;">${subtitle} · Generated ${new Date().toLocaleString()}</p>
+      <table style="width:100%;border-collapse:collapse;font-size:14px;">${htmlRows}</table>
+      <div style="margin-top:48px;display:flex;justify-content:space-between;font-size:12px;color:#475569;">
+        <div>Prepared by: ___________________________</div>
+        <div>Approved by: ___________________________</div>
+      </div>
+      <script>window.onload=function(){window.print();}</script>
+    </body></html>`);
+    win.document.close();
+  };
 
   const downloadCSV = (filename: string, content: string) => {
     const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
@@ -280,7 +299,7 @@ export default function ZimraReports() {
               </Button>
               {p2 && <div className="space-y-3"><table className="w-full text-sm"><caption className="sr-only">P2 monthly return summary</caption><tbody>
                 {[["Employees paid", String(p2.employeeCount)], ["Total gross", money(p2.totalGross, p2.currency)], ["PAYE", money(p2.totalPaye, p2.currency)], ["AIDS levy", money(p2.totalAids, p2.currency)], ["Total remittable", money(p2.totalRemittable, p2.currency)]].map(([label, value]) => <tr key={label} className="border-b"><th scope="row" className="py-2 text-left font-medium">{label}</th><td className="py-2 text-right">{value}</td></tr>)}
-              </tbody></table><Button variant="outline" size="sm" onClick={() => exportSummary("p2")}><Download className="mr-2 h-4 w-4" />Download CSV</Button></div>}
+              </tbody></table><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={() => exportSummary("p2")}><Download className="mr-2 h-4 w-4" />Download CSV</Button><Button variant="outline" size="sm" onClick={() => printSummary("ZIMRA P2 Monthly Return Summary", `Period: ${month} · Currency: ${p2.currency}`, [["Employees paid", String(p2.employeeCount)], ["Total gross", money(p2.totalGross, p2.currency)], ["PAYE", money(p2.totalPaye, p2.currency)], ["AIDS levy (3%)", money(p2.totalAids, p2.currency)], ["Total remittable", money(p2.totalRemittable, p2.currency)]])}><Printer className="mr-2 h-4 w-4" />Print / PDF</Button></div></div>}
             </CardContent>
           </Card>
           )}
@@ -341,7 +360,7 @@ export default function ZimraReports() {
               </Button>
               {zimdef && <div className="space-y-3"><table className="w-full text-sm"><caption className="sr-only">ZIMDEF monthly return summary</caption><tbody>
                 {[["Gross wage bill", money(zimdef.totalGrossWageBill, zimdef.currency)], ["ZIMDEF", money(zimdef.zimdefAmount, zimdef.currency)], ["Standards levy", money(zimdef.standardsLevyAmount, zimdef.currency)], ["Total due", money(zimdef.totalDue, zimdef.currency)]].map(([label, value]) => <tr key={label} className="border-b"><th scope="row" className="py-2 text-left font-medium">{label}</th><td className="py-2 text-right">{value}</td></tr>)}
-              </tbody></table><Button variant="outline" size="sm" onClick={() => exportSummary("zimdef")}><Download className="mr-2 h-4 w-4" />Download CSV</Button></div>}
+              </tbody></table><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" onClick={() => exportSummary("zimdef")}><Download className="mr-2 h-4 w-4" />Download CSV</Button><Button variant="outline" size="sm" onClick={() => printSummary("ZIMDEF & Standards Levy Summary", `Period: ${month} · Currency: ${zimdef.currency}`, [["Gross wage bill", money(zimdef.totalGrossWageBill, zimdef.currency)], ["ZIMDEF (1%)", money(zimdef.zimdefAmount, zimdef.currency)], ["Standards levy", money(zimdef.standardsLevyAmount, zimdef.currency)], ["Total due", money(zimdef.totalDue, zimdef.currency)]])}><Printer className="mr-2 h-4 w-4" />Print / PDF</Button></div></div>}
             </CardContent>
           </Card>
           )}

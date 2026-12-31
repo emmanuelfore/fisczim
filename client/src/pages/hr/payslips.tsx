@@ -497,7 +497,7 @@ Print all ({payslips.length})
 {access?.bank && run.status === "LOCKED" && <Link href={`/hr/payroll/${runId}/report?tab=payments`}>
               <Button variant="outline">Payments</Button>
             </Link>}
-{bankOpen&&companyId&&<BankExportDialog companyId={companyId} run={run.id} onClose={()=>setBankOpen(false)}/>}
+{bankOpen&&companyId&&<BankExportDialog companyId={companyId} run={run.id} currency={run.currency} onClose={()=>setBankOpen(false)}/>}
           </div>
         </div>
 

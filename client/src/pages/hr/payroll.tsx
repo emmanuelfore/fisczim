@@ -347,7 +347,11 @@ export default function HRPayrollRuns() {
                   </div>
                   <div className="space-y-2">
                     <Label>Currency</Label>
-                    <Select value={formData.currency} onValueChange={(v) => setFormData({...formData, currency: v, exchangeRate:"",splitUsdPercent:""})}>
+                    <Select value={formData.currency} onValueChange={(v) => {
+                      const lastFx = (runs || []).find((r: any) => Number(r.exchangeRate) > 0)?.exchangeRate;
+                      const prefillFx = ["ZiG", "ZIG", "SPLIT"].includes(v) && lastFx ? String(lastFx) : "";
+                      setFormData({...formData, currency: v, exchangeRate: prefillFx, splitUsdPercent: ""});
+                    }}>
                       <SelectTrigger>
                         <SelectValue />
                       </SelectTrigger>
@@ -648,7 +652,7 @@ export default function HRPayrollRuns() {
             </div>
             <ListPagination {...runsPage.controls} />
           </CardContent>
-{bankRun && companyId && <BankExportDialog run={bankRun} companyId={companyId} onClose={()=>setBankRun(null)}/>}
+{bankRun && companyId && <BankExportDialog run={bankRun} currency={runs?.find((r: any) => r.id === bankRun)?.currency} companyId={companyId} onClose={()=>setBankRun(null)}/>}
         </Card>
       </div>
     </HRLayout>

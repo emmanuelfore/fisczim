@@ -1,5 +1,4 @@
 import {PagedRows} from "@/components/hr/pagination";
-import {FdsDemo} from "./fds-demo";
 import { isHrOnly } from "@/lib/product-scope";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
@@ -43,28 +42,18 @@ export default function HRDashboard() {
     (t: any) => t.currency !== yearCurrency,
   );
 
-  const {data:alerts}=useQuery<any>({queryKey:["/api/companies/"+companyId+"/payroll/controls/alerts"],enabled:isHrOnly&&!!companyId,staleTime:0});
-  const attention=alerts?[
-    ["contracts","Contracts expiring or overdue","/hr/people?tab=contracts"],
-    ["documents","Documents expiring or overdue","/hr/people?tab=documents"],
-    ["leave","Leave requests","/hr/leave"],["loans","Loans to review","/hr/loans"],
-    ["registration","Missing NSSA or TIN","/hr/reports/registrations"]
-  ].filter(([key])=>alerts[key]>0):[];
   const latest = data?.latestRun;
   const statusMeta = latest ? RUN_STATUS[latest.status] || { label: latest.status, className: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" } : null;
 
   return (
     <HRLayout>
       <div className="space-y-6">
-        <div className={isHrOnly ? "product-dashboard-hero payroll-dashboard-hero" : undefined}>
-          {isHrOnly && <p className="mb-2 text-sm font-semibold uppercase tracking-widest">FiscalStack Payroll</p>}
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">{isHrOnly ? "Payroll overview" : "HR Dashboard"}</h1>
-          <p className="text-muted-foreground">See your people, latest pay run and actions that need attention.</p>
-        </div>
-
-        {isHrOnly&&companyId&&<FdsDemo key={companyId} companyId={companyId}/>}
-        {attention.length>0&&<section className="flex flex-wrap items-center gap-2 text-sm"><Link href="/hr/settings?tab=alerts" className="font-semibold">Needs attention · {alerts.days}-day expiry notice</Link>
-          {attention.map(([key,label,url])=><Link key={key} className="rounded-lg bg-purple-50 px-3 py-2 text-[#702261] hover:underline" href={url}><strong>{alerts[key]}</strong> {label}</Link>)}</section>}
+        {!isHrOnly && (
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">HR Dashboard</h1>
+            <p className="text-muted-foreground">See your people, latest pay run and actions that need attention.</p>
+          </div>
+        )}
         {!isLoading && !data?.latestRun && <Card className="border-purple-200 bg-purple-50/40">
           <CardHeader><CardTitle>Set up your first payroll</CardTitle><p className="text-sm text-slate-600">No payroll run has been created for this company. Complete your setup before preparing a draft.</p></CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-3">

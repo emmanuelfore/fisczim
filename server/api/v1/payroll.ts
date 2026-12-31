@@ -906,8 +906,9 @@ async function loadEffectiveTaxConfig(tx: any, companyId: number, currency: stri
       eq(payrollTaxTables.currency, ruleCurrency),
       eq(payrollTaxTables.payFrequency, payFrequency),
       eq(payrollTaxTables.isActive, true),
-      sql`${payrollTaxTables.effectiveFrom} <= ${periodEnd}`,
-      sql`(${payrollTaxTables.effectiveTo} IS NULL OR ${payrollTaxTables.effectiveTo} >= ${periodStart})`
+      sql`${payrollTaxTables.effectiveFrom} <= ${periodStart}`,
+      sql`(${payrollTaxTables.effectiveTo} IS NULL OR ${payrollTaxTables.effectiveTo} >= ${periodEnd})`,
+      sql`(${payrollTaxTables.countryCode} <> 'ZW' OR ${payrollTaxTables.taxYear} = ${Number(periodEnd.slice(0,4))})`
     ))
     .orderBy(
       sql`CASE WHEN ${payrollTaxTables.companyId} = ${companyId} THEN 0 ELSE 1 END`,
@@ -5072,6 +5073,12 @@ router.post("/deduction-types", requirePayrollApproval, async (req, res) => {
 });
 
 // --- 8. PAYROLL RUNS & engine COMPUTATIONS ---
+function payoutStatus(state:string, bank:string|null, meta?:{stage?:string}) {
+  if (state !== "LOCKED" || (bank && bank !== "UNMATCHED")) return bank;
+  if (meta?.stage === "PAID_OUT") return "MANUAL";
+  return meta?.stage === "SENT_TO_BANK" ? "SENT_TO_BANK" : bank;
+}
+
 function bankPaymentStatus(
   expected: Record<string, number>,
   matched: Record<string, number>,
@@ -5145,11 +5152,7 @@ router.get("/runs", async (req, res) => {
     res.json(results.map(run => {
       const bankStat = payments.get(run.id) ?? null;
       const meta = payoutMetaAll[String(run.id)] || null;
-      let effectivePaymentStatus = bankStat;
-      if (run.status === "LOCKED" && (!bankStat || bankStat === "UNMATCHED")) {
-        if (meta?.stage === "PAID_OUT") effectivePaymentStatus = "PAID";
-        else if (meta?.stage === "SENT_TO_BANK") effectivePaymentStatus = "SENT_TO_BANK";
-      }
+      const effectivePaymentStatus = payoutStatus(run.status,bankStat,meta);
       return {
         ...run,
         preparedByMe: prepared.has(String(run.id)),
@@ -8046,7 +8049,7 @@ router.get("/runs/:runId/report", async (req, res) => {
     };
 
     const payments = await paymentStatuses(companyId, [run]);
-    res.json({ run: { ...run, paymentStatus: payments.get(run.id) ?? null }, lines: evidencedLines, signoff });
+    res.json({ run: { ...run, paymentStatus: payoutStatus(run.status,payments.get(run.id) ?? null,readRunPayoutMeta(companyId)[String(run.id)]) }, lines: evidencedLines, signoff });
   } catch (err: any) {
     respondPayrollError(res, err);
   }
@@ -8069,7 +8072,7 @@ router.get("/runs/:runId/payment-reconciliation", async (req, res) => {
       : { [run.currency]: sumMoney(lines.map((line) => line.netSalary)) };
     const matched: Record<string, number> = {};
     for (const match of matches) matched[match.currency] = roundMoney((matched[match.currency] || 0) + Number(match.amount));
-    res.json({ runId, currency: run.currency, expected, matched, fullyPaid: lines.length > 0 && bankPaymentStatus(expected, matched) === "PAID", matches });
+    res.json({ runId, currency: run.currency, expected, matched, payoutMeta:readRunPayoutMeta(companyId)[String(runId)] ?? null, fullyPaid: lines.length > 0 && bankPaymentStatus(expected, matched) === "PAID", matches });
   } catch (err: any) { respondPayrollError(res, err); }
 });
 
@@ -8176,6 +8179,7 @@ router.post("/runs/:runId/payment-stage", requirePayrollApproval, async (req, re
     if (!parsed.success) return res.status(400).json({ message: "Invalid payment stage payload" });
     if (parsed.data.stage === "READY") {
       writeRunPayoutMeta(companyId, runId, null);
+      await auditPayroll(req,"PAYROLL_PAYOUT_STAGE","payroll_runs",runId,{stage:"READY"});
       return res.json({ ok: true, payoutMeta: null });
     }
     const entry = {
@@ -8187,6 +8191,7 @@ router.post("/runs/:runId/payment-stage", requirePayrollApproval, async (req, re
       updatedBy: (req as any).user?.email || (req as any).user?.id || "hr",
     };
     writeRunPayoutMeta(companyId, runId, entry);
+    await auditPayroll(req,"PAYROLL_PAYOUT_STAGE","payroll_runs",runId,entry);
     res.json({ ok: true, payoutMeta: entry });
   } catch (err: any) {
     respondPayrollError(res, err);
@@ -8480,6 +8485,7 @@ router.get("/exports/itf16", async (req, res) => {
 
     const HEADER = "Employee ID,Surname,First Name,National ID,PAYE Number,Tax Year,Months Employed,Total Gross Income,Total Taxable Income,Total PAYE,Total AIDS Levy,Total Medical Aid Credits,Total Net PAYE Payable\n";
 
+    const runMonths = new Map(report.runs.map(run => [run.id, String(run.periodEnd).slice(0,7)]));
     const runTypes: Record<number, string> = {};
     for (const run of report.runs) runTypes[run.id] = run.runType;
 
@@ -8490,11 +8496,11 @@ router.get("/exports/itf16", async (req, res) => {
     for (const { line } of report.lines) {
       const eid = line.employeeId;
       if (!agg[eid]) {
-        agg[eid] = { emp: line.employee, months: 0, gross: 0, taxable: 0, paye: 0, aids: 0, medical: 0, netPaye: 0 };
+        agg[eid] = { emp: line.employee, months: new Set<string>(), gross: 0, taxable: 0, paye: 0, aids: 0, medical: 0, netPaye: 0 };
       }
       const isBonusLine = runTypes[line.payrollRunId] === "BONUS";
       const snapshot: any = runSnapshot(line.snapshotData);
-      if (!isBonusLine) agg[eid].months++;
+      if (!isBonusLine) agg[eid].months.add(runMonths.get(line.payrollRunId));
       agg[eid].gross += centsOf(line.grossSalary);
       // Taxable income is the figure PAYE was actually charged on, read from the
       // immutable snapshot. Older lines have no snapshot figure, so fall back to
@@ -8504,7 +8510,12 @@ router.get("/exports/itf16", async (req, res) => {
       agg[eid].taxable += isBonusLine && snapshot.taxableIncome == null
         ? centsOf(snapshot.taxableBonus)
         : snapshot.taxableIncome != null ? centsOf(snapshot.taxableIncome) : legacyTaxable;
-      agg[eid].medical += centsOf(snapshot.medicalCredit);
+      // Approved credits are stored by code. Never report disability or age credits as medical.
+      const items = snapshot.statutoryBreakdown?.taxCredits;
+      const medical = Array.isArray(items)
+        ? items.filter(item => item.code === "MEDICAL_CREDIT").reduce((sum,item)=>sum+centsOf(item.amount),0)
+        : centsOf(snapshot.medicalCredit);
+      agg[eid].medical += Math.min(medical, centsOf(snapshot.taxCreditApplied ?? centsToMoney(medical)));
       agg[eid].paye += centsOf(line.paye);
       agg[eid].aids += centsOf(line.aidsLevy);
       agg[eid].netPaye += centsOf(line.paye) + centsOf(line.aidsLevy);
@@ -8512,7 +8523,7 @@ router.get("/exports/itf16", async (req, res) => {
 
     let csv = HEADER;
     for (const [eid, data] of Object.entries(agg)) {
-      csv += `${csvEscape(data.emp.employeeNumber || eid)},${csvEscape(data.emp.lastName)},${csvEscape(data.emp.firstName)},${csvEscape(data.emp.nationalId)},${csvEscape(data.emp.zimraTaxNumber)},${taxYear},${data.months},${centsToMoney(data.gross).toFixed(2)},${centsToMoney(data.taxable).toFixed(2)},${centsToMoney(data.paye).toFixed(2)},${centsToMoney(data.aids).toFixed(2)},${centsToMoney(data.medical).toFixed(2)},${centsToMoney(data.netPaye).toFixed(2)}\n`;
+      csv += `${csvEscape(data.emp.employeeNumber || eid)},${csvEscape(data.emp.lastName)},${csvEscape(data.emp.firstName)},${csvEscape(data.emp.nationalId)},${csvEscape(data.emp.zimraTaxNumber)},${taxYear},${data.months.size},${centsToMoney(data.gross).toFixed(2)},${centsToMoney(data.taxable).toFixed(2)},${centsToMoney(data.paye).toFixed(2)},${centsToMoney(data.aids).toFixed(2)},${centsToMoney(data.medical).toFixed(2)},${centsToMoney(data.netPaye).toFixed(2)}\n`;
     }
 
     res.setHeader('Content-Type', 'text/csv');
@@ -8550,7 +8561,7 @@ router.get("/exports/p2", async (req, res) => {
       // The currency the return is filed in, so the screen can sign the figures
       // instead of assuming dollars.
       currency: report.runs[0]?.currency ?? null,
-      employeeCount: lines.length,
+      employeeCount: new Set(lines.map(line=>line.employeeId)).size,
       totalGross: totalGross.toFixed(2),
       totalPaye: totalPaye.toFixed(2),
       totalAids: totalAids.toFixed(2),
@@ -8560,7 +8571,7 @@ router.get("/exports/p2", async (req, res) => {
 
     if (req.query.format === "csv") {
       const csv = "Month,Employer BP Number,Currency,Employees Paid,Total Gross,PAYE,AIDS Levy,Total Remittable\n"
-        + `${month},${csvEscape(report.company.bpNumber)},${result.currency === "SPLIT" ? "USD equivalent" : result.currency},${lines.length},${result.totalGross},${result.totalPaye},${result.totalAids},${result.totalRemittable}\n`;
+        + `${month},${csvEscape(report.company.bpNumber)},${result.currency === "SPLIT" ? "USD equivalent" : result.currency},${result.employeeCount},${result.totalGross},${result.totalPaye},${result.totalAids},${result.totalRemittable}\n`;
       res.setHeader('Content-Type', 'text/csv');
       res.setHeader('Content-Disposition', `attachment; filename=P2_${month}${reportCurrencySuffix(currency)}.csv`);
       return res.send(csv);
@@ -8899,6 +8910,7 @@ router.get("/exports/p6", async (req, res) => {
 
     const header = "Employee ID,Surname,First Name,National ID,PAYE Number,Tax Year,Months Employed,Total Gross Income,Total Taxable Income,Total PAYE,Total AIDS Levy,Total NSSA,Total Net PAYE Payable\n";
 
+    const runMonths = new Map(report.runs.map(run => [run.id, String(run.periodEnd).slice(0,7)]));
     const runTypes: Record<number, string> = {};
     for (const run of report.runs) runTypes[run.id] = run.runType;
 
@@ -8906,11 +8918,11 @@ router.get("/exports/p6", async (req, res) => {
     for (const { line } of report.lines) {
       const eid = line.employeeId;
       if (!agg[eid]) {
-        agg[eid] = { emp: line.employee, months: 0, gross: 0, taxable: 0, paye: 0, aids: 0, nssa: 0 };
+        agg[eid] = { emp: line.employee, months: new Set<string>(), gross: 0, taxable: 0, paye: 0, aids: 0, nssa: 0 };
       }
       const isBonusLine = runTypes[line.payrollRunId] === "BONUS";
       const snapshot: any = runSnapshot(line.snapshotData);
-      if (!isBonusLine) agg[eid].months++;
+      if (!isBonusLine) agg[eid].months.add(runMonths.get(line.payrollRunId));
       agg[eid].gross += centsOf(line.grossSalary);
       // Same rule as ITF16: report the income PAYE was charged on, from the snapshot.
       const legacyTaxable = centsOf(line.basicSalary) + centsOf(line.totalAllowances);
@@ -8930,7 +8942,7 @@ router.get("/exports/p6", async (req, res) => {
       const paye = centsToMoney(data.paye);
       const aids = centsToMoney(data.aids);
       const nssa = centsToMoney(data.nssa);
-      csv += `${csvEscape(data.emp.employeeNumber || eid)},${csvEscape(data.emp.lastName || '')},${csvEscape(data.emp.firstName || '')},${csvEscape(data.emp.nationalId || '')},${csvEscape(data.emp.zimraTaxNumber || '')},${taxYear},${data.months},${gross.toFixed(2)},${taxable.toFixed(2)},${paye.toFixed(2)},${aids.toFixed(2)},${nssa.toFixed(2)},${netPaye.toFixed(2)}\n`;
+      csv += `${csvEscape(data.emp.employeeNumber || eid)},${csvEscape(data.emp.lastName || '')},${csvEscape(data.emp.firstName || '')},${csvEscape(data.emp.nationalId || '')},${csvEscape(data.emp.zimraTaxNumber || '')},${taxYear},${data.months.size},${gross.toFixed(2)},${taxable.toFixed(2)},${paye.toFixed(2)},${aids.toFixed(2)},${nssa.toFixed(2)},${netPaye.toFixed(2)}\n`;
     }
 
     res.setHeader('Content-Type', 'text/csv');

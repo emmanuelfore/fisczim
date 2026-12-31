@@ -11,7 +11,8 @@ export const paymentLabels: Record<string, string> = {
   UNMATCHED: "Ready for bank",
   SENT_TO_BANK: "Sent to bank",
   PARTIAL: "Partially paid",
-  PAID: "Paid out",
+  MANUAL: "Paid manually · unmatched",
+  PAID: "Bank matched",
   NO_PAYMENT: "Nothing due",
   REVIEW: "Check payments",
 };
@@ -20,6 +21,7 @@ export const paymentBadgeClasses: Record<string, string> = {
   UNMATCHED: "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300",
   SENT_TO_BANK: "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300",
   PARTIAL: "bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-900/30 dark:text-orange-300",
+  MANUAL: "bg-purple-50 text-purple-800 border-purple-200",
   PAID: "bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300",
   NO_PAYMENT: "bg-slate-100 text-slate-600 border-slate-200",
   REVIEW: "bg-rose-100 text-rose-800 border-rose-200",
@@ -38,6 +40,7 @@ type Reconciliation = {
   expected: Record<string, number>;
   matched: Record<string, number>;
   matches: { id: number; bankStatementLineId: number; currency: string; amount: string }[];
+  fullyPaid: boolean;
   payoutMeta?: PayoutMeta | null;
 };
 
@@ -155,7 +158,7 @@ export function RunPayments({ companyId, runId, canApprove }: {
         bankReference: bankRef.trim() || data?.payoutMeta?.bankReference || undefined,
       });
       toast({
-        title: stage === "PAID_OUT" ? "Payroll marked Paid Out" : stage === "SENT_TO_BANK" ? "Marked Sent to Bank" : "Reset to Ready for Bank",
+        title: stage === "PAID_OUT" ? "Manual confirmation saved" : stage === "SENT_TO_BANK" ? "Marked Sent to Bank" : "Reset to Ready for Bank",
       });
       await invalidateAll();
     } catch (err: any) {
@@ -169,7 +172,7 @@ export function RunPayments({ companyId, runId, canApprove }: {
   if (!data) return <p>Loading payments…</p>;
 
   const outstanding = Object.entries(data.expected).some(([key, due]) => due > (data.matched[key] ?? 0));
-  const fullyMatchedInAccounting = !outstanding && Object.keys(data.expected).length > 0;
+  const fullyMatchedInAccounting = data.fullyPaid === true;
   const meta = data.payoutMeta;
   const currentStep = fullyMatchedInAccounting || meta?.stage === "PAID_OUT" ? 4 : meta?.stage === "SENT_TO_BANK" ? 3 : 2;
 
@@ -177,10 +180,11 @@ export function RunPayments({ companyId, runId, canApprove }: {
     { step: 1, label: "Locked", icon: CheckCircle2 },
     { step: 2, label: "Ready for Bank", icon: Clock },
     { step: 3, label: "Sent to Bank", icon: Send },
-    { step: 4, label: "Paid Out", icon: Landmark },
+    { step: 4, label: fullyMatchedInAccounting?"Bank matched":"Paid out", icon: Landmark },
   ];
 
   return <div className="space-y-4 pt-3 text-sm">
+    {meta?.stage==="PAID_OUT" && !fullyMatchedInAccounting && <p className="rounded-lg bg-amber-50 p-3 text-amber-900">Manually confirmed. Bank reconciliation is outstanding. The employee link will show payment pending until all currencies clear.</p>}
     {/* 4-Stage Visual Payout Tracker */}
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {stages.map(({ step, label, icon: Icon }) => {
@@ -207,7 +211,7 @@ export function RunPayments({ companyId, runId, canApprove }: {
     {meta && (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/60 px-3.5 py-2.5 text-xs text-blue-900">
         <div>
-          <strong>{meta.stage === "PAID_OUT" ? "Confirmed Paid Out" : "Marked Sent to Bank"}</strong>
+          <strong>{meta.stage === "PAID_OUT" ? "Manually confirmed" : "Marked Sent to Bank"}</strong>
           {meta.bankReference && <> · Ref: <span className="font-mono">{meta.bankReference}</span></>}
           {meta.paidDate && <> · Date: {meta.paidDate}</>}
         </div>
@@ -242,7 +246,7 @@ export function RunPayments({ companyId, runId, canApprove }: {
           onClick={() => updateStage("PAID_OUT")}
           className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
         >
-          <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" /> Confirm Paid Out
+          <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" /> Confirm manually
         </Button>
       </div>
     )}

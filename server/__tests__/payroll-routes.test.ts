@@ -254,6 +254,47 @@ describe("statutory exports refuse the returns a market does not file", () => {
     expect(body.error).toBe("REPORT_NOT_APPLICABLE");
   });
 
+  test("ITF16 includes the frozen medical credit without adding other credits", async () => {
+    scriptZimbabweEmployer();
+    script("payroll_runs", [LOCKED_USD_RUN]);
+    script("payroll_run_employees", [
+      {
+        id: 7,
+        payrollRunId: 40,
+        employeeId: 3,
+        grossSalary: "1000.00",
+        paye: "150.00",
+        aidsLevy: "10.00",
+        nssaEmployee: "30.00",
+        nssaEmployer: "30.00",
+        netSalary: "780.00",
+        snapshotData: JSON.stringify({
+          statutoryBreakdown:{taxCredits:[{code:"MEDICAL_CREDIT",amount:5},{code:"ELDERLY_CREDIT",amount:10}]},
+          taxCreditApplied:15,
+          taxableIncome: "1000.00",
+          payeRaw: "150.00",
+          payeAfterCredit: "150.00",
+          aidsLevy: "10.00",
+          nssaEmployee: "30.00",
+        }),
+        employee: {
+          id: 3,
+          employeeNumber:"DEMO",
+          nationalId: "98-1-2345678",
+          zimraTaxNumber: "200053040",
+          nssaNumber: "NSSA1",
+          joiningDate: "2024-01-02",
+          firstName: "Alice",
+          lastName: "Test",
+        },
+      },
+    ]);
+
+    const {status,body}=await call("GET","/api/companies/12/payroll/exports/itf16?taxYear=2025&currency=USD&format=csv");
+    expect(status).toBe(200);
+    expect(body.trim().split("\n")[1].split(",")[11]).toBe("5.00");
+  });
+
   test("a tenant that does file P2 still gets its return", async () => {
     scriptZimbabweEmployer();
     script("payroll_runs", [LOCKED_USD_RUN]);

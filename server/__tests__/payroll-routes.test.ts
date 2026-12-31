@@ -1249,3 +1249,30 @@ describe("payroll report selection",()=>{
     expect((await call("GET","/api/companies/12/payroll/report/csv?month=2026-11")).status).toBe(404);
   });
 });
+
+describe("bank status on the payroll list", () => {
+  test("requires an exact match in each currency and only returns status for viewers", async () => {
+    state.permissions = new Set(["payroll.view"]);
+    script("payroll_runs", [
+      { id: 1, currency: "SPLIT", status: "LOCKED" },
+      { id: 2, currency: "SPLIT", status: "LOCKED" },
+      { id: 3, currency: "USD", status: "LOCKED" },
+      { id: 4, currency: "USD", status: "DRAFT" },
+      { id: 5, currency: "USD", status: "LOCKED" },
+      { id: 6, currency: "USD", status: "LOCKED" },
+    ]);
+    script("payroll_run_employees", [
+      { id: 1, usd: "50.00", zig: "1000.00" }, { id: 2, usd: "50.00", zig: "1000.00" },
+      { id: 3, net: "50.00" }, { id: 5, net: "0.00" }, { id: 6, net: "20.00" },
+    ]);
+    script("payroll_payment_matches", [
+      { id: 1, currency: "USD", amount: "50.00" }, { id: 2, currency: "USD", amount: "50.00" },
+      { id: 2, currency: "ZiG", amount: "1000.00" }, { id: 6, currency: "USD", amount: "21.00" },
+    ]);
+    const { status, body } = await call("GET", "/api/companies/12/payroll/runs");
+    expect(status).toBe(200);
+    expect(body.map((row: any) => row.paymentStatus)).toEqual(["PARTIAL", "PAID", "UNMATCHED", null, "NO_PAYMENT", "REVIEW"]);
+    expect(body[0]).not.toHaveProperty("matches");
+    expect(readSqlFor("payroll_payment_matches")[0]).toContain("company_id");
+  });
+});

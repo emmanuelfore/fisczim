@@ -4954,6 +4954,62 @@ router.post("/deduction-types", requirePayrollApproval, async (req, res) => {
 });
 
 // --- 8. PAYROLL RUNS & engine COMPUTATIONS ---
+function bankPaymentStatus(
+  expected: Record<string, number>,
+  matched: Record<string, number>,
+) {
+  const currencies = Object.keys(expected);
+  const paid = Object.keys(matched).filter(key => matched[key] !== 0);
+  if (!currencies.length || currencies.some(key => !Number.isFinite(expected[key]) || expected[key] < 0)) {
+    return "REVIEW";
+  }
+  if (paid.some(key => !(key in expected) || matched[key] < 0 || matched[key] > expected[key])) {
+    return "REVIEW";
+  }
+  if (currencies.every(key => expected[key] === 0)) return "NO_PAYMENT";
+  if (!paid.length) return "UNMATCHED";
+  return currencies.every(key => expected[key] === (matched[key] ?? 0)) ? "PAID" : "PARTIAL";
+}
+
+async function paymentStatuses(companyId: number, runs: (typeof payrollRuns.$inferSelect)[]) {
+  const result = new Map<number, string>();
+  const locked = runs.filter(run => run.status === "LOCKED");
+  if (!locked.length) return result;
+  const ids = locked.map(run => run.id);
+  const [lines, matches] = await Promise.all([
+    db.select({
+      id: payrollRunEmployees.payrollRunId,
+      net: sql<string>`sum(${payrollRunEmployees.netSalary})`,
+      usd: sql<string>`sum(${payrollRunEmployees.netSalaryUsd})`,
+      zig: sql<string>`sum(${payrollRunEmployees.netSalaryZig})`,
+    }).from(payrollRunEmployees)
+      .where(inArray(payrollRunEmployees.payrollRunId, ids))
+      .groupBy(payrollRunEmployees.payrollRunId),
+    db.select({
+      id: payrollPaymentMatches.payrollRunId,
+      currency: payrollPaymentMatches.currency,
+      amount: sql<string>`sum(${payrollPaymentMatches.amount})`,
+    }).from(payrollPaymentMatches)
+      .where(and(eq(payrollPaymentMatches.companyId, companyId), inArray(payrollPaymentMatches.payrollRunId, ids)))
+      .groupBy(payrollPaymentMatches.payrollRunId, payrollPaymentMatches.currency),
+  ]);
+  const due = new Map(lines.map(line => [line.id, line]));
+  const paid = new Map<number, Record<string, number>>();
+  for (const match of matches) {
+    const amounts = paid.get(match.id) ?? {};
+    amounts[match.currency] = roundMoney(Number(match.amount));
+    paid.set(match.id, amounts);
+  }
+  for (const run of locked) {
+    const line = due.get(run.id);
+    const expected: Record<string, number> = !line ? {} : run.currency === "SPLIT"
+      ? { USD: Number(line.usd), ZiG: Number(line.zig) }
+      : { [run.currency]: Number(line.net) };
+    result.set(run.id, bankPaymentStatus(expected, paid.get(run.id) ?? {}));
+  }
+  return result;
+}
+
 router.get("/runs", async (req, res) => {
   try {
     const companyId = getTargetCompanyId(req);
@@ -4966,7 +5022,10 @@ router.get("/runs", async (req, res) => {
       eq(auditLogs.userId,(req as any).user.id),inArray(auditLogs.entityId,pending),
       inArray(auditLogs.action,["PAYROLL_RUN_CREATED","PAYROLL_RUN_SUBMITTED"]))) : [];
     const prepared=new Set(mine.map(x=>x.id));
-    res.json(results.map(r=>({...r,preparedByMe:prepared.has(String(r.id))})));
+    const payments = await paymentStatuses(companyId, results);
+    res.json(results.map(run => ({
+      ...run, preparedByMe: prepared.has(String(run.id)), paymentStatus: payments.get(run.id) ?? null,
+    })));
 
   } catch (err: any) {
     respondPayrollError(res, err);
@@ -7768,7 +7827,8 @@ router.get("/runs/:runId/report", async (req, res) => {
       lockedAt: run.lockedAt ?? null,
     };
 
-    res.json({ run, lines: evidencedLines, signoff });
+    const payments = await paymentStatuses(companyId, [run]);
+    res.json({ run: { ...run, paymentStatus: payments.get(run.id) ?? null }, lines: evidencedLines, signoff });
   } catch (err: any) {
     respondPayrollError(res, err);
   }
@@ -7791,7 +7851,7 @@ router.get("/runs/:runId/payment-reconciliation", async (req, res) => {
       : { [run.currency]: sumMoney(lines.map((line) => line.netSalary)) };
     const matched: Record<string, number> = {};
     for (const match of matches) matched[match.currency] = roundMoney((matched[match.currency] || 0) + Number(match.amount));
-    res.json({ runId, currency: run.currency, expected, matched, fullyPaid: lines.length > 0 && lines.every((line) => line.isPaid), matches });
+    res.json({ runId, currency: run.currency, expected, matched, fullyPaid: lines.length > 0 && bankPaymentStatus(expected, matched) === "PAID", matches });
   } catch (err: any) { respondPayrollError(res, err); }
 });
 

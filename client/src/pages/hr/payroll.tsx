@@ -2,7 +2,8 @@ import {overtimeRows,overtimeEntries,reviewRoster} from "@shared/payroll-inputs"
 import {BankExportDialog} from "./bank-export-dialog";
 import { ListPagination, useListPagination } from "@/components/hr/pagination";
 import { useEffect, useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
+import { paymentLabels } from "./run-payments";
 import { downloadExcel } from "@/lib/export-utils";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { 
@@ -126,7 +127,10 @@ export default function HRPayrollRuns() {
     queryKey: [`/api/companies/${companyId}/payroll/runs`],
     enabled: !!companyId,
   });
-  const runsPage = useListPagination(runs, [companyId]);
+  const [, navigate] = useLocation();
+  const [paymentFilter, setPaymentFilter] = useState("all");
+  const filteredRuns = runs.filter(run => paymentFilter === "all" || run.paymentStatus === paymentFilter);
+  const runsPage = useListPagination(filteredRuns, [companyId, paymentFilter]);
 
   const { data: activeEmployees = [] as any[] } = useQuery<any[]>({
     queryKey: [`/api/companies/${companyId}/payroll/employees`],
@@ -497,6 +501,17 @@ export default function HRPayrollRuns() {
 
         <Card className="border-slate-200/60 shadow-sm bg-white/50 dark:bg-slate-950/50 backdrop-blur-sm">
           <CardContent className="p-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+              <h2 className="font-semibold">Payroll runs</h2>
+              <label className="flex items-center gap-2 text-sm">
+                Bank status
+                <select className="rounded-md border bg-background p-2" value={paymentFilter}
+                  onChange={event => setPaymentFilter(event.target.value)}>
+                  <option value="all">All runs</option>
+                  {Object.entries(paymentLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+              </label>
+            </div>
             <div className="relative w-full overflow-auto">
               <Table>
                 <TableHeader className="bg-slate-50 dark:bg-slate-900/50">
@@ -505,29 +520,38 @@ export default function HRPayrollRuns() {
 <TableHead className="hidden md:table-cell">Currency</TableHead>
                     <TableHead className="text-right">Total Net</TableHead>
                     <TableHead className="hidden md:table-cell text-right">Deductions</TableHead>
-                    <TableHead>Status</TableHead>
+                    <TableHead>Run status</TableHead>
+                    <TableHead>Bank status</TableHead>
 <TableHead className="sticky right-0 bg-background text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {isLoading ? (
                     <TableRow>
-                      <TableCell colSpan={6} className="h-48 text-center">
+                      <TableCell colSpan={7} className="h-48 text-center">
                         <LoadingRows rows={4} />
                       </TableCell>
                     </TableRow>
-                  ) : runs.length === 0 ? (
+                  ) : filteredRuns.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={6} className="h-48 text-center text-slate-500">
+                      <TableCell colSpan={7} className="h-48 text-center text-slate-500">
                         <FileSpreadsheet className="h-10 w-10 text-slate-300 mx-auto mb-3" />
-                        No payroll runs found. Start a new processing cycle.
+                        {runs.length ? "No runs match this bank status." : "No payroll runs found. Start a new processing cycle."}
                       </TableCell>
                     </TableRow>
                   ) : (
                     runsPage.rows.map((run: any) => (
-                      <TableRow key={run.id} className="group hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
+                      <TableRow key={run.id}
+                        onClick={event => {
+                          if (event.target instanceof Element && event.target.closest("a,button,[role=menuitem],[data-run-actions]")) return;
+                          navigate(`/hr/payroll/${run.id}/report`);
+                        }}
+                        className="cursor-pointer group hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-colors">
                         <TableCell className="font-medium text-slate-900 dark:text-slate-100">
-                          {format(new Date(run.periodStart), "MMM d")} - {format(new Date(run.periodEnd), "MMM d, yyyy")}
+                          <Link className="hover:underline focus-visible:underline" href={`/hr/payroll/${run.id}/report`}>
+                            {format(new Date(run.periodStart), "MMM d")} – {format(new Date(run.periodEnd), "MMM d, yyyy")}
+                            <span className="block text-xs text-muted-foreground">Run #{run.id}</span>
+                          </Link>
                         </TableCell>
 <TableCell className="hidden md:table-cell">
                           <Badge variant="outline" className="text-xs font-mono">
@@ -564,11 +588,19 @@ export default function HRPayrollRuns() {
 {run.status==="PENDING_APPROVAL"?"Awaiting approval":run.status==="PENDING_GL"?"Awaiting GL posting":run.status==="PENDING_GL_REVERSAL"?"Awaiting reversal":run.status}
                           </Badge>
                         </TableCell>
-<TableCell className="sticky right-0 bg-background text-right">
+                        <TableCell>
+                          {run.paymentStatus ? <span className={run.paymentStatus === "PAID" ? "font-medium text-emerald-700 dark:text-emerald-400" : "text-sm"}>
+                            {paymentLabels[run.paymentStatus] ?? "Check payments"}
+                          </span> : <span className="text-muted-foreground">{run.status === "REVERSED" ? "Reversed" : "Pending lock"}</span>}
+                        </TableCell>
+<TableCell data-run-actions className="sticky right-0 bg-background text-right">
 <DropdownMenu><DropdownMenuTrigger asChild>
 <Button variant="outline" size="sm" aria-label={"Actions for run "+run.id}>Actions <ChevronDown className="ml-1 h-3 w-3"/></Button>
 </DropdownMenuTrigger><DropdownMenuContent align="end" className="min-w-52">
-<DropdownMenuItem asChild><Link href={`/hr/payroll/${run.id}/report`}>Run report</Link></DropdownMenuItem>
+<DropdownMenuItem asChild><Link href={`/hr/payroll/${run.id}/report`}>Open payroll</Link></DropdownMenuItem>
+{access?.bank && run.status === "LOCKED" && <DropdownMenuItem asChild>
+  <Link href={`/hr/payroll/${run.id}/report?tab=payments`}>Payments</Link>
+</DropdownMenuItem>}
 <DropdownMenuItem asChild><Link href={`/hr/payroll/${run.id}/payslips`}>View & print payslips</Link></DropdownMenuItem>
 <DropdownMenuItem disabled={!access?.bank||!["APPROVED","PENDING_GL","LOCKED"].includes(run.status)} onSelect={()=>setBankRun(run.id)}>Bank file…</DropdownMenuItem>
 <div className="my-1 border-t"/>

@@ -1,12 +1,14 @@
+import { paymentLabels, RunPayments } from "./run-payments";
+import { Input } from "@/components/ui/input";
 import {EmployerHeader} from "./employer"
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ListPagination, useListPagination } from "@/components/hr/pagination";
-import { useLocation, useParams, Link } from "wouter";
+import { useLocation, useParams, Link, useSearch } from "wouter";
 import { HRLayout } from "@/pages/hr/layout";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
-import { ArrowLeft, Download, Printer, FileBarChart2, Landmark } from "lucide-react";
+import { ArrowLeft, Download, Printer, FileBarChart2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -37,7 +39,22 @@ export default function HrRunReport() {
     enabled: !!companyId && !!runId,
   });
 
-  const linesPage = useListPagination<any>(data?.lines ?? [], [companyId, runId]);
+  const [search, setSearch] = useState("");
+  const [order, setOrder] = useState("name");
+  const [view, setView] = useState("pay");
+  const [showPayments, setShowPayments] = useState(new URLSearchParams(useSearch()).get("tab") === "payments");
+  const query = search.trim().toLowerCase();
+  const filtered = (data?.lines ?? []).filter((row: any) =>
+    [row.employee.firstName, row.employee.lastName, row.employee.employeeNumber].join(" ").toLowerCase().includes(query)
+  );
+  filtered.sort((a: any, b: any) => {
+    if (order === "net") return Number(b.runData.netSalary) - Number(a.runData.netSalary);
+    if (order === "gross") return Number(b.runData.grossSalary) - Number(a.runData.grossSalary);
+    if (order === "staff") return String(a.employee.employeeNumber ?? "").localeCompare(
+      String(b.employee.employeeNumber ?? ""), undefined, { numeric: true });
+    return a.employee.lastName.localeCompare(b.employee.lastName) || a.employee.firstName.localeCompare(b.employee.firstName);
+  });
+  const linesPage = useListPagination<any>(filtered, [companyId, runId, query, order, view]);
   if (isLoading) {
     return (
       <HRLayout>
@@ -143,6 +160,37 @@ export default function HrRunReport() {
     },
   ];
 
+  const visibleColumns = breakdownColumns.filter(column => {
+    if (printAll || view === "all") return true;
+    if (view === "ytd") return column.ytd;
+    return !column.ytd && !["Taxable Income", "Employer Cost"].includes(column.label);
+  });
+
+  function exportBreakdown() {
+    const headers = ["Run", "Period start", "Period end", "Staff number", "Employee", "Currency",
+      ...breakdownColumns.map(column => column.label), "Total deductions", "Tax table"];
+    const rows = filtered.map((row: any) => [
+      run.id, run.periodStart, run.periodEnd, row.employee.employeeNumber,
+      [row.employee.firstName, row.employee.lastName].join(" "), moneyCurrency,
+      ...breakdownColumns.map(column => {
+        const value = column.line(row);
+        return value == null ? "" : Number(value).toFixed(2);
+      }), Number(row.runData.totalDeductions).toFixed(2), row.taxTableLabel,
+    ]);
+    const quote = (value: unknown) => {
+      const text = String(value ?? "");
+      const safe = /^[\s]*[=+@-]/.test(text) && !/^-\d+(\.\d+)?$/.test(text) ? "'" + text : text;
+      return '"' + safe.replace(/"/g, '""') + '"';
+    };
+    const csv = [headers, ...rows].map(row => row.map(quote).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `payroll-${run.id}-employees.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   const monthValue = String(run.periodEnd).slice(0, 7);
   const yearValue = String(run.periodEnd).slice(0, 4);
   const monthLabel = format(new Date(run.periodEnd), "MMMM yyyy");
@@ -166,29 +214,24 @@ export default function HrRunReport() {
       `}</style>
 
       <div className="space-y-6">
-        <div className="flex items-center gap-4 print:hidden">
-          <Link href={`/hr/payroll/${runId}/payslips`}>
-            <Button variant="outline" size="icon" className="h-9 w-9">
+        <div className="flex flex-wrap items-center gap-3 print:hidden">
+          <Link href="/hr/payroll">
+            <Button aria-label="Back to payroll runs" variant="outline" size="icon" className="h-9 w-9">
               <ArrowLeft className="h-4 w-4" />
             </Button>
           </Link>
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
               <FileBarChart2 className="h-6 w-6 text-blue-600" />
-              Payroll Run Report
+              Payroll run #{run.id}
             </h1>
             <p className="text-sm text-slate-500 dark:text-slate-400">
               {format(new Date(run.periodStart), "MMM d, yyyy")} - {format(new Date(run.periodEnd), "MMM d, yyyy")}
               {run.payFrequency ? `  •  ${run.payFrequency}` : ""}  •  {run.currency}
             </p>
           </div>
-          <div className="ml-auto flex items-center gap-2">
-            <Link href="/hr/reports/zimra">
-              <Button variant="outline">
-                <Landmark className="mr-2 h-4 w-4" />
-                {fa.authorityShortName} Reports
-              </Button>
-            </Link>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <Link href={`/hr/payroll/${runId}/payslips`}><Button variant="outline">Payslips</Button></Link>
             <Button disabled={!access?.export}
               variant="outline"
               onClick={() => downloadExcel(`/api/companies/${companyId}/payroll/report/csv?runId=${runId}`, `payroll_report_run_${runId}.csv`)}
@@ -206,8 +249,10 @@ export default function HrRunReport() {
         {/* P2/ITF16/P6/ZIMDEF are ZIMRA filings; a Lesotho run has no equivalent
             return yet, so offering the buttons would only export the wrong form. */}
         {fa.isZimbabwe && access?.export && (
+          <details className="print:hidden rounded-lg border p-3">
+            <summary className="cursor-pointer font-medium">Statutory reports</summary>
           <div className="flex flex-wrap items-center gap-2 print:hidden rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 px-4 py-3">
-            <span className="text-sm font-medium text-slate-500 mr-1">{fa.authorityShortName} exports for this run:</span>
+
             <Button
               variant="ghost"
               size="sm"
@@ -245,10 +290,23 @@ export default function HrRunReport() {
               ZIMDEF (month)
             </Button>
           </div>
+          </details>
         )}
 
         <div id="run-report" className="space-y-6">
           <EmployerHeader companyId={companyId}/>
+          {run.status === "LOCKED" && <section className="print:hidden rounded-lg border p-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <strong>Bank payments</strong>
+              <span>{paymentLabels[run.paymentStatus] ?? "Status unavailable"}</span>
+              {access?.bank && <Button variant="outline" size="sm" aria-expanded={showPayments}
+                onClick={() => setShowPayments(!showPayments)}>
+                {showPayments ? "Hide payments" : "View payments"}
+              </Button>}
+            </div>
+            {showPayments && access?.bank && companyId && <RunPayments key={run.id}
+              companyId={companyId} runId={run.id} canApprove={access.approve} />}
+          </section>}
           {run.currency==="SPLIT" && <p className="font-semibold">Net payments · USD {sumBy(l=>l.runData.netSalaryUsd).toFixed(2)} · ZiG {sumBy(l=>l.runData.netSalaryZig).toFixed(2)} · 1 USD = {Number(run.exchangeRate)} ZiG</p>}
           <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">
             <div>
@@ -320,6 +378,8 @@ export default function HrRunReport() {
             </Card>
           </div>
 
+          <details className="rounded-lg border p-3" open={printAll}>
+            <summary className="cursor-pointer font-medium">Deductions and employer contributions</summary>
           <div className="grid gap-6 lg:grid-cols-2">
             <Card className="border-slate-200/60 dark:border-slate-800 shadow-sm overflow-hidden">
               <CardHeader className="bg-slate-50/50 dark:bg-slate-900/20 border-b border-slate-100 dark:border-slate-800 py-3">
@@ -388,21 +448,36 @@ export default function HrRunReport() {
               </CardContent>
             </Card>
           </div>
+          </details>
 
           <Card className="border-slate-200/60 dark:border-slate-800 shadow-sm overflow-hidden">
             <CardHeader className="bg-slate-50/50 dark:bg-slate-900/20 border-b border-slate-100 dark:border-slate-800 py-3">
               <CardTitle className="text-sm">Employee Breakdown</CardTitle>
-              <CardDescription className="text-xs">
-                Per-employee earnings, deductions and employer cost, with year-to-date in {moneyCurrency} -
-                this run's currency only, ZiG and USD totals are never added together.
-              </CardDescription>
+              <div className="flex flex-wrap items-center gap-2 print:hidden">
+                <Input type="search" className="max-w-xs" aria-label="Search employees" placeholder="Name or staff number"
+                  value={search} onChange={event => setSearch(event.target.value)} />
+                <select aria-label="Sort employees" className="rounded-md border bg-background p-2 text-sm"
+                  value={order} onChange={event => setOrder(event.target.value)}>
+                  <option value="name">Surname</option><option value="staff">Staff number</option>
+                  <option value="net">Highest net pay</option><option value="gross">Highest gross pay</option>
+                </select>
+                <select aria-label="Breakdown columns" className="rounded-md border bg-background p-2 text-sm"
+                  value={view} onChange={event => setView(event.target.value)}>
+                  <option value="pay">Pay details</option><option value="ytd">Year to date</option>
+                  <option value="all">All columns</option>
+                </select>
+                <Button disabled={!access?.export || !filtered.length} variant="outline" onClick={exportBreakdown}>
+                  <Download className="mr-2 h-4 w-4" />Export employees ({filtered.length})
+                </Button>
+              </div>
+              {!filtered.length && <p className="print:hidden text-sm">No employees match your search.</p>}
             </CardHeader>
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Employee</TableHead>
-                    {breakdownColumns.map((column) => (
+                    <TableHead className="md:sticky left-0 z-10 bg-background">Employee</TableHead>
+                    {visibleColumns.map((column) => (
                       <TableHead key={column.label} className={`text-right ${column.headerClass ?? ""}`}>{column.label}</TableHead>
                     ))}
                   </TableRow>
@@ -410,7 +485,7 @@ export default function HrRunReport() {
                 <TableBody>
                   {(printAll ? lines : linesPage.rows).map((l: any) => (
                     <TableRow key={l.runData.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                      <TableCell>
+                      <TableCell className="md:sticky left-0 bg-background">
                         <div className="font-medium text-slate-900 dark:text-white">
                           {l.employee.firstName} {l.employee.lastName}
                         </div>
@@ -430,7 +505,7 @@ export default function HrRunReport() {
                           </div>
                         )}
                       </TableCell>
-                      {breakdownColumns.map((column) => (
+                      {visibleColumns.map((column) => (
                         <TableCell key={column.label} className={`text-right ${column.className ?? ""}`}>
                           {column.ytd && !l.ytd ? (
                             // No history in this currency for this employee - an em dash,
@@ -444,10 +519,10 @@ export default function HrRunReport() {
                     </TableRow>
                   ))}
                   <TableRow className="bg-slate-50 dark:bg-slate-900/50 font-bold">
-                    <TableCell>Total</TableCell>
-                    {breakdownColumns.map((column) => (
+                    <TableCell>{query && !printAll ? "Filtered total" : "Run total"}</TableCell>
+                    {visibleColumns.map((column) => (
                       <TableCell key={column.label} className="text-right">
-                        {column.total === null ? "" : formatMoney(column.total, column.denomination ?? moneyCurrency)}
+                        {column.total === null ? "" : formatMoney(query && !printAll ? sumMoney(filtered.map((row: any) => column.line(row))) : column.total, column.denomination ?? moneyCurrency)}
                       </TableCell>
                     ))}
                   </TableRow>

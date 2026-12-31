@@ -254,7 +254,7 @@ export const InvoicePDF = ({ invoice, company, customer, qrCodeUrl, taxTypes, te
     })();
 
     const pageFont = pdfFontFamily('Helvetica');
-    const designerSettings = templateSettings || getStoredInvoiceTemplateSettings(company?.id || invoice?.companyId, company?.invoiceTemplate);
+    const designerSettings = templateSettings || getStoredInvoiceTemplateSettings(company?.id || invoice?.companyId, company?.invoiceTemplate, company?.featureSettings);
     const template = getInvoiceTemplate(templateSettings?.defaultTemplateId || invoice.invoiceTemplate || designerSettings.defaultTemplateId);
     const accentColor = designerSettings.accentColor || company?.primaryColor || template.accent || '#2563eb';
     const compact = designerSettings.density === 'compact' || template.density === 'compact';

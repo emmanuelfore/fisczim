@@ -34,7 +34,8 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
+import { currentVatRate, productVatRate, standardVatRate } from "@shared/vat-rate";
 import { Redirect, useLocation, useSearch } from "wouter";
 import { isQuotationDocument } from "@shared/quotation-document";
 import { useConvertQuotationToSalesOrder, useConvertToInvoice, useCreateQuotation, useIssueQuotation, useQuotation, useUpdateQuotation } from "@/hooks/use-quotations";
@@ -305,7 +306,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
       setCustomFields(existingInvoice.customFields || []);
       setInvoiceTemplate(
         (existingInvoice.invoiceTemplate as InvoiceTemplateId) ||
-          getStoredInvoiceTemplateSettings(companyId, company?.invoiceTemplate).defaultTemplateId,
+          getStoredInvoiceTemplateSettings(companyId, company?.invoiceTemplate, company?.featureSettings).defaultTemplateId,
       );
       setTaxInclusive(existingInvoice.taxInclusive || false);
       setCurrencyCode(existingInvoice.currency || "USD");
@@ -363,16 +364,12 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
   const [customFields, setCustomFields] = useState<CustomFieldValue[]>([]);
   const [selectedInvoiceTemplate, setInvoiceTemplate] = useState<InvoiceTemplateId>();
   const invoiceTemplate = selectedInvoiceTemplate ??
-    getStoredInvoiceTemplateSettings(companyId, company?.invoiceTemplate).defaultTemplateId;
+    getStoredInvoiceTemplateSettings(companyId, company?.invoiceTemplate, company?.featureSettings).defaultTemplateId;
   const [taxInclusive, setTaxInclusive] = useState<boolean>(false);
 
-  // Helper to get default tax rate based on company registration
-  const getDefaultTaxRate = () => {
-    if (company && !company.vatRegistered) return 0;
-    return 15;
-  };
+  const getDefaultTaxRate = () => standardVatRate(company, taxTypes.data);
 
-  const [items, setItems] = useState<LineItem[]>([
+  const [formItems, setItems] = useState<LineItem[]>([
     {
       localId: Math.random().toString(36).substring(2, 11),
       productId: null,
@@ -382,6 +379,20 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
       taxRate: getDefaultTaxRate(),
     },
   ]);
+  // Lines can predate the company's tax setup loading, or come from a draft saved in this
+  // browser, so the rate is worked out here and is the same for everyone who opens the form.
+  const savedStatus = quotation ? existingQuotation?.status : existingInvoice?.status;
+  const keepsSavedRates = isEditing && !revisingQuotation && savedStatus !== "draft" ||
+    ["CreditNote", "DebitNote"].includes(existingInvoice?.transactionType || "");
+  const items = useMemo(() => keepsSavedRates ? formItems : formItems.map((item) => {
+    const product = item.productId ? products?.find((p) => p.id === item.productId) : undefined;
+    const type = item.taxTypeId ? taxTypes.data?.find((t: any) => t.id === item.taxTypeId) : undefined;
+    let taxRate: number;
+    if (type || product) taxRate = productVatRate(company, { taxRate: product ? product.taxRate : item.taxRate, taxTypeId: item.taxTypeId ?? product?.taxTypeId }, taxTypes.data);
+    else if (item.productId || sourceId) taxRate = currentVatRate(company, item.taxRate, taxTypes.data);
+    else taxRate = standardVatRate(company, taxTypes.data);
+    return taxRate === item.taxRate ? item : { ...item, taxRate };
+  }), [formItems, keepsSavedRates, company, products, taxTypes.data, sourceId]);
   const [isRestored, setIsRestored] = useState(false);
 
   const draftKey = `${quotation ? "quotation" : "invoice"}_draft_${companyId}`;
@@ -423,7 +434,8 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
     setAccountName(company.accountName || "");
     setAccountNumber(company.accountNumber || "");
     setBranchCode(company.branchCode || "");
-    if (!isEditing) setTaxInclusive(company.vatEnabled ?? false);
+    // A copied invoice or restored draft keeps its own choice, however late the company loads.
+    if (!isEditing && !isDuplicating && !isRestored) setTaxInclusive(company.vatEnabled ?? false);
   }, [company, isEditing, isDuplicating, quotation]);
 
   // Currency State
@@ -565,7 +577,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
     // to the company's active taxable rate; a discount reduces the taxable
     // value of the sale it adjusts.
     const discountTaxType = company?.vatRegistered
-      ? taxTypes.data?.find((tax: any) => tax.isActive !== false && Number(tax.rate) > 0)
+      ? taxTypes.data?.find((tax: any) => tax.isActive !== false && Number(tax.rate) === getDefaultTaxRate())
       : taxTypes.data?.find((tax: any) => tax.isActive !== false && Number(tax.rate) === 0);
     setItems([
       ...items,
@@ -595,13 +607,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
       if ((product as any).departmentId && !departmentId) {
         setDepartmentId(String((product as any).departmentId));
       }
-      let taxRate = company?.vatRegistered ? Number(product.taxRate ?? 15) : 0;
-      if (company?.vatRegistered && product.taxCategoryId && taxTypes.data) {
-        const category = taxTypes.data.find((t: any) => t.id === product.taxCategoryId);
-        if (category) {
-          taxRate = Number(category.rate);
-        }
-      }
+      const taxRate = productVatRate(company, product, taxTypes.data);
 
       const productLine = {
         localId,
@@ -2106,7 +2112,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                                                                 item.localId
                                                               ],
                                                               price: "0",
-                                                              taxRate: "15",
+                                                              taxRate: String(standardVatRate(company, taxTypes.data)),
                                                               productType:
                                                                 "good",
                                                               sku: `AUTO-${Date.now().toString().slice(-4)}`,

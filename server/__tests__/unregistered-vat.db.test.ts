@@ -156,6 +156,25 @@ describe.skipIf(!enabled)("VAT on documents, by registration", () => {
     }
   });
 
+  test("an old 15% from an open page or an untyped product is charged at the current rate", async () => {
+    const side = sides.true;
+    const [old] = await db.insert(schema.products).values({ companyId: side.company.id, name: "Old stock", price: "100.00", taxRate: "15.00", isTracked: false } as any).returning();
+    const make = (item: any, extra: any = {}) => post(side, `/api/companies/${side.company.id}/invoices`, {
+      companyId: side.company.id, customerId: side.customer.id, issueDate: new Date(), dueDate: new Date(), currency: "USD", status: "draft",
+      taxInclusive: false, subtotal: "0", taxAmount: "0", total: "0", items: [{ description: "Work", quantity: "1", unitPrice: "100", lineTotal: "100", taxRate: "15", ...item }], ...extra });
+    for (const item of [{}, { productId: old.id }]) {
+      const res = await make(item);
+      expect(res.status, JSON.stringify(res.body)).toBeLessThan(300);
+      expect(await latest(side)).toMatchObject({ tax: 15.5, total: 115.5, rates: [15.5] });
+    }
+    const [before] = await db.insert(schema.invoices).values({ companyId: side.company.id, customerId: side.customer.id, invoiceNumber: "AT-15", issueDate: new Date(), dueDate: new Date(),
+      currency: "USD", subtotal: "100.00", taxAmount: "15.00", total: "115.00", status: "issued", transactionType: "FiscalInvoice" } as any).returning();
+    await db.insert(schema.invoiceItems).values({ invoiceId: before.id, description: "Work", quantity: "1", unitPrice: "100", taxRate: "15.00", lineTotal: "100.00" } as any);
+    const note = await make({}, { transactionType: "CreditNote", relatedInvoiceId: before.id, notes: "Goods returned by the customer" });
+    expect(note.status, JSON.stringify(note.body)).toBeLessThan(300);
+    expect(await latest(side)).toMatchObject({ tax: 15, total: 115, rates: [15] });
+  });
+
   test.each(cases)("vehicle invoices, registered %s", async (registered, vat) => {
     const side = sides[String(registered)];
     const [vehicle] = await db.insert(schema.vehicles).values({ companyId: side.company.id, stockNumber: `S-${suffix}`, make: "Toyota", model: "Hilux",

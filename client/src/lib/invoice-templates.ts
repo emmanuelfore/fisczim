@@ -89,8 +89,11 @@ export function getInvoiceTemplate(id?: string | null) {
   return invoiceTemplates.find(template => template.id === id) || invoiceTemplates[0];
 }
 
-export function getStoredInvoiceTemplateSettings(companyId?: number | string | null, companyTemplate?: string | null): InvoiceTemplateDesignerSettings {
+export function getStoredInvoiceTemplateSettings(companyId?: number | string | null, companyTemplate?: string | null, featureSettings?: unknown): InvoiceTemplateDesignerSettings {
   const defaults = { ...defaultInvoiceTemplateSettings, defaultTemplateId: getInvoiceTemplate(companyTemplate).id };
+  const shared = (featureSettings as { invoiceDesign?: Partial<InvoiceTemplateDesignerSettings> } | null | undefined)?.invoiceDesign;
+  if (shared) return { ...defaults, ...shared, defaultTemplateId: defaults.defaultTemplateId };
+  // Not saved to the company yet: use what this browser has.
   if (typeof window === "undefined" || !companyId) return defaults;
   try {
     const stored = window.localStorage.getItem(`invoice_template_designer_${companyId}`);

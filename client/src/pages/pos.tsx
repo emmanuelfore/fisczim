@@ -160,6 +160,7 @@ import { exactAdd2, exactDiv2, exactMul2, exactSub2 } from "@shared/fiscal-money
 import { RestaurantTableMap } from "@/components/pos/restaurant-table-map";
 
 import { useAuth } from "@/hooks/use-auth";
+import { productVatRate, standardVatRate } from "@shared/vat-rate";
 
 // Refresh the local offline fiscal-sequence cache from the server's
 // authoritative counters. Always attempts the live fetch and only falls
@@ -1062,13 +1063,7 @@ export default function POSPage() {
         );
       }
 
-      let taxRate = company?.vatRegistered ? Number(product.taxRate ?? 15) : 0;
-      if (company?.vatRegistered && product.taxCategoryId && taxTypes.data) {
-        const category = taxTypes.data.find(
-          (t: any) => t.id === product.taxCategoryId,
-        );
-        if (category) taxRate = Number(category.rate);
-      }
+      const taxRate = productVatRate(company, product, taxTypes.data);
 
       const cartItemId = product.serialTrackingEnabled
         ? `${product.id}-${Date.now()}-${Math.random()}`
@@ -1131,13 +1126,7 @@ export default function POSPage() {
         );
       }
 
-      let taxRate = company?.vatRegistered ? Number(product.taxRate ?? 15) : 0;
-      if (company?.vatRegistered && product.taxCategoryId && taxTypes.data) {
-        const category = taxTypes.data.find(
-          (t: any) => t.id === product.taxCategoryId,
-        );
-        if (category) taxRate = Number(category.rate);
-      }
+      const taxRate = productVatRate(company, product, taxTypes.data);
 
       const cartItemId = product.serialTrackingEnabled
         ? `${product.id}-${Date.now()}-${Math.random()}`
@@ -6299,7 +6288,7 @@ export default function POSPage() {
                             quantity: 1,
                             unitPrice: 10.0,
                             lineTotal: 10.0,
-                            taxRate: 15,
+                            taxRate: standardVatRate(company, taxTypes.data),
                           },
                         ],
                         verificationCode: "TEST-PRINT-SUCCESS",

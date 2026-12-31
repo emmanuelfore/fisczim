@@ -34,6 +34,7 @@ import { assertCanApproveType, assertNotSelfApproval } from "../lib/approval-pol
 import { userHasPermission } from "../lib/permissions.js";
 import { APPROVAL_TYPES } from "../../shared/permissions.js";
 import { isNotVatRegistered } from "../lib/vat-status.js";
+import { currentVatRate } from "../../shared/vat-rate.js";
 
 // The approval executor marks a quotation "approved" before it can be turned
 // into an order; the conversion itself then moves it to "accepted". Both are
@@ -1803,7 +1804,8 @@ export function createCustomerFlowRouter(requireAuth: any) {
       let subtotal = 0;
       let taxAmount = 0;
       // A company without VAT registration never charges VAT, whatever the form sends.
-      const noVat = isNotVatRegistered(await storage.getCompany(companyId));
+      const seller = await storage.getCompany(companyId);
+      const noVat = isNotVatRegistered(seller);
 
       const newItems: Omit<typeof salesOrderItems.$inferInsert, "salesOrderId">[] = [];
       for (const item of items) {
@@ -1833,7 +1835,9 @@ export function createCustomerFlowRouter(requireAuth: any) {
         }
 
         const lineTotal = Number(unitPrice) * Number(item.quantity);
-        const taxRate = noVat ? 0 : item.taxRate || 0;
+        // A page opened before the rate changed may still send 15%.
+        const taxRate = noVat ? 0 : Number(item.taxRate) === 15 && !item.taxTypeId
+          ? currentVatRate(seller, item.taxRate, await storage.getTaxTypes(companyId)) : item.taxRate || 0;
         const taxAmt = lineTotal * (taxRate / 100);
 
         subtotal += lineTotal;

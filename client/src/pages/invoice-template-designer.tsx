@@ -33,6 +33,7 @@ import { Check, Loader2, Palette, Save } from "lucide-react";
 import { pdf } from "@react-pdf/renderer";
 import QRCode from "qrcode";
 import { useEffect, useMemo, useState } from "react";
+import { standardVatRate } from "@shared/vat-rate";
 
 export default function InvoiceTemplateDesignerPage() {
   const companyId = parseInt(localStorage.getItem("selectedCompanyId") || "0");
@@ -72,19 +73,11 @@ export default function InvoiceTemplateDesignerPage() {
   const accent = settings.accentColor || selectedTemplate.accent;
 
   useEffect(() => {
-    setSettings(getStoredInvoiceTemplateSettings(companyId, company?.invoiceTemplate));
-  }, [companyId, company?.invoiceTemplate]);
+    setSettings(getStoredInvoiceTemplateSettings(companyId, company?.invoiceTemplate, company?.featureSettings));
+  }, [companyId, company?.invoiceTemplate, company?.featureSettings]);
 
   const updateSettings = (patch: Partial<InvoiceTemplateDesignerSettings>) => {
-    setSettings((current) => {
-      const next = { ...current, ...patch };
-      if (companyId)
-        localStorage.setItem(
-          `invoice_template_designer_${companyId}`,
-          JSON.stringify(next),
-        );
-      return next;
-    });
+    setSettings((current) => ({ ...current, ...patch }));
   };
 
   const saveSettings = async () => {
@@ -100,6 +93,8 @@ export default function InvoiceTemplateDesignerPage() {
         primaryColor: accent,
         featureSettings: {
           ...(company.featureSettings || {}),
+          // Kept with the company, so every login prints the same design.
+          invoiceDesign: { ...settings, accentColor: accent },
           invoiceCustomFields: customFields.map(field => ({ ...field, label: field.label.trim() })),
         },
       });
@@ -172,7 +167,7 @@ export default function InvoiceTemplateDesignerPage() {
             description: "Consulting services",
             quantity: "1",
             unitPrice: "250.00",
-            taxRate: "15",
+            taxRate: String(standardVatRate(company, taxTypes.data)),
             lineTotal: "250.00",
             product: { hsCode: "9983" },
           },
@@ -180,7 +175,7 @@ export default function InvoiceTemplateDesignerPage() {
             description: "Software licence",
             quantity: "1",
             unitPrice: "250.00",
-            taxRate: "15",
+            taxRate: String(standardVatRate(company, taxTypes.data)),
             lineTotal: "250.00",
             product: { hsCode: "8523" },
           },
@@ -188,7 +183,7 @@ export default function InvoiceTemplateDesignerPage() {
             description: "Implementation support",
             quantity: "1",
             unitPrice: "250.00",
-            taxRate: "15",
+            taxRate: String(standardVatRate(company, taxTypes.data)),
             lineTotal: "250.00",
             product: { hsCode: "9983" },
           },

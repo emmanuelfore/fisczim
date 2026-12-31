@@ -40,7 +40,8 @@ import { PDFViewer, PDFDownloadLink } from "@react-pdf/renderer";
 import { InvoicePDF } from "@/components/invoices/pdf-document";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { currentVatRate, productVatRate, standardVatRate } from "@shared/vat-rate";
 import { useLocation } from "wouter";
 import {
   Plus,
@@ -138,16 +139,21 @@ export default function CreateSalesOrderPage() {
   const [taxInclusive, setTaxInclusive] = useState<boolean>(false);
   const [currencyCode, setCurrencyCode] = useState("USD");
   const [exchangeRate, setExchangeRate] = useState("1.00");
-  const [items, setItems] = useState<LineItem[]>([
+  const [formItems, setItems] = useState<LineItem[]>([
     {
       localId: Math.random().toString(36).substring(2, 11),
       productId: null,
       description: "",
       quantity: 1,
       unitPrice: 0,
-      taxRate: 15,
+      taxRate: standardVatRate(company, taxTypes.data),
     },
   ]);
+  // Lines can predate the company's tax setup loading, so the rate is worked out here.
+  const items = useMemo(() => isEditing ? formItems : formItems.map((item) => {
+    const taxRate = item.productId ? currentVatRate(company, item.taxRate, taxTypes.data) : standardVatRate(company, taxTypes.data);
+    return taxRate === item.taxRate ? item : { ...item, taxRate };
+  }), [formItems, isEditing, company, taxTypes.data]);
   const [showPreview, setShowPreview] = useState(false);
 
   const { data: salesOrderSettings } = useSalesOrderSettings(companyId);
@@ -208,7 +214,7 @@ export default function CreateSalesOrderPage() {
         description: "",
         quantity: 1,
         unitPrice: 0,
-        taxRate: 15,
+        taxRate: standardVatRate(company, taxTypes.data),
       },
     ]);
   };
@@ -240,23 +246,7 @@ export default function CreateSalesOrderPage() {
         prev.map((item) => {
           if (item.localId !== localId) return item;
 
-          // Determine tax rate: prefer taxCategoryId if linked, otherwise fallback to product override
-          let taxRate = company?.vatRegistered
-            ? Number(product.taxRate ?? 15)
-            : 0;
-
-          if (
-            company?.vatRegistered &&
-            product.taxCategoryId &&
-            taxTypes.data
-          ) {
-            const category = taxTypes.data.find(
-              (t: any) => t.id === product.taxCategoryId,
-            );
-            if (category) {
-              taxRate = Number(category.rate);
-            }
-          }
+          const taxRate = productVatRate(company, product, taxTypes.data);
 
           const rate = Number(exchangeRate);
           const scaledPrice = Number(product.price) * rate;

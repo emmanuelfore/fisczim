@@ -232,6 +232,7 @@ import { baseCurrencyOf } from "@shared/currency";
 import { resolveProductScope } from "@shared/product-scope";
 import { isQuotationDocument } from "@shared/quotation-document";
 import { allocateOrderDiscount, linesWithOrderDiscount } from "@shared/order-discount";
+import { currentVatRate, standardVatRate } from "@shared/vat-rate";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -486,6 +487,8 @@ export async function registerRoutes(
       priceExchangeRate?: number;
       preserveSubmittedUnitPrice?: boolean;
       vatRegistered?: boolean;
+      /** Set for new sales: the old 15% on a line without a tax type becomes this company's current rate. */
+      currentVatFor?: Parameters<typeof currentVatRate>[0];
       allowManualPriceOverride?: boolean;
       declared?: { discountAmount?: unknown };
       /** Quotation lines cannot store a discount, so theirs stays on the header. */
@@ -591,6 +594,9 @@ export async function registerRoutes(
         ? Number(taxRateById.get(taxTypeId))
         : product ? Number(product.taxRate ?? 0)
         : Number(raw?.taxRate ?? 0);
+      if (options.currentVatFor && taxRate === 15 && !(taxTypeId != null && taxRateById.has(taxTypeId))) {
+        taxRate = currentVatRate(options.currentVatFor, taxRate, await storage.getTaxTypes(companyId));
+      }
       // A company without VAT registration must not charge VAT from a stale
       // product/tax-type default.
       if (options.vatRegistered === false && taxRate > 0) {
@@ -706,6 +712,7 @@ export async function registerRoutes(
     const computed = await computeInvoiceAmountsServer(companyId, rawItems, {
       taxInclusive: Boolean(quotationData.taxInclusive),
       vatRegistered: Boolean(company?.vatRegistered),
+      currentVatFor: company,
       // Quotations support editable line prices (including products whose catalogue price is 0).
       // All totals and tax rates are still strictly recomputed server-side.
       allowManualPriceOverride: true,
@@ -2271,6 +2278,7 @@ export async function registerRoutes(
       };
 
       const taxTypesList = await storage.getTaxTypes(targetCompanyId);
+      const importVatRate = standardVatRate(await storage.getCompany(targetCompanyId), taxTypesList).toFixed(2);
       const categoriesList = await storage.getProductCategories(targetCompanyId);
       const costCentersList = await storage.getCostCenters(targetCompanyId);
 
@@ -2333,7 +2341,7 @@ export async function registerRoutes(
           const searchTaxes = zimraTaxes.length > 0 ? zimraTaxes : activeTaxes;
           
           // Find system default tax IDs based on FDMS sync if available
-          const defaultStandardTaxObj = searchTaxes.find(t => t.zimraTaxId === '3' || t.zimraCode === 'C' || t.rate.toString() === "15.00" || t.rate.toString() === "15.5" || t.rate.toString() === "15.50");
+          const defaultStandardTaxObj = searchTaxes.find(t => Number(t.rate) === Number(importVatRate) && Number(t.rate) > 0) || searchTaxes.find(t => t.zimraTaxId === '3' || t.zimraCode === 'C' || t.rate.toString() === "15.00" || t.rate.toString() === "15.5" || t.rate.toString() === "15.50");
           const defaultZeroTaxObj = searchTaxes.find(t => t.zimraTaxId === '2' || t.zimraTaxId === '1' || t.zimraCode === 'A' || t.zimraCode === 'E' || t.rate.toString() === "0" || t.rate.toString() === "0.00");
           
           const defaultStandardTax = defaultStandardTaxObj?.id || 188;
@@ -2342,7 +2350,7 @@ export async function registerRoutes(
           const defaultTaxObj = classification.isZeroRated ? (defaultZeroTaxObj || activeTaxes.find(t => t.id === defaultZeroTax)) : (defaultStandardTaxObj || activeTaxes.find(t => t.id === defaultStandardTax));
           
           let taxTypeId = defaultTaxObj?.id;
-          let taxRateValue = defaultTaxObj?.rate?.toString() || (classification.isZeroRated ? "0.00" : "15.00");
+          let taxRateValue = defaultTaxObj?.rate?.toString() || (classification.isZeroRated ? "0.00" : importVatRate);
 
           if (taxTypeHeader && (row as any)[taxTypeHeader]) {
             const rawTaxType = (row as any)[taxTypeHeader]?.toString().trim().toUpperCase();
@@ -12270,6 +12278,7 @@ export async function registerRoutes(
         };
 
         const validProducts: any[] = [];
+        const importVatRate = standardVatRate(await storage.getCompany(companyId), await storage.getTaxTypes(companyId)).toFixed(2);
 
         for (const [index, rowRaw] of records.entries()) {
           const row = rowRaw as Record<string, any>;
@@ -12281,7 +12290,7 @@ export async function registerRoutes(
             if (!name) throw new Error("Product Name is required");
 
             const price = parseFloat(row["Price"] || "0");
-            const taxRate = row["Tax Rate"] || "15.00"; // Default standard
+            const taxRate = row["Tax Rate"] || importVatRate;
             const stock = parseFloat(row["Stock"] || "0");
             const isTracked = (row["Track Inventory"] || "").toLowerCase() === "yes";
 
@@ -13528,6 +13537,8 @@ export async function registerRoutes(
       const computed = await computeInvoiceAmountsServer(companyId, input.items, {
         taxInclusive: input.taxInclusive ?? (company as any)?.taxInclusive ?? false,
         vatRegistered: Boolean((company as any)?.vatRegistered),
+        // A note must match its invoice, and at a till the customer has already paid.
+        currentVatFor: !["CreditNote", "DebitNote"].includes(input.transactionType || "") && !effectiveIsPos && !(req.body as any)?.fiscalSignature ? company as any : undefined,
         allowManualPriceOverride: true,
         departmentId: (input as any).departmentId,
         customerId: input.customerId,
@@ -14256,6 +14267,7 @@ export async function registerRoutes(
       const computed = await computeInvoiceAmountsServer(existingInvoice.companyId, lineSource, {
         taxInclusive: input.taxInclusive ?? existingInvoice.taxInclusive ?? false,
         vatRegistered: Boolean(invoiceCompany?.vatRegistered),
+        currentVatFor: existingInvoice.status === "draft" && !["CreditNote", "DebitNote"].includes(existingInvoice.transactionType || "") ? invoiceCompany : undefined,
         allowManualPriceOverride: true,
         departmentId: input.departmentId ?? existingInvoice.departmentId,
         customerId: input.customerId ?? existingInvoice.customerId,
@@ -14526,6 +14538,7 @@ export async function registerRoutes(
       const computed = await computeInvoiceAmountsServer(company.id, rawItems, {
         taxInclusive: (company as any)?.taxInclusive ?? false,
         vatRegistered: Boolean((company as any)?.vatRegistered),
+        currentVatFor: company,
         departmentId: dimensions?.departmentId,
         customerId: genericCustomerId,
         asOf: new Date(),

@@ -3,7 +3,7 @@ import {useEmployer, EmployerHeader} from "./employer"
 import {employerLines} from "@shared/payroll-employer"
 import {BankExportDialog} from "./bank-export-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useParams, Link } from "wouter";
+import { useLocation, useParams, Link } from "wouter";
 import { HRLayout } from "@/pages/hr/layout";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
@@ -44,6 +44,7 @@ const fromCents = (value: number): number => value / 100;
 const TAX_TABLE_UNRECORDED = "Tax table not recorded on this run";
 
 export default function HRPayslips() {
+  const [, navigate] = useLocation();
   const { runId } = useParams();
   const { activeCompany: company } = useActiveCompany();
   const companyId = company?.id;
@@ -616,10 +617,9 @@ Print all ({payslips.length})
                               variant="ghost"
                               size="sm"
                               className="h-8 text-amber-600 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/50"
-                              title="Download P6 annual certificate for this employee"
-                              onClick={() => downloadExcel(
-                                `/api/companies/${companyId}/payroll/exports/p6?taxYear=${new Date(run.periodEnd).getFullYear()}&employeeId=${p.employee.id}`,
-                                `P6_${p.employee.employeeNumber || p.employee.id}_${new Date(run.periodEnd).getFullYear()}.csv`
+                              title="View P6 annual certificate for this employee"
+                              onClick={() => navigate(
+                                `/hr/reports/p6?taxYear=${String(run.periodEnd).slice(0, 4)}&employeeId=${p.employee.id}&currency=${encodeURIComponent(run.currency)}`
                               )}
                             >
                               <FileBarChart2 className="mr-2 h-4 w-4" />

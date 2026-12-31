@@ -8027,7 +8027,7 @@ router.get("/exports/itf16", async (req, res) => {
     if (respondMixedReportCurrency(res, report.runs, currency)) return;
     setReportPaymentSummary(res,report);
 
-    const HEADER = "Employee ID,Surname,First Name,Tax Year,Period Employed (months),Total Gross Income,Total Taxable Income,Total PAYE,Total AIDS Levy,Total Medical Aid Credits,Total Net PAYE Payable\n";
+    const HEADER = "Employee ID,Surname,First Name,National ID,PAYE Number,Tax Year,Months Employed,Total Gross Income,Total Taxable Income,Total PAYE,Total AIDS Levy,Total Medical Aid Credits,Total Net PAYE Payable\n";
 
     const runTypes: Record<number, string> = {};
     for (const run of report.runs) runTypes[run.id] = run.runType;
@@ -8061,7 +8061,7 @@ router.get("/exports/itf16", async (req, res) => {
 
     let csv = HEADER;
     for (const [eid, data] of Object.entries(agg)) {
-      csv += `${csvEscape(data.emp.nationalId || eid)},${csvEscape(data.emp.lastName)},${csvEscape(data.emp.firstName)},${taxYear},${data.months},${centsToMoney(data.gross).toFixed(2)},${centsToMoney(data.taxable).toFixed(2)},${centsToMoney(data.paye).toFixed(2)},${centsToMoney(data.aids).toFixed(2)},${centsToMoney(data.medical).toFixed(2)},${centsToMoney(data.netPaye).toFixed(2)}\n`;
+      csv += `${csvEscape(data.emp.employeeNumber || eid)},${csvEscape(data.emp.lastName)},${csvEscape(data.emp.firstName)},${csvEscape(data.emp.nationalId)},${csvEscape(data.emp.zimraTaxNumber)},${taxYear},${data.months},${centsToMoney(data.gross).toFixed(2)},${centsToMoney(data.taxable).toFixed(2)},${centsToMoney(data.paye).toFixed(2)},${centsToMoney(data.aids).toFixed(2)},${centsToMoney(data.medical).toFixed(2)},${centsToMoney(data.netPaye).toFixed(2)}\n`;
     }
 
     res.setHeader('Content-Type', 'text/csv');
@@ -8108,8 +8108,8 @@ router.get("/exports/p2", async (req, res) => {
     };
 
     if (req.query.format === "csv") {
-      const csv = "Month,Employees Paid,Total Gross,PAYE,AIDS Levy,Total Remittable\n"
-        + `${month},${lines.length},${result.totalGross},${result.totalPaye},${result.totalAids},${result.totalRemittable}\n`;
+      const csv = "Month,Employer BP Number,Currency,Employees Paid,Total Gross,PAYE,AIDS Levy,Total Remittable\n"
+        + `${month},${csvEscape(report.company.bpNumber)},${result.currency === "SPLIT" ? "USD equivalent" : result.currency},${lines.length},${result.totalGross},${result.totalPaye},${result.totalAids},${result.totalRemittable}\n`;
       res.setHeader('Content-Type', 'text/csv');
       res.setHeader('Content-Disposition', `attachment; filename=P2_${month}${reportCurrencySuffix(currency)}.csv`);
       return res.send(csv);

@@ -2,7 +2,7 @@ import {EmployerHeader} from "./employer"
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ListPagination, useListPagination } from "@/components/hr/pagination";
-import { useParams, Link } from "wouter";
+import { useLocation, useParams, Link } from "wouter";
 import { HRLayout } from "@/pages/hr/layout";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
@@ -22,6 +22,7 @@ import { jurisdictionForCountry, jurisdictionLevies, STATUTORY_RULE_CODES } from
 const TAX_TABLE_UNRECORDED = "Tax table not recorded on this run";
 
 export default function HrRunReport() {
+  const [, navigate] = useLocation();
   const { runId } = useParams();
   const [printAll, setPrintAll] = useState(false);
   const { activeCompany: company } = useActiveCompany();
@@ -212,7 +213,7 @@ export default function HrRunReport() {
               size="sm"
               className="h-8 text-blue-700 dark:text-blue-400"
               title={`P2 monthly return for ${monthLabel} in ${run.currency}`}
-              onClick={() => downloadExcel(`/api/companies/${companyId}/payroll/exports/p2?month=${monthValue}&format=csv${exportCurrencyQuery}`, `P2_${monthValue}${exportCurrencySuffix}.csv`)}
+              onClick={() => navigate(`/hr/reports/p2?month=${monthValue}${exportCurrencyQuery}`)}
             >
               P2 Return (month)
             </Button>
@@ -221,7 +222,7 @@ export default function HrRunReport() {
               size="sm"
               className="h-8 text-indigo-700 dark:text-indigo-400"
               title={`ITF16 annual return for ${yearValue} in ${run.currency}`}
-              onClick={() => downloadExcel(`/api/companies/${companyId}/payroll/exports/itf16?taxYear=${yearValue}${exportCurrencyQuery}`, `ITF16_${yearValue}${exportCurrencySuffix}.csv`)}
+              onClick={() => navigate(`/hr/reports/itf16?taxYear=${yearValue}${exportCurrencyQuery}`)}
             >
               ITF16 (year)
             </Button>
@@ -230,7 +231,7 @@ export default function HrRunReport() {
               size="sm"
               className="h-8 text-amber-700 dark:text-amber-400"
               title={`P6 certificates for ${yearValue} in ${run.currency}`}
-              onClick={() => downloadExcel(`/api/companies/${companyId}/payroll/exports/p6?taxYear=${yearValue}${exportCurrencyQuery}`, `P6_${yearValue}${exportCurrencySuffix}.csv`)}
+              onClick={() => navigate(`/hr/reports/p6?taxYear=${yearValue}${exportCurrencyQuery}`)}
             >
               P6 Certificates (year)
             </Button>

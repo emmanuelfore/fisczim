@@ -1,5 +1,5 @@
 import { EmployerHeader, PrintReport } from "./employer";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -106,7 +106,11 @@ export default function ZimraReports() {
 
   // A return is filed in one currency at a time, so "any" means "whatever the
   // period holds" and the server refuses it when two currencies were paid.
-  const [reportCurrency, setReportCurrency] = useState<string>("any");
+  const params = new URLSearchParams(useSearch());
+  const currency = params.get("currency") ?? "";
+  const [reportCurrency, setReportCurrency] = useState(
+    ["USD", "ZiG", "SPLIT"].includes(currency) ? currency : "any",
+  );
   const currencyQuery =
     reportCurrency === "any"
       ? ""
@@ -123,10 +127,12 @@ export default function ZimraReports() {
   const kind = titles[slug] ? slug : "p2";
   const annual = kind === "p6" || kind === "itf16";
   const [period, setPeriod] = useState(
-    new Date().toISOString().slice(0, annual ? 4 : 7),
+    params.get(annual ? "taxYear" : "month") ?? new Date().toISOString().slice(0, annual ? 4 : 7),
   );
   const valid = annual ? /^\d{4}$/.test(period) : /^\d{4}-\d{2}$/.test(period);
-  const path = `/api/companies/${companyId}/payroll/exports/${kind}?${annual ? "taxYear" : "month"}=${period}&format=csv${currencyQuery}`;
+  const employeeId = kind === "p6" ? params.get("employeeId") : null;
+  const employeeQuery = employeeId ? "&employeeId=" + encodeURIComponent(employeeId) : "";
+  const path = `/api/companies/${companyId}/payroll/exports/${kind}?${annual ? "taxYear" : "month"}=${period}&format=csv${currencyQuery}${employeeQuery}`;
   const supported = levies(
     kind === "zimdef"
       ? STATUTORY_RULE_CODES.zimdef
@@ -180,6 +186,7 @@ export default function ZimraReports() {
     <HRLayout>
       <div className="space-y-5">
         <h1 className="text-2xl font-bold">{titles[kind]}</h1>
+        {employeeId && <a className="underline" href={`/hr/reports/p6?taxYear=${period}${currencyQuery}`}>View all employees</a>}
         <EmployerHeader companyId={companyId} />
         {data?.payments && <p className="text-sm"><strong>{data.payments}</strong> · Return amounts in USD equivalent</p>}
         <Card>
@@ -240,7 +247,7 @@ export default function ZimraReports() {
               <>
                 <div className="overflow-auto rounded-lg border">
                   <table className="w-full min-w-max text-sm">
-                    <thead className="bg-purple-50 dark:bg-purple-950">
+                    <thead className="sticky top-0 bg-purple-50 dark:bg-purple-950">
                       <tr>
                         {data.headers.map((h, i) => (
                           <th className="p-3 text-left" key={i}>

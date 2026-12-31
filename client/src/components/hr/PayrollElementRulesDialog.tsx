@@ -1,3 +1,5 @@
+import { jurisdictionForCountry } from "@shared/statutory/jurisdictions";
+import { useActiveCompany } from "@/hooks/use-active-company";
 import {PagedRows} from "@/components/hr/pagination";
 import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -48,6 +50,7 @@ type ElementRuleForm = {
   type: "ALLOWANCE" | "DEDUCTION";
   name: string;
   calculationMethod: "FIXED" | "PERCENTAGE";
+  currency: string;
   amount: string;
   percentageRate: string;
   isTaxable: boolean;
@@ -71,6 +74,7 @@ function blankForm(selectedEmployeeIds: number[]): ElementRuleForm {
     type: "ALLOWANCE",
     name: "",
     calculationMethod: "FIXED",
+    currency: "",
     amount: "",
     percentageRate: "",
     isTaxable: true,
@@ -135,6 +139,7 @@ export function PayrollElementRulesDialog({
         type: form.type,
         name: form.name,
         calculationMethod: form.calculationMethod,
+        currency: form.calculationMethod === "FIXED" ? form.currency : null,
         amount: form.calculationMethod === "FIXED" ? form.amount : null,
         percentageRate: form.calculationMethod === "PERCENTAGE" ? form.percentageRate : null,
         isTaxable: form.isTaxable,
@@ -184,7 +189,8 @@ export function PayrollElementRulesDialog({
       type: rule.type,
       name: rule.name,
       calculationMethod: rule.calculationMethod,
-      amount: rule.amount ? String(rule.amount) : "",
+      currency: rule.currency || "",
+      amount: rule.amount ? (rule.currency || "Review currency") + " " + rule.amount : "",
       percentageRate: rule.percentageRate ? String(rule.percentageRate) : "",
       isTaxable: !!rule.isTaxable,
       isTaxDeductible: !!rule.isTaxDeductible,
@@ -204,13 +210,23 @@ export function PayrollElementRulesDialog({
     }));
   };
 
+  const { activeCompany } = useActiveCompany();
+  const currencies = jurisdictionForCountry(activeCompany?.country).currencies.filter(c => c !== "SPLIT");
+  const targets = employees.filter(emp => form.appliesToAll || form.employeeIds.includes(emp.id));
+  const counts = currencies.map(code => {
+    const count = targets.filter(emp => {
+      const c = emp.contracts?.find((contract:any) => contract.isActive !== false)?.currency;
+      return (c === "SPLIT" ? "USD" : c) === code;
+    }).length;
+    return {code, count};
+  });
   const canSave =
     !!companyId &&
     form.name.trim().length > 0 &&
     !!form.startDate &&
     (form.appliesToAll || form.employeeIds.length > 0) &&
     (form.calculationMethod === "FIXED"
-      ? Number(form.amount) >= 0 && form.amount !== ""
+      ? !!form.currency && Number(form.amount) >= 0 && form.amount !== ""
       : Number(form.percentageRate) > 0 && Number(form.percentageRate) <= 100);
 
   return (
@@ -221,7 +237,7 @@ export function PayrollElementRulesDialog({
             <DialogTitle>Bulk allowances &amp; deductions</DialogTitle>
             <DialogDescription>
               Apply a pay item to all employees, including future hires, or only to selected employees.
-              Fixed amounts use the payroll currency. Split runs use USD. Percentages apply to basic salary.
+              Fixed amounts apply only to matching payrolls. Split runs use USD. Percentages apply to basic salary.
             </DialogDescription>
           </DialogHeader>
 
@@ -285,9 +301,19 @@ export function PayrollElementRulesDialog({
                   />
                 </div>
 
+                <div className="col-span-full text-xs rounded-lg bg-muted p-3">
+                  Current contracts · {counts.map(c=>c.code+" "+c.count).join(" · ")} · Unclassified {targets.length-counts.reduce((sum,c)=>sum+c.count,0)}
+                  {form.calculationMethod==="FIXED" && form.currency && <p className="font-medium mt-1">{counts.find(c=>c.code===form.currency)?.count ?? 0} matching contracts · {form.currency} {form.amount || "0"} each before proration</p>}
+                  <p>Run dates, branch and eligibility determine final amounts.</p>
+                </div>
                 {form.calculationMethod === "FIXED" ? (
                   <div className="space-y-1">
-                    <Label className="text-xs">Amount per period (payroll currency)</Label>
+                    <Label className="text-xs">Currency</Label>
+                    <select aria-label="Fixed amount currency" required className="w-full h-9 rounded-md border bg-background px-2 text-sm" value={form.currency} onChange={e=>setForm({...form,currency:e.target.value})}>
+                      <option value="">Choose currency</option>
+                      {currencies.map(code=><option key={code} value={code}>{code}{code==="USD" && currencies.includes("ZiG")?" (includes split)":""}</option>)}
+                    </select>
+                    <Label className="text-xs">Amount per period</Label>
                     <Input
                       className="h-8"
                       type="number"
@@ -373,7 +399,7 @@ export function PayrollElementRulesDialog({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="ALL">All employees (including future hires)</SelectItem>
+                      <SelectItem value="ALL">All eligible employees (including future hires)</SelectItem>
                       <SelectItem value="SELECTED">Selected employees only</SelectItem>
                     </SelectContent>
                   </Select>
@@ -394,7 +420,7 @@ export function PayrollElementRulesDialog({
                             onCheckedChange={(checked) => toggleEmployee(employee.id, !!checked)}
                           />
                           <span>{employee.firstName} {employee.lastName}</span>
-                          <span className="text-muted-foreground">· {employee.employeeNumber}</span>
+                          <span className="text-muted-foreground">· {employee.employeeNumber} · {employee.contracts?.[0]?.currency || "No contract"}</span>
                         </label>
                       ))
                     )}

@@ -1068,7 +1068,7 @@ export function TaxCreditClaimsSection({ companyId, initialEmployee }: { company
     qualifyingExpenses: "",
     annualAmountOverride: "",
     documentationReference: "",
-    effectiveFrom: `${currentYear}-01-01`,
+    effectiveFrom: format(new Date(),"yyyy-MM-dd"),
     effectiveTo: `${currentYear}-12-31`,
     notes: "",
   });
@@ -1089,7 +1089,12 @@ export function TaxCreditClaimsSection({ companyId, initialEmployee }: { company
   const selectedRule = exactRule ?? creditRules.find(rule => rule.ruleCode === form.creditCode);
   const needsAmount = form.currency === "ZiG" && form.creditCode !== "MEDICAL_CREDIT" && !selectedRule?.annualAmount;
 
-  const visibleClaims = (credits ?? []).filter(claim => !form.employeeId || String(claim.employeeId) === form.employeeId);
+  const receipt = form.creditCode === "MEDICAL_CREDIT" || selectedRule?.calculationType === "PERCENT_OF_QUALIFYING_EXPENSE";
+  const [reviewEmployee, setReviewEmployee] = useState(initialEmployee);
+  const [reviewCurrency, setReviewCurrency] = useState("");
+  const visibleClaims = (credits ?? []).filter(claim =>
+    (!reviewEmployee || String(claim.employeeId) === reviewEmployee) &&
+    (!reviewCurrency || String(claim.currency).toUpperCase() === reviewCurrency));
   const createMutation = useMutation({
     mutationFn: async () => {
 
@@ -1103,7 +1108,7 @@ export function TaxCreditClaimsSection({ companyId, initialEmployee }: { company
         annualAmountOverride: form.annualAmountOverride === "" ? null : Number(form.annualAmountOverride),
         documentationReference: form.documentationReference,
         effectiveFrom: form.effectiveFrom,
-        effectiveTo: form.effectiveTo || null,
+        effectiveTo: receipt ? form.effectiveFrom : form.effectiveTo || null,
         notes: form.notes,
       });
       return res.json();
@@ -1144,8 +1149,6 @@ export function TaxCreditClaimsSection({ companyId, initialEmployee }: { company
         </div>
       </div>
 
-      {form.employeeId && <Button type="button" variant="outline" size="sm"
-        onClick={() => setForm({ ...form, employeeId: "" })}>Show all employees</Button>}
       <form
         className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end"
         onSubmit={(e) => { e.preventDefault(); createMutation.mutate(); }}
@@ -1203,12 +1206,12 @@ export function TaxCreditClaimsSection({ companyId, initialEmployee }: { company
           <Input value={form.documentationReference} onChange={(e) => setForm({ ...form, documentationReference: e.target.value })} />
         </div>
         <div className="space-y-1">
-          <Label>Effective from</Label>
-          <Input type="date" required value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} />
+          <Label>{receipt ? "Claim date" : "Effective from"}</Label>
+          <Input type="date" required min={receipt ? form.taxYear+"-01-01":undefined} max={receipt ? form.taxYear+"-12-31":undefined} value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} />
         </div>
         <div className="space-y-1">
-          <Label>Effective to</Label>
-          <Input type="date" value={form.effectiveTo} onChange={(e) => setForm({ ...form, effectiveTo: e.target.value })} />
+          {receipt ? <p className="text-sm">Applied once in the regular payroll covering the claim date. Enter expenses in {form.currency}.</p> : <><Label>Effective to</Label>
+          <Input type="date" value={form.effectiveTo} onChange={(e) => setForm({ ...form, effectiveTo: e.target.value })} /></>}
         </div>
         <div className="space-y-1 md:col-span-2">
           <Label>Notes / interactions</Label>
@@ -1221,6 +1224,16 @@ export function TaxCreditClaimsSection({ companyId, initialEmployee }: { company
         <Button type="submit" disabled={!form.employeeId || createMutation.isPending || (needsAmount && !(Number(form.annualAmountOverride) > 0))} className="md:w-fit">Submit claim</Button>
       </form>
 
+      <div className="flex flex-wrap gap-3 items-center border-t pt-4">
+        <strong>Review claims · {visibleClaims.length}</strong>
+        <select aria-label="Review employee" className="max-w-full rounded-md border bg-background p-2 text-sm" value={reviewEmployee} onChange={e=>setReviewEmployee(e.target.value)}>
+          <option value="">All employees</option>
+          {(employees || []).map(emp=><option key={emp.id} value={emp.id}>{employeeName(emp.id)} · {emp.employeeNumber}</option>)}
+        </select>
+        <select aria-label="Review currency" className="rounded-md border bg-background p-2 text-sm" value={reviewCurrency} onChange={e=>setReviewCurrency(e.target.value)}>
+          <option value="">All currencies</option><option>USD</option><option value="ZIG">ZiG</option>
+        </select>
+      </div>
       <PagedRows items={visibleClaims}>{shown=>(
 <Table>
         <TableHeader>
@@ -1239,7 +1252,7 @@ export function TaxCreditClaimsSection({ companyId, initialEmployee }: { company
           ) : shown.map((claim) => (
             <TableRow key={claim.id}>
               <TableCell className="font-medium">{employeeName(claim.employeeId)}</TableCell>
-              <TableCell>{String(claim.creditCode).replace(/_/g, " ")}</TableCell>
+              <TableCell>{String(claim.creditCode).replace(/_/g, " ")}<div className="text-xs text-muted-foreground">{claim.documentationReference || "No evidence reference"}</div></TableCell>
               <TableCell>
                 {claim.taxYear}<br />
                 <span className="text-xs text-muted-foreground">

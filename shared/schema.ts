@@ -4679,6 +4679,7 @@ export const employeePayrollProfiles = pgTable("employee_payroll_profiles", {
 
 // 7. Recurring Earnings and Deductions (Salary templates per employee)
 export const payrollRecurringItems = pgTable("payroll_recurring_items", {
+  currency: text("currency"),
   id: serial("id").primaryKey(),
   employeeId: integer("employee_id").references(() => employees.id).notNull(),
   type: text("type").notNull(), // ALLOWANCE, DEDUCTION
@@ -4701,6 +4702,7 @@ export const payrollRecurringItems = pgTable("payroll_recurring_items", {
  * false, the selected employees live in payrollElementRuleEmployees.
  */
 export const payrollElementRules = pgTable("payroll_element_rules", {
+  currency: text("currency"),
   id: serial("id").primaryKey(),
   companyId: integer("company_id").references(() => companies.id, { onDelete: "cascade" }).notNull(),
   type: text("type").notNull(), // ALLOWANCE, DEDUCTION
@@ -5403,6 +5405,7 @@ export const employeeEmploymentHistory = pgTable("employee_employment_history", 
 // 25b4. Effective-dated income/allowance history. Never overwrite an allowance
 // amount; a change closes the current effective record and opens a new one.
 export const employeeIncomeHistory = pgTable("employee_income_history", {
+  currency: text("currency"),
   id: serial("id").primaryKey(),
   companyId: integer("company_id").references(() => companies.id).notNull(),
   employeeId: integer("employee_id").references(() => employees.id).notNull(),
@@ -5424,6 +5427,7 @@ export const employeeIncomeHistory = pgTable("employee_income_history", {
 
 // 25b5. Effective-dated deduction history (mirror of employee_income_history).
 export const employeeDeductionHistory = pgTable("employee_deduction_history", {
+  currency: text("currency"),
   id: serial("id").primaryKey(),
   companyId: integer("company_id").references(() => companies.id).notNull(),
   employeeId: integer("employee_id").references(() => employees.id).notNull(),

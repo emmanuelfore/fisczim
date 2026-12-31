@@ -1,3 +1,5 @@
+import { Link } from "wouter";
+import { isHrOnly } from "@/lib/product-scope";
 import {countLeaveDays} from "@shared/payroll-automation";
 import { ListPagination, useListPagination } from "@/components/hr/pagination";
 import React, { useState } from "react";
@@ -101,6 +103,7 @@ export default function LeaveManagement() {
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Leave Management</h1>
+          {isHrOnly && <div className="flex flex-wrap gap-4 text-sm py-2 font-medium text-[#6545df]"><Link href="/hr/people?tab=balances">Balances & accruals</Link><Link href="/hr/people?tab=history">Leave history</Link></div>}
           <p className="text-sm text-slate-500">Track and approve employee leave requests</p>
         </div>
         <Button onClick={() => setIsModalOpen(true)} className="bg-purple-800 hover:bg-blue-700 text-white">

@@ -175,6 +175,7 @@ export default function HREmployees() {
   });
 
   const [newRecurringItem, setNewRecurringItem] = useState({
+    currency: "",
     type: "ALLOWANCE",
     name: "",
     amount: "",
@@ -669,6 +670,8 @@ export default function HREmployees() {
 
   const openRecurringModal = (employee: any) => {
     setSelectedEmployeeId(employee.id);
+    const code = employee.contracts?.find((c:any)=>c.isActive !== false)?.currency;
+    setNewRecurringItem({type:"ALLOWANCE", currency:code==="SPLIT"?"USD":code || "",name:"",amount:"",isTaxable:true,isTaxDeductible:false,startDate:new Date().toISOString().slice(0,10)});
     setIsRecurringModalOpen(true);
   };
 
@@ -821,6 +824,7 @@ export default function HREmployees() {
             >
               <Plus className="h-4 w-4" /> Create Employee
             </Button>
+            {isHrOnly && <Button asChild variant="outline"><Link href="/hr/people?tab=contracts">Employee records</Link></Button>}
             {isHrOnly && <Button asChild variant="outline"><Link href="/hr/employees/registration">Statutory registration</Link></Button>}
             <Button variant="outline" className="gap-2" onClick={handleExport} aria-label="Export employees as CSV">
               <Download className="h-4 w-4" /> <span className="hidden sm:inline">Export CSV</span>
@@ -1778,8 +1782,12 @@ export default function HREmployees() {
                       <Input className="h-8" required value={newRecurringItem.name} onChange={(e) => setNewRecurringItem({...newRecurringItem, name: e.target.value})} placeholder="e.g. Transport Allowance" />
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">Amount ({currencySign(companyCurrency)})</Label>
-                      <Input className="h-8" type="number" step="0.01" required value={newRecurringItem.amount} onChange={(e) => setNewRecurringItem({...newRecurringItem, amount: e.target.value})} />
+                      <Label className="text-xs">Amount per period</Label>
+                      <select aria-label="Recurring item currency" className="w-full h-9 rounded-md border bg-background text-sm" required value={newRecurringItem.currency} onChange={e=>setNewRecurringItem({...newRecurringItem,currency:e.target.value})}>
+                        <option value="">Select currency</option>
+                        {contractCurrencies.filter(c=>c!=="SPLIT").map(c=><option key={c} value={c}>{c}{c==="USD"&&contractCurrencies.includes("SPLIT")?" (includes split)":""}</option>)}
+                      </select>
+                      <Input className="h-8" type="number" min="0" step="0.01" required value={newRecurringItem.amount} onChange={(e) => setNewRecurringItem({...newRecurringItem, amount: e.target.value})} />
                     </div>
                     <div className="space-y-1">
                       <Label className="text-xs">Start Date</Label>
@@ -1817,7 +1825,7 @@ export default function HREmployees() {
                         const isCompanyRule = item.source === "COMPANY_RULE";
                         const displayValue = item.calculationMethod === "PERCENTAGE"
                           ? `${item.percentageRate}% of basic`
-                          : money(item.amount);
+                          : item.currency ? money(item.amount, item.currency) : "Review currency";
                         return (
                           <div key={item.id} className={cn("flex items-center justify-between p-2.5 rounded-lg border text-sm transition-colors", item.isActive ? "border-slate-200 bg-white" : "border-slate-100 bg-slate-50 opacity-60")}>
                             <div>

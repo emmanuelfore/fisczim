@@ -999,11 +999,20 @@ describe("positions and vacancies", () => {
 describe("company payroll element rules", () => {
   const basePath = "/api/companies/12/payroll/element-rules";
 
+  test.each([undefined, "SPLIT", "EUR"])("rejects invalid fixed denomination %s", async currency => {
+    const result = await call("POST", basePath, {
+      type: "ALLOWANCE", name: "Travel", calculationMethod: "FIXED", amount: 10,
+      currency, appliesToAll: true, startDate: "2026-01-01",
+    });
+    expect([400,422]).toContain(result.status);
+    expect(state.writes).toHaveLength(0);
+  });
+
   test("rejects a fixed rule with no amount", async () => {
     const res = await call("POST", basePath, {
       type: "ALLOWANCE",
       name: "Transport",
-      calculationMethod: "FIXED",
+      calculationMethod: "FIXED", currency: "USD",
       appliesToAll: true,
       startDate: "2026-01-01",
     });
@@ -1030,7 +1039,7 @@ describe("company payroll element rules", () => {
     const res = await call("POST", basePath, {
       type: "ALLOWANCE",
       name: "Transport",
-      calculationMethod: "FIXED",
+      calculationMethod: "FIXED", currency: "USD",
       amount: "25.00",
       appliesToAll: false,
       employeeIds: [],
@@ -1080,7 +1089,7 @@ describe("company payroll element rules", () => {
     const res = await call("POST", basePath, {
       type: "ALLOWANCE",
       name: "Transport",
-      calculationMethod: "FIXED",
+      calculationMethod: "FIXED", currency: "USD",
       amount: "25.00",
       appliesToAll: true,
       startDate: "2026-01-01",
@@ -1096,7 +1105,7 @@ describe("company payroll element rules", () => {
     const res = await call("POST", basePath, {
       type: "ALLOWANCE",
       name: "Transport",
-      calculationMethod: "FIXED",
+      calculationMethod: "FIXED", currency: "USD",
       amount: "25.00",
       appliesToAll: false,
       employeeIds: [99],

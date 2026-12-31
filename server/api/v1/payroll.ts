@@ -1078,10 +1078,12 @@ async function loadApprovedTaxCredits(
   taxYear: number,
   periodStart: string,
   periodEnd: string,
+  bonus: boolean,
 ): Promise<ApprovedTaxCredit[]> {
   const rows = await tx.select({
     id: payrollEmployeeTaxCredits.id,
     creditCode: payrollEmployeeTaxCredits.creditCode,
+    effectiveFrom: payrollEmployeeTaxCredits.effectiveFrom,
     qualifyingExpenses: payrollEmployeeTaxCredits.qualifyingExpenses,
     override: payrollEmployeeTaxCredits.annualAmountOverride,
     calculationType: payrollStatutoryRules.calculationType,
@@ -1103,7 +1105,11 @@ async function loadApprovedTaxCredits(
       sql`(${payrollEmployeeTaxCredits.effectiveTo} IS NULL OR ${payrollEmployeeTaxCredits.effectiveTo} >= ${periodStart})`,
     ));
 
-  return rows.map((row: any) => {
+  // A receipt belongs to one regular assessment period, including draft recalculation.
+  return rows.filter((row:any) => {
+    const expense = row.calculationType === "PERCENT_OF_QUALIFYING_EXPENSE" || String(row.creditCode).toUpperCase() === "MEDICAL_CREDIT";
+    return !expense || (!bonus && row.effectiveFrom >= periodStart && row.effectiveFrom <= periodEnd);
+  }).map((row: any) => {
     const code = String(row.creditCode).toUpperCase();
     const fixedAnnual = ["ELDERLY_CREDIT", "BLIND_CREDIT", "DISABLED_CREDIT"].includes(code);
     const calculationType = row.calculationType === "PERCENT_OF_QUALIFYING_EXPENSE" || code === "MEDICAL_CREDIT"
@@ -2007,8 +2013,9 @@ router.get("/controls/people/:section",async(req,res)=>{
     UNION ALL SELECT -r.id,e.employee_number,e.name,r.leave_type,to_char(r.start_date,'YYYY-MM'),-r.total_days,NULL,r.approved_at::date,'Approved leave'
       FROM leave_requests r JOIN staff e ON e.id=r.employee_id WHERE r.company_id=${companyId} AND r.status='APPROVED' ORDER BY recorded DESC`,
    repayments:sql`SELECT i.id,e.employee_number,e.name,l.loan_type AS type,i.repayment_date::date AS paid,i.amount_paid AS amount,i.remaining_balance_after AS remaining,
+     coalesce(l.payroll_currency,CASE WHEN p.id IS NOT NULL THEN CASE WHEN r.currency='SPLIT' THEN 'USD' ELSE r.currency END END) AS currency,
      p.payroll_run_id AS run FROM loan_installments i JOIN employee_loans l ON l.id=i.loan_id JOIN staff e ON e.id=l.employee_id
-     LEFT JOIN payroll_run_employees p ON p.id=i.payroll_run_employee_id WHERE l.company_id=${companyId} ORDER BY i.id DESC`
+     LEFT JOIN payroll_run_employees p ON p.id=i.payroll_run_employee_id LEFT JOIN payroll_runs r ON r.id=p.payroll_run_id AND r.company_id=l.company_id WHERE l.company_id=${companyId} ORDER BY i.id DESC`
   };
   if(!Object.prototype.hasOwnProperty.call(sections,req.params.section))return res.sendStatus(404);
   res.json((await db.execute(sql`WITH staff AS (${staff}) ${sections[req.params.section as keyof typeof sections]}`)).rows);
@@ -5651,6 +5658,7 @@ async function createDraft(req:any,res:any){
           runTaxYear,
           parsed.data.periodStart,
           parsed.data.periodEnd,
+          isBonusRun,
         );
 
         // The rates actually charged, hoisted so the snapshot records what the
@@ -6133,6 +6141,7 @@ router.put("/runs/:id/adjustments", requirePayrollWrite, async (req, res) => {
         runTaxYear,
         run.periodStart,
         run.periodEnd,
+        run.runType === "BONUS",
       );
       const isBonusLine = run.runType === "BONUS";
       const isZigRun = run.currency.toUpperCase() === "ZIG";

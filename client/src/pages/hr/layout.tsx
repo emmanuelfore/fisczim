@@ -72,7 +72,6 @@ const SUB_TABS: Record<PillarId, TabItem[]> = {
   ],
   settings: [
     { name: "Payroll Setup", href: "/hr/setup", icon: Settings },
-    { name: "Employer Profile", href: "/hr/settings", icon: Briefcase },
     { name: "Procedures & Sign-offs", href: "/hr/sop", icon: ClipboardCheck },
     { name: "Users & Roles", href: "/team-settings", icon: UserCog },
     { name: "Activity & Support", href: "/hr/operations", icon: ClipboardCheck },

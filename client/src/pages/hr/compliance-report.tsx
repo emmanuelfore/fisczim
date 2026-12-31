@@ -191,7 +191,7 @@ export default function ZimraReports() {
         {data?.payments && <p className="text-sm"><strong>{data.payments}</strong> · Return amounts in USD equivalent</p>}
         <Card>
           <CardContent className="pt-5 space-y-5">
-            <div className="flex flex-wrap items-end gap-4">
+            <div className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/40">
               <label className="text-sm font-medium">
                 {annual ? "Tax year" : "Payroll month"}
                 <Input
@@ -247,7 +247,7 @@ export default function ZimraReports() {
               <>
                 <div className="overflow-auto rounded-lg border">
                   <table className="w-full min-w-max text-sm">
-                    <thead className="sticky top-0 bg-purple-50 dark:bg-purple-950">
+                    <thead className="sticky top-0 z-10">
                       <tr>
                         {data.headers.map((h, i) => (
                           <th className="p-3 text-left" key={i}>

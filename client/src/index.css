@@ -798,3 +798,61 @@ html {
     transform: translate(105vw, 24px) rotate(3deg);
   }
 }
+
+
+/* Unified HR & Payroll table and filter consistency across all pages */
+.hr-unified-scope table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.hr-unified-scope table thead th {
+  background-color: #f8fafc;
+  color: #475569;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 0.7rem 0.9rem;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+.dark .hr-unified-scope table thead th {
+  background-color: #0f172a;
+  color: #94a3b8;
+  border-bottom-color: #1e293b;
+}
+.hr-unified-scope table tbody td {
+  padding: 0.65rem 0.9rem;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+.dark .hr-unified-scope table tbody td {
+  border-bottom-color: #1e293b;
+}
+.hr-unified-scope table tbody tr:hover td {
+  background-color: #f8fafc;
+}
+.dark .hr-unified-scope table tbody tr:hover td {
+  background-color: rgba(30, 41, 59, 0.5);
+}
+.hr-unified-scope details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  border-radius: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #334155;
+  cursor: pointer;
+  user-select: none;
+}
+.hr-unified-scope details > summary:hover {
+  border-color: #6545df;
+  color: #6545df;
+}

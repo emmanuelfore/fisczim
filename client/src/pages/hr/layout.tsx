@@ -14,6 +14,7 @@ import {
   ClipboardCheck,
   FileText,
   ShieldCheck,
+  ArrowLeft,
 } from "lucide-react";
 import { Layout } from "@/components/layout";
 import { cn } from "@/lib/utils";
@@ -46,11 +47,9 @@ const SUB_TABS: Record<PillarId, TabItem[]> = {
     { name: "Leave", href: "/hr/leave", icon: CalendarCheck },
     { name: "Loans & Advances", href: "/hr/loans", icon: Banknote },
     { name: "Positions & Grades", href: "/hr/positions", icon: Briefcase },
-    { name: "Registration Gaps", href: "/hr/reports/registrations", icon: ShieldCheck },
   ],
   payroll: [
     { name: "Pay Runs", href: "/hr/payroll", icon: FileSpreadsheet },
-    { name: "Remittances", href: "/hr/reports/remittances", icon: Landmark },
   ],
   filings: [
     { name: "P2 Monthly", href: "/hr/reports/p2", icon: FileText },
@@ -117,9 +116,50 @@ function resolvePillar(pathname: string): PillarId {
 }
 
 function SubTabBar({ pillar, location }: { pillar: PillarId; location: string }) {
+  const cleanLoc = location.split("?")[0];
+  const runMatch = cleanLoc.match(/^\/hr\/payroll\/(\d+)\/(payslips|report)/);
+  if (pillar === "payroll" && runMatch) {
+    const runId = runMatch[1];
+    const sub = runMatch[2];
+    return (
+      <nav
+        aria-label="Pay run navigation"
+        className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm dark:border-slate-800 dark:bg-slate-950"
+      >
+        <Link
+          href="/hr/payroll"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> Back to Pay Runs
+        </Link>
+        <span className="h-5 w-px bg-slate-200 dark:bg-slate-800" />
+        <Link
+          href={`/hr/payroll/${runId}/payslips`}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+            sub === "payslips"
+              ? "bg-[#6545df] text-white shadow-xs"
+              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800",
+          )}
+        >
+          <FileText className="h-3.5 w-3.5" /> Run #{runId} Payslips
+        </Link>
+        <Link
+          href={`/hr/payroll/${runId}/report`}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+            sub === "report"
+              ? "bg-[#6545df] text-white shadow-xs"
+              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800",
+          )}
+        >
+          <FileSpreadsheet className="h-3.5 w-3.5" /> Run #{runId} Register &amp; Report
+        </Link>
+      </nav>
+    );
+  }
   const tabs = SUB_TABS[pillar];
   if (!tabs.length) return null;
-  const cleanLoc = location.split("?")[0];
   const normalizedLoc = cleanLoc === "/hr/reports/zimra" ? "/hr/reports/p2" : cleanLoc;
   return (
     <nav
@@ -160,7 +200,7 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
   if (isHrOnly) {
     return (
       <Layout headerSubtitle="HR & Payroll">
-        <div className="space-y-4">
+        <div className="hr-unified-scope space-y-4">
           <SubTabBar pillar={activePillar} location={location} />
           <main className="min-w-0">{children}</main>
         </div>
@@ -170,7 +210,7 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <Layout>
-      <div className="hr-dashboard relative flex flex-col md:flex-row gap-6 min-h-[calc(100vh-8rem)]">
+      <div className="hr-dashboard hr-unified-scope relative flex flex-col md:flex-row gap-6 min-h-[calc(100vh-8rem)]">
         {/* Sidebar */}
         <aside className="hr-product-sidebar w-full md:w-52 shrink-0">
           {/* Mobile Navigation */}

@@ -154,56 +154,67 @@ export default function HRDashboard() {
         ) : (
           <div className="space-y-6">
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-              <Card className="dashboard-overview-card border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-fs-navy dark:text-white">Total Employees</CardTitle>
-                  <Users className="h-4 w-4 text-fs-cobalt" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-slate-900 dark:text-white">{data?.totalEmployees ?? 0}</div>
-                  <p className="text-xs text-slate-500">Active staff members across {data?.totalDepartments ?? 0} departments</p>
-                </CardContent>
-              </Card>
-
-              <Card className="dashboard-overview-card border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-fs-navy dark:text-white">Last Payroll Run</CardTitle>
-                  <FileSpreadsheet className="h-4 w-4 text-fs-cobalt" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-slate-900 dark:text-white">
-                    {latest?.payments ? <div className="text-lg"><div>USD {Number(latest.payments.usd).toFixed(2)}</div><div>ZiG {Number(latest.payments.zig).toFixed(2)}</div></div> : latest ? runFmt(latest.totalNet, latest.currency) : formatMoney(0, companyCurrency)}
+              <Link href="/hr/employees" className="dashboard-overview-card flex min-w-0 items-start gap-4 p-4 sm:p-5 transition-colors hover:border-[#6545df]/50">
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#f3f0ff] text-[#6545df] dark:bg-[#6545df]/20 dark:text-[#b4a0ff]">
+                  <Users className="h-6 w-6" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-fs-navy dark:text-slate-200">Total Employees</p>
+                  <div className="mt-1 text-2xl font-extrabold leading-tight tracking-tight tabular-nums text-fs-navy dark:text-white">
+                    {data?.totalEmployees ?? 0}
                   </div>
-                  <p className="text-xs text-slate-500">
-                    {latest ? `${latest.periodStart} to ${latest.periodEnd}` : "No payroll runs yet"}
+                  <p className="mt-1 text-xs text-slate-500">Across {data?.totalDepartments ?? 0} departments</p>
+                </div>
+              </Link>
+
+              <Link href="/hr/payroll" className="dashboard-overview-card flex min-w-0 items-start gap-4 p-4 sm:p-5 transition-colors hover:border-[#6545df]/50">
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+                  <FileSpreadsheet className="h-6 w-6" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-fs-navy dark:text-slate-200">Last Payroll Run</p>
+                  <div className="mt-1 text-xl font-extrabold leading-tight tracking-tight tabular-nums text-fs-navy dark:text-white">
+                    {latest?.payments ? (
+                      <div className="text-base space-y-0.5">
+                        <div>USD {Number(latest.payments.usd).toFixed(2)}</div>
+                        <div>ZiG {Number(latest.payments.zig).toFixed(2)}</div>
+                      </div>
+                    ) : latest ? runFmt(latest.totalNet, latest.currency) : formatMoney(0, companyCurrency)}
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                    <span>{latest ? `${latest.periodStart} – ${latest.periodEnd}` : "No runs yet"}</span>
                     {latest && statusMeta && (
-                      <Badge className={`ml-2 ${statusMeta.className}`}>{statusMeta.label}</Badge>
+                      <Badge className={`text-[10px] ${statusMeta.className}`}>{statusMeta.label}</Badge>
                     )}
-                  </p>
-                </CardContent>
-              </Card>
+                  </div>
+                </div>
+              </Link>
 
-              <Card className="dashboard-overview-card border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-fs-navy dark:text-white">Pending Leave</CardTitle>
-                  <CalendarCheck className="h-4 w-4 text-fs-cobalt" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-slate-900 dark:text-white">{data?.pendingLeaveRequests ?? 0}</div>
-                  <p className="text-xs text-slate-500">Leave requests awaiting approval</p>
-                </CardContent>
-              </Card>
+              <Link href="/hr/leave" className="dashboard-overview-card flex min-w-0 items-start gap-4 p-4 sm:p-5 transition-colors hover:border-[#6545df]/50">
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
+                  <CalendarCheck className="h-6 w-6" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-fs-navy dark:text-slate-200">Pending Leave</p>
+                  <div className="mt-1 text-2xl font-extrabold leading-tight tracking-tight tabular-nums text-fs-navy dark:text-white">
+                    {data?.pendingLeaveRequests ?? 0}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">Requests awaiting approval</p>
+                </div>
+              </Link>
 
-              <Card className="dashboard-overview-card border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-fs-navy dark:text-white">Pending Loans</CardTitle>
-                  <Banknote className="h-4 w-4 text-fs-cobalt" />
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold text-slate-900 dark:text-white">{data?.pendingLoans ?? 0}</div>
-                  <p className="text-xs text-slate-500">Loan applications awaiting approval</p>
-                </CardContent>
-              </Card>
+              <Link href="/hr/loans" className="dashboard-overview-card flex min-w-0 items-start gap-4 p-4 sm:p-5 transition-colors hover:border-[#6545df]/50">
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400">
+                  <Banknote className="h-6 w-6" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-fs-navy dark:text-slate-200">Pending Loans</p>
+                  <div className="mt-1 text-2xl font-extrabold leading-tight tracking-tight tabular-nums text-fs-navy dark:text-white">
+                    {data?.pendingLoans ?? 0}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">Applications awaiting review</p>
+                </div>
+              </Link>
             </div>
 
             {(pendingRunsLoading || pendingRunsError || !!pendingRuns?.runs?.length) && <Card className="border-blue-200 bg-blue-50/40 shadow-sm dark:border-blue-900/50 dark:bg-blue-900/10">

@@ -173,7 +173,7 @@ const HRPeople = lazy(() => import("@/pages/hr/people"));
 const HREmployerSettings = lazy(() => import("@/pages/hr/settings"));
 const HRSetup = lazy(() => import("@/pages/hr/setup"));
 const HrRunReport = lazy(() => import("@/pages/hr/run-report"));
-const HRPayrollReportsHub = isHrOnly ? lazy(() => import("@/pages/hr/direct-reports")) : lazy(() => import("@/pages/hr/reports-hub"));
+const HRPayrollReportsHub = lazy(() => import("@/pages/hr/direct-reports"));
 const HRPayrollReportBuilder = lazy(() => import("@/pages/hr/report-builder"));
 import { isHrOnly } from "@/lib/product-scope";
 const HRZimraReports = lazy(() => import("@/pages/hr/zimra-reports"));

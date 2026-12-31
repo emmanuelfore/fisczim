@@ -26,10 +26,15 @@ async function resolvePayslip(token: string): Promise<PayslipContext | null> {
 
   const [line] = await db.select({ id: payrollRunEmployees.id, isPaid: payrollRunEmployees.isPaid })
     .from(payrollRunEmployees).where(and(eq(payrollRunEmployees.payrollRunId, run.id), eq(payrollRunEmployees.employeeId, claims.employeeId))).limit(1);
-  const [employee] = await db.select({ email: employees.email }).from(employees)
+  const [employee] = await db.select({
+    email: employees.email,
+    phone: employees.phone,
+    ecocashNumber: employees.ecocashNumber,
+  }).from(employees)
     .where(and(eq(employees.companyId, claims.companyId), eq(employees.id, claims.employeeId))).limit(1);
-  const currentHash = crypto.createHash("sha256").update(String(employee?.email || "").trim().toLowerCase()).digest("hex");
-  if (!line || !employee?.email || currentHash !== claims.emailHash) return null;
+  const idSeed = String(employee?.email || employee?.ecocashNumber || employee?.phone || `employee-${claims.employeeId}@whatsapp.local`).trim().toLowerCase();
+  const currentHash = crypto.createHash("sha256").update(idSeed).digest("hex");
+  if (!line || !employee || currentHash !== claims.emailHash) return null;
   return {
     companyId: claims.companyId, employeeId: claims.employeeId, runId: run.id,
     periodStart: run.periodStart, periodEnd: run.periodEnd, paid: Boolean(line.isPaid),

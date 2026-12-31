@@ -7833,7 +7833,7 @@ router.post("/runs/:runId/payslip-links", requirePayrollApproval, async (req, re
       ));
     const baseUrl = (process.env.PAYROLL_PUBLIC_URL || "https://payroll.fiscalstack.co.zw").replace(/\/$/, "");
     const links = rows.map(({ runData, employee }) => {
-      const idSeed = (employee.email || `employee-${employee.id}@whatsapp.local`).trim().toLowerCase();
+      const idSeed = (employee.email || (employee as any).ecocashNumber || employee.phone || `employee-${employee.id}@whatsapp.local`).trim().toLowerCase();
       const emailHash = crypto.createHash("sha256").update(idSeed).digest("hex");
       const token = createPayslipLinkToken({ companyId, runId, employeeId: employee.id, emailHash });
       return {

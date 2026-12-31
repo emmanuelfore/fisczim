@@ -212,9 +212,10 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
                 const isActive = activePillar === item.id;
                 const Icon = item.icon;
                 return (
-                  <Link key={item.id} href={item.href}>
-                    <a
-                      className={cn(
+                  <Link
+                    key={item.id}
+                    href={item.href}
+                    className={cn(
                         "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-all relative",
                         isActive
                           ? "bg-[#f3f0ff] text-[#6545df] dark:bg-[#6545df]/20 dark:text-[#b4a0ff] font-semibold"
@@ -226,7 +227,6 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
                       )}
                       <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-[#6545df]" : "text-muted-foreground")} />
                       {item.name}
-                    </a>
                   </Link>
                 );
               })}
@@ -238,9 +238,9 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
                 const isActive = activePillar === item.id;
                 const Icon = item.icon;
                 return (
-                  <Link href={item.href}>
-                    <a
-                      className={cn(
+                  <Link
+                    href={item.href}
+                    className={cn(
                         "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-all relative",
                         isActive
                           ? "bg-[#f3f0ff] text-[#6545df] dark:bg-[#6545df]/20 dark:text-[#b4a0ff] font-semibold"
@@ -252,7 +252,6 @@ export function HRLayout({ children }: { children: React.ReactNode }) {
                       )}
                       <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-[#6545df]" : "text-muted-foreground")} />
                       {item.name}
-                    </a>
                   </Link>
                 );
               })()}

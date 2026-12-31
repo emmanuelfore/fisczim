@@ -335,7 +335,8 @@ export default function LeaveManagement() {
               </thead>
               <tbody className="divide-y">
                 {(employees || []).slice(0, 50).map((emp: any) => {
-                  const hire = emp.hireDate ? new Date(emp.hireDate) : null;
+                  const hireRaw = emp.joiningDate || emp.hireDate || emp.startDate;
+                  const hire = hireRaw ? new Date(hireRaw) : null;
                   const now = new Date();
                   const months = hire && !Number.isNaN(hire.getTime())
                     ? Math.max(0, (now.getFullYear() - hire.getFullYear()) * 12 + (now.getMonth() - hire.getMonth()))
@@ -344,10 +345,10 @@ export default function LeaveManagement() {
                   const empReqs = (leaveRequests || []).filter((r: any) => r.employeeId === emp.id && r.status === "APPROVED");
                   const annualTaken = empReqs
                     .filter((r: any) => r.leaveType === "ANNUAL")
-                    .reduce((sum: number, r: any) => sum + Number(r.daysRequested || r.days || 0), 0);
+                    .reduce((sum: number, r: any) => sum + Number(r.totalDays ?? r.daysRequested ?? r.days ?? 0), 0);
                   const sickOrUnpaid = empReqs
                     .filter((r: any) => r.leaveType === "SICK" || r.leaveType === "UNPAID")
-                    .reduce((sum: number, r: any) => sum + Number(r.daysRequested || r.days || 0), 0);
+                    .reduce((sum: number, r: any) => sum + Number(r.totalDays ?? r.daysRequested ?? r.days ?? 0), 0);
                   const remaining = Number(Math.max(0, accrued - annualTaken).toFixed(1));
                   return (
                     <tr key={emp.id} className="hover:bg-slate-50/70">

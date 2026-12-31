@@ -10,7 +10,7 @@ import fs from "fs";
 import path from "path";
 import { logAction } from "../audit.js";
 import { assertReceiptPreflight, ZimraPreflightError, expectedReceiptTotal } from "./zimra-preflight.js";
-import { buildCompanyTaxMapping, isExemptTax, resolveLineTaxID, standardTax } from "./tax-mapping.js";
+import { buildCompanyTaxMapping, isExemptTax, resolveLineTaxID, standardTax, adjustedReceiptLine } from "./tax-mapping.js";
 import { exactRound2, exactMul2, exactAdd2 } from "./fiscal-money.js";
 import { db, pool } from "../db.js";
 import { eq, and, isNotNull, ne, inArray } from "drizzle-orm";
@@ -876,6 +876,9 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
         // the receipt ever reaches FDMS (instead of a Red validation from ZIMRA).
         const taxMapping = buildCompanyTaxMapping(dbTaxTypes, zimraConfig);
         const lineTaxIssues: { code: string; message: string }[] = [];
+        const adjustedLines = !explicitlyNotVatRegistered && invoice.relatedInvoiceId && ["CreditNote", "DebitNote"].includes(invoice.transactionType || "")
+            ? await storage.getAcceptedReceiptLines(invoice.relatedInvoiceId)
+            : [];
         const currentInvoice = { ...invoice, items: linesWithOrderDiscount(invoice, invoice.items) };
 
         // Map Invoice to ReceiptData
@@ -902,6 +905,12 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
                     t.taxName?.toLowerCase().includes('non-vat')
                 );
                 if (nonVatTax) taxID = nonVatTax.taxID;
+            }
+
+            const adjusted = adjustedReceiptLine(adjustedLines, item.description, itemRate);
+            if (adjusted?.taxID) {
+                taxID = Number(adjusted.taxID);
+                taxPercent = Number(adjusted.taxPercent || 0);
             }
 
             if (taxID === 0) {
@@ -1017,7 +1026,10 @@ export const processInvoiceFiscalization = async (invoiceId: number, companyId: 
                 taxID: taxID,
             };
             if (unitPriceMatchesStoredLine) receiptLine.receiptLinePrice = sentPrice;
-            if (isExemptTax(taxMapping.liveTaxes.find((tax) => tax.taxID === taxID))) receiptLine.taxCode = 'C';
+            if (adjusted?.taxID) {
+                if (adjusted.taxCode) receiptLine.taxCode = adjusted.taxCode;
+                if (adjusted.taxPercent != null) receiptLine.taxPercent = taxPercent;
+            } else if (isExemptTax(taxMapping.liveTaxes.find((tax) => tax.taxID === taxID))) receiptLine.taxCode = 'C';
             else if (taxID !== 1) receiptLine.taxPercent = taxPercent;
 
             return receiptLine;

@@ -43,9 +43,10 @@ function countersOf(receipts: any[]) {
   const totals = new Map<string, number>();
   const add = (key: string, value: number) => totals.set(key, (totals.get(key) || 0) + cents(value));
   for (const receipt of receipts) {
+    const kind = receipt.receiptType === "CreditNote" ? "CreditNote" : "Sale";
     for (const tax of receipt.receiptTaxes) {
-      add(`SaleByTax-${tax.taxID}`, tax.salesAmountWithTax);
-      if (tax.taxPercent) add(`SaleTaxByTax-${tax.taxID}`, tax.taxAmount);
+      add(`${kind}ByTax-${tax.taxID}`, tax.salesAmountWithTax);
+      if (tax.taxPercent) add(`${kind}TaxByTax-${tax.taxID}`, tax.taxAmount);
     }
     for (const payment of receipt.receiptPayments) add(`BalanceByMoneyType-${payment.moneyTypeCode}`, payment.paymentAmount);
   }
@@ -86,6 +87,7 @@ function gateway(deviceId: string, endpoint: string, data: any) {
       }
     }
     for (const tax of [...r.receiptLines, ...r.receiptTaxes]) {
+      if (r.receiptType === "CreditNote") continue; // ZIMRA compares a note with its original instead (RCPT036).
       check(liveTaxes.some((live) => live.taxID === tax.taxID && live.taxPercent === tax.taxPercent), "RCPT025", [tax.taxID, tax.taxPercent]);
     }
     // Spec 13.2.1, written out here rather than taken from the code under test.
@@ -106,7 +108,7 @@ function gateway(deviceId: string, endpoint: string, data: any) {
       .map((c: any) => [`${c.fiscalCounterType}-${c.fiscalCounterMoneyType ?? c.fiscalCounterTaxID}`, cents(c.fiscalCounterValue)]).sort());
     const expected = countersOf(device.receipts);
     check(JSON.stringify(sent) === JSON.stringify(expected), "COUNTERS", { sent, expected });
-    for (const counter of data.fiscalDayCounters.filter((c: any) => c.fiscalCounterTaxID)) {
+    for (const counter of data.fiscalDayCounters.filter((c: any) => c.fiscalCounterTaxID && !c.fiscalCounterType.startsWith("CreditNote"))) {
       check(liveTaxes.some((live) => live.taxID === counter.fiscalCounterTaxID && live.taxPercent === counter.fiscalCounterTaxPercent), "COUNTER_TAX", counter);
     }
     check(data.receiptCounter === device.counter, "CLOSE_COUNTER", [data.receiptCounter, device.counter]);
@@ -382,6 +384,28 @@ describe.skipIf(!enabled)("till sales on a real database", () => {
     const held = await sell([[oldRate, 1]], { inclusive: false });
     expect(device.receipts).toHaveLength(before);
     expect(held.syncedWithFdms).toBeFalsy();
+    expect(fdms.problems).toEqual([]);
+  });
+
+  test("a credit note carries the tax of the receipt it reverses, even one that is no longer valid", async () => {
+    const device = deviceOf(companyDevice);
+    const before = device.receipts.at(-1);
+    const [customer] = await db.select().from(schema.customers).where(eq(schema.customers.companyId, company.id)).limit(1);
+    const lines = [["Old rate", 15, 3, "A", "23.00"], ["Tea bags", 15.5, 515, "A", "11.55"]] as const;
+    const [original] = await db.insert(schema.invoices).values({ companyId: company.id, customerId: customer.id, invoiceNumber: "OLD-15", issueDate: new Date(), dueDate: new Date(), currency: "USD",
+      subtotal: "30.00", taxAmount: "4.55", total: "34.55", taxInclusive: true, status: "issued", transactionType: "FiscalInvoice", syncedWithFdms: true, isFiscalized: true, fiscalCode: "x",
+      receiptGlobalNo: before.receiptGlobalNo, fiscalDayNo: device.day } as any).returning();
+    const items = lines.map(([description, rate, , , price]) => ({ description, quantity: "1.00", unitPrice: price, lineTotal: price, taxRate: rate.toFixed(2) }));
+    await db.insert(schema.invoiceItems).values(items.map((item) => ({ ...item, invoiceId: original.id })) as any);
+    await db.insert(schema.zimraLogs).values({ companyId: company.id, invoiceId: original.id, endpoint: "Invoice Submission", statusCode: 200, responsePayload: { receiptID: 1 },
+      requestPayload: { receipt: { receiptLines: lines.map(([receiptLineName, taxPercent, taxID, taxCode]) => ({ receiptLineName, taxPercent, taxID, taxCode })) } } } as any);
+    const note = await storage.createInvoice({ companyId: company.id, customerId: customer.id, issueDate: new Date(), dueDate: new Date(), currency: "USD", subtotal: "30.00", taxAmount: "4.55", total: "34.55",
+      taxInclusive: true, status: "issued", transactionType: "CreditNote", relatedInvoiceId: original.id, notes: "Wrong tax", items } as any);
+    const { processInvoiceFiscalization } = await import("../lib/fiscalization.js");
+    await processInvoiceFiscalization(note.id, company.id, undefined, true);
+    const receipt = device.receipts.at(-1);
+    expect(receipt).toMatchObject({ receiptType: "CreditNote", receiptTotal: -34.55, receiptNotes: "Wrong tax" });
+    expect(receipt.receiptTaxes.map((tax: any) => [tax.taxID, tax.taxPercent, tax.taxAmount, tax.salesAmountWithTax])).toEqual([[3, 15, -3, -23], [515, 15.5, -1.55, -11.55]]);
     expect(fdms.problems).toEqual([]);
   });
 

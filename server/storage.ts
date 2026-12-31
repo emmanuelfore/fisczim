@@ -274,6 +274,7 @@ export interface IStorage {
   getInvoice(id: number): Promise<(Invoice & { items: (InvoiceItem & { product?: Product })[]; customer?: Customer; validationErrors?: any[]; relatedInvoiceNumber?: string; relatedInvoiceDate?: Date | null; relatedFiscalCode?: string; relatedReceiptGlobalNo?: number; relatedReceiptCounter?: number; vehicle?: any; vehicleCosts?: any[] }) | undefined>;
   getInvoiceWithItems(id: number): Promise<(Invoice & { items: (InvoiceItem & { product?: Product })[]; customer?: Customer; validationErrors?: any[]; relatedInvoiceNumber?: string; relatedInvoiceDate?: Date | null; relatedFiscalCode?: string; relatedReceiptGlobalNo?: number; relatedReceiptCounter?: number; vehicle?: any; vehicleCosts?: any[] }) | undefined>;
   createInvoice(invoice: CreateInvoiceRequest, tx?: any, draftNoteId?: number): Promise<Invoice>;
+  getAcceptedReceiptLines(invoiceId: number): Promise<any[]>;
   createInvoiceItem(item: InsertInvoiceItem): Promise<InvoiceItem>;
   updateInvoice(id: number, data: Partial<InsertInvoice>): Promise<Invoice>;
   deleteInvoice(id: number): Promise<void>;
@@ -4145,6 +4146,14 @@ export class DatabaseStorage implements IStorage {
         sql`${zimraLogs.responsePayload} ->> 'deviceSerialNo' = ${deviceSerialNo}`))
       .orderBy(desc(zimraLogs.id)).limit(1);
     return log?.config ?? undefined;
+  }
+
+  /** The lines ZIMRA holds for an invoice, exactly as they were accepted. */
+  async getAcceptedReceiptLines(invoiceId: number): Promise<any[]> {
+    const [log] = await db.select({ lines: sql<any[]>`${zimraLogs.requestPayload} #> '{receipt,receiptLines}'` }).from(zimraLogs)
+      .where(and(eq(zimraLogs.invoiceId, invoiceId), sql`${zimraLogs.responsePayload} ->> 'receiptID' is not null`))
+      .orderBy(desc(zimraLogs.id)).limit(1);
+    return Array.isArray(log?.lines) ? log.lines : [];
   }
 
   /** ZIMRA device numbers whose receipts count towards the company's (or the branch's own) fiscal day. */

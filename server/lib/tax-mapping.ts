@@ -311,3 +311,14 @@ export function resolveLineTaxID(
     },
   };
 }
+
+/**
+ * The line of the original receipt that a credit or debit note line adjusts. ZIMRA marks a note
+ * Red (RCPT036) when its tax differs from the original's, even if the original's was wrong.
+ */
+export function adjustedReceiptLine(originalLines: any[], description: string | null | undefined, rate: number): any | undefined {
+  const name = (description || "").trim() || "Item without description";
+  const atRate = (line: any) => Math.abs(Number(line.taxPercent || 0) - rate) < 0.01;
+  const named = originalLines.filter((line) => String(line.receiptLineName || "").trim() === name);
+  return named.find(atRate) || named[0] || originalLines.find(atRate);
+}

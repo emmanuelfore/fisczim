@@ -12,13 +12,13 @@ const products = {
     intro: "Run payroll in USD, ZiG or a mix of both. Bring employee records, Zimbabwe tax calculations, approvals, payments and payslips into one clear process.",
     home: "/hr/payroll", action: "Open payroll", demo: "Explore the payroll workflow", theme: "payroll",
     description: "FiscalStack Payroll brings USD and ZiG pay runs, Zimbabwe PAYE and NSSA, secure payslips, bank files, journals and payment reconciliation into one workspace.",
-    strip: ["USD, ZiG & mixed pay", "PAYE & NSSA calculations", "Secure payslip links", "Bank payment matching"],
+    strip: ["USD, ZiG & split pay", "FDS / PAYE, 3% AIDS Levy & NSSA", "ZIMRA P2, P6, ITF16 & ZIMDEF", "Bank CSV, journals & reconciliation"],
     featureLabel: "EVERY STEP OF PAYROLL, CONNECTED", featureTitle: "Your people deserve more\nthan another spreadsheet.",
     featureIntro: "From the first salary calculation to the final bank match, give HR and finance a shared view of payday.",
     features: [
-      { icon: Users, title: "Employee records in one place", text: "Keep contracts, banking details, pay grades, leave and statutory information connected to each employee." },
+      { icon: Users, title: "Employees, leave & loans in one place", text: "Bulk-import staff via CSV, manage contracts, pay grades, Zimbabwe public-holiday leave, loans and statutory IDs together." },
       { icon: Banknote, title: "USD, ZiG and mixed pay", text: "Prepare single-currency or split pay runs with an exchange rate and a clear breakdown of each currency." },
-      { icon: ShieldCheck, title: "Zimbabwe PAYE and NSSA", text: "Apply effective-dated PAYE tables, NSSA contributions and configured statutory rules to each pay run." },
+      { icon: ShieldCheck, title: "Full Zimbabwe statutory compliance", text: "Effective-dated 2026 PAYE tables, FDS (Averaging & Forecasting), 3% AIDS Levy, NSSA, 1% ZIMDEF, APWCS, plus P2, P6 and ITF16 exports." },
       { icon: ClipboardCheck, title: "Review before you lock", text: "Check earnings and deductions, send the run for approval and lock the figures when your team is ready." },
       { icon: FileText, title: "Private payslip delivery", text: "Email employees a time-limited link to their payslip and payment status, without requiring another account." },
       { icon: Wallet, title: "Bank-ready payment files", text: "Export a validated Nedbank Zimbabwe CSV or use a configurable CSV layout for your bank's requirements." },
@@ -116,12 +116,31 @@ function BusPreview() {
 
 function PayrollHeader({ menuOpen, onToggle, onClose }: { menuOpen: boolean; onToggle: () => void; onClose: () => void }) {
   const links = [["Home", "#home"], ["Features", "#features"], ["How it works", "#workflow"], ["FAQs", "#questions"]];
+  const [current, setCurrent] = useState("#home");
+  useEffect(() => {
+    const onResize = () => { if (window.innerWidth >= 900 && menuOpen) onClose(); };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [menuOpen, onClose]);
+  useEffect(() => {
+    const ids = ["home", "features", "workflow", "questions"];
+    const onScroll = () => {
+      let active = "#home";
+      for (const id of ids) {
+        const el = document.getElementById(id);
+        if (el && el.getBoundingClientRect().top <= 140) active = `#${id}`;
+      }
+      setCurrent(active);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   return <header className="pl-header fs-main-header"><div className="fs-main-header-inner">
-    <a className="fs-main-logo" href="#home" aria-label="FiscalStack Payroll home"><span className="fs-payroll-logo-glyph" aria-hidden="true"/><span className="fs-payroll-brand-name">Payroll</span></a>
-    <nav className="fs-primary-nav" aria-label="Primary">{links.map(([label, href]) => <a key={label} className={label === "Home" ? "is-current" : ""} href={href}>{label}</a>)}</nav>
+    <a className="fs-main-logo" href="#home" onClick={() => setCurrent("#home")} aria-label="FiscalStack Payroll home"><span className="fs-payroll-logo-glyph" aria-hidden="true"/><span className="fs-payroll-brand-name">Payroll</span></a>
+    <nav className="fs-primary-nav" aria-label="Primary">{links.map(([label, href]) => <a key={label} className={current === href ? "is-current" : ""} href={href} onClick={() => setCurrent(href)}>{label}</a>)}</nav>
     <div className="fs-header-actions"><a className="fs-header-signin" href="/auth">Sign In</a><a className="fs-header-start" href="/auth?mode=signup">Get Started</a></div>
     <button type="button" className="fs-mobile-toggle" onClick={onToggle} aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen} aria-controls="fs-mobile-nav">{menuOpen ? <X size={20}/> : <Menu size={20}/>}</button>
-  </div>{menuOpen && <nav id="fs-mobile-nav" className="fs-mobile-nav" aria-label="Mobile">{links.map(([label, href]) => <a key={label} href={href} onClick={onClose}>{label}</a>)}<div className="fs-mobile-actions"><a href="/auth" onClick={onClose}>Sign In</a><a href="/auth?mode=signup" onClick={onClose}>Get Started</a></div></nav>}</header>;
+  </div>{menuOpen && <nav id="fs-mobile-nav" className="fs-mobile-nav" aria-label="Mobile">{links.map(([label, href]) => <a key={label} href={href} onClick={() => { setCurrent(href); onClose(); }}>{label}</a>)}<div className="fs-mobile-actions"><a href="/auth" onClick={onClose}>Sign In</a><a href="/auth?mode=signup" onClick={onClose}>Get Started</a></div></nav>}</header>;
 }
 function PayrollFooter() {
   return <footer className="pl-footer fs-main-footer"><div className="fs-main-footer-inner"><div className="fs-footer-brand"><a href="https://fiscalstack.co.zw/" aria-label="FiscalStack"><img src="/product-pages/fiscalstack-landing-logo.webp" alt="FiscalStack" loading="lazy"/></a><span>© {new Date().getFullYear()} FiscalStack. All rights reserved.</span></div><nav aria-label="Footer"><a href="/solutions">Products</a><a href="https://fiscalstack.co.zw/#pricing">Pricing</a><a href="#questions">FAQ</a><a className="fs-footer-support" href={getWhatsAppUrl("FiscalStack")} target="_blank" rel="noopener noreferrer"><MessageCircle size={16}/>WhatsApp Support</a></nav></div></footer>;
@@ -134,10 +153,10 @@ export default function ProductLanding({ product }: { product: LandingProduct })
   const contact = `mailto:info@fiscalstack.co.zw?subject=${encodeURIComponent(`FiscalStack ${content.name} enquiry`)}`;
   const reducedMotion = useReducedMotion();
   const reveal = (delay = 0) => ({
-    initial: reducedMotion ? false as const : { opacity: 0, y: 24 },
+    initial: reducedMotion ? false as const : { opacity: 0, y: 12 },
     whileInView: { opacity: 1, y: 0 },
-    viewport: { once: true, amount: 0.12 },
-    transition: { duration: 0.55, delay: reducedMotion ? 0 : delay, ease: "easeOut" as const },
+    viewport: { once: true, amount: 0.01 },
+    transition: { duration: 0.32, delay: reducedMotion ? 0 : Math.min(delay, 0.15), ease: "easeOut" as const },
   });
 
   useEffect(() => {
@@ -155,7 +174,7 @@ export default function ProductLanding({ product }: { product: LandingProduct })
     <header className="pl-header"><div className="pl-container pl-nav">
       <a className="pl-brand" href="/" aria-label={`FiscalStack ${content.name} home`}><span className="pl-brand-icon"><Icon size={24}/></span><span><b>FiscalStack<span className="pl-brand-dot">.</span></b><small>{content.name}</small></span></a>
       <nav className="pl-desktop-nav" aria-label="Main navigation"><a href="#features">Features</a><a href="#workflow">How it works</a><a href="#questions">FAQs</a></nav>
-      <div className="pl-nav-actions"><a className="pl-sign-in" href="/auth">Sign in</a><a className="pl-button pl-button-primary" href={contact}>Talk to our team</a><button type="button" className="pl-menu-button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} aria-controls="product-mobile-nav" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X/> : <Menu/>}</button></div>
+      <div className="pl-nav-actions"><a className="pl-sign-in" href="/auth">Sign in</a>{product === "payroll" ? <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}><a className="pl-button pl-button-primary" href="/auth?mode=signup">Get Started Free</a><a className="pl-button pl-button-light" href={getWhatsAppUrl("FiscalStack Payroll")} target="_blank" rel="noopener noreferrer">Chat on WhatsApp</a></div> : <a className="pl-button pl-button-primary" href={contact}>Talk to our team</a>}<button type="button" className="pl-menu-button" aria-label={menuOpen ? "Close navigation" : "Open navigation"} aria-expanded={menuOpen} aria-controls="product-mobile-nav" onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X/> : <Menu/>}</button></div>
     </div>{menuOpen && <nav id="product-mobile-nav" className="pl-mobile-nav" aria-label="Mobile navigation">{[["#features", "Features"], ["#workflow", "How it works"], ["#questions", "FAQs"], ["/auth", "Sign in"]].map(([href, label]) => <a key={href} href={href} onClick={() => setMenuOpen(false)}>{label}</a>)}</nav>}</header>
     )}
     <main id="product-content">

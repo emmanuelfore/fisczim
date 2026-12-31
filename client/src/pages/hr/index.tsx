@@ -1,3 +1,7 @@
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { useState } from "react";
 import {PagedRows} from "@/components/hr/pagination";
 import { isHrOnly } from "@/lib/product-scope";
 import { useQuery } from "@tanstack/react-query";
@@ -32,6 +36,21 @@ export default function HRDashboard() {
   });
 
   const { data: pendingRuns, isLoading: pendingRunsLoading, isError: pendingRunsError } = usePendingPayrollRuns();
+  const [offboardOpen, setOffboardOpen] = useState(false);
+  const [obName, setObName] = useState("");
+  const [obMonthlySalary, setObMonthlySalary] = useState("1000");
+  const [obDaysWorked, setObDaysWorked] = useState("15");
+  const [obMonthDays, setObMonthDays] = useState("22");
+  const [obLeaveDays, setObLeaveDays] = useState("10");
+  const [obNoticeMonths, setObNoticeMonths] = useState("1");
+  const [obLoanBalance, setObLoanBalance] = useState("0");
+  const obSal = Math.max(0, Number(obMonthlySalary) || 0);
+  const obProRata = (obSal / Math.max(1, Number(obMonthDays) || 22)) * Math.max(0, Number(obDaysWorked) || 0);
+  const obLeavePay = (obSal / 22) * Math.max(0, Number(obLeaveDays) || 0);
+  const obNoticePay = obSal * Math.max(0, Number(obNoticeMonths) || 0);
+  const obGrossFinal = obProRata + obLeavePay + obNoticePay;
+  const obNetBeforeTax = Math.max(0, obGrossFinal - Math.max(0, Number(obLoanBalance) || 0));
+
 
   // Year totals are reported per currency; the headline is the one the company books.
   const companyCurrency = displayCurrency(activeCompany?.currency);
@@ -54,16 +73,54 @@ export default function HRDashboard() {
             <p className="text-muted-foreground">See your people, latest pay run and actions that need attention.</p>
           </div>
         )}
-        {!isLoading && !data?.latestRun && <Card className="border-purple-200 bg-purple-50/40">
-          <CardHeader><CardTitle>Set up your first payroll</CardTitle><p className="text-sm text-slate-600">No payroll run has been created for this company. Complete your setup before preparing a draft.</p></CardHeader>
-          <CardContent className="grid gap-3 sm:grid-cols-3">
-            {[
-              ["Set payroll dates", "/hr/setup?tab=calendar", "Confirm the pay frequency, cut-off and pay date."],
-              ["Add employees", "/hr/employees", "Complete employee details and payment information."],
-              ["Prepare the first run", "/hr/payroll", "Review the worksheet before approval and payslips."],
-            ].map(([title, href, description]) => <Link key={href + title} href={href} className="rounded-xl border border-purple-100 bg-white p-4 hover:border-purple-400"><p className="font-semibold text-[#6545df]">{title}</p><p className="mt-1 text-sm text-slate-600">{description}</p></Link>)}
-          </CardContent>
-        </Card>}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="outline" size="sm" onClick={() => setOffboardOpen(true)}>
+            Termination / Final Pay Calculator
+          </Button>
+          <Link href="/hr/reports/p6">
+            <Button variant="outline" size="sm">P6 Certificates</Button>
+          </Link>
+        </div>
+        {!isLoading && !data?.latestRun && (() => {
+          const hasEmployees = Number(data?.totalEmployees ?? 0) > 0;
+          const hasRun = Boolean(data?.latestRun);
+          const steps = [
+            { title: "1. Employer & Statutory Rates", href: "/hr/setup?tab=calendar", desc: "Confirm pay dates, USD/ZiG currency, PAYE, NSSA, ZIMDEF & APWCS.", done: Boolean(activeCompany?.currency) },
+            { title: "2. Import or Add Employees", href: "/hr/employees", desc: "Add staff contracts, pay grades, bank accounts & EcoCash numbers.", done: hasEmployees },
+            { title: "3. Check NSSA / TIN Gaps", href: "/hr/reports/registrations", desc: "Verify every employee has valid ID, TIN, NSSA and bank details.", done: false },
+            { title: "4. Run & Lock First Payroll", href: "/hr/payroll", desc: "Prepare draft, review FDS/PAYE, approve, lock & send payslips.", done: hasRun },
+          ];
+          const doneCount = steps.filter((s) => s.done).length;
+          return (
+            <Card className="border-purple-200 bg-purple-50/40">
+              <CardHeader className="pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle>First Pay Run Checklist (Zimbabwe Payroll)</CardTitle>
+                    <p className="text-sm text-slate-600 mt-0.5">Complete these 4 steps to run your first compliant USD / ZiG payroll.</p>
+                  </div>
+                  <Badge variant="outline" className="bg-white text-[#6545df] border-purple-200 font-mono">
+                    {doneCount} / 4 complete
+                  </Badge>
+                </div>
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-purple-100">
+                  <div className="h-full rounded-full bg-[#6545df] transition-all" style={{ width: `${(doneCount / 4) * 100}%` }} />
+                </div>
+              </CardHeader>
+              <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {steps.map((s) => (
+                  <Link key={s.href} href={s.href} className="rounded-xl border border-purple-100 bg-white p-4 hover:border-purple-400 transition-colors">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold text-sm text-[#6545df]">{s.title}</p>
+                      {s.done && <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 text-[10px]">Done</Badge>}
+                    </div>
+                    <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">{s.desc}</p>
+                  </Link>
+                ))}
+              </CardContent>
+            </Card>
+          );
+        })()}
 
         {isLoading ? (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4" aria-busy="true">
@@ -280,6 +337,61 @@ export default function HRDashboard() {
           </div>
         )}
       </div>
-    </HRLayout>
+    
+      <Dialog open={offboardOpen} onOpenChange={setOffboardOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Termination &amp; Final Pay Calculator (Zimbabwe)</DialogTitle>
+            <DialogDescription>
+              Estimate pro-rata salary, accrued leave encashment (22 working days), notice pay &amp; loan recovery before issuing the final pay run and P6 certificate.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3 sm:grid-cols-2 text-sm">
+            <div className="sm:col-span-2">
+              <Label>Employee Name</Label>
+              <Input value={obName} onChange={(e) => setObName(e.target.value)} placeholder="e.g. Tatenda Moyo" />
+            </div>
+            <div>
+              <Label>Monthly Basic Salary ({yearCurrency})</Label>
+              <Input type="number" min="0" value={obMonthlySalary} onChange={(e) => setObMonthlySalary(e.target.value)} />
+            </div>
+            <div>
+              <Label>Working Days in Final Month</Label>
+              <Input type="number" min="1" value={obMonthDays} onChange={(e) => setObMonthDays(e.target.value)} />
+            </div>
+            <div>
+              <Label>Days Worked in Final Month</Label>
+              <Input type="number" min="0" value={obDaysWorked} onChange={(e) => setObDaysWorked(e.target.value)} />
+            </div>
+            <div>
+              <Label>Accrued Leave Days to Encash</Label>
+              <Input type="number" min="0" step="0.5" value={obLeaveDays} onChange={(e) => setObLeaveDays(e.target.value)} />
+            </div>
+            <div>
+              <Label>Notice Pay (Months)</Label>
+              <Input type="number" min="0" step="0.5" value={obNoticeMonths} onChange={(e) => setObNoticeMonths(e.target.value)} />
+            </div>
+            <div>
+              <Label>Outstanding Loan / Advance</Label>
+              <Input type="number" min="0" value={obLoanBalance} onChange={(e) => setObLoanBalance(e.target.value)} />
+            </div>
+          </div>
+          <div className="rounded-lg border bg-slate-50 p-3.5 space-y-1.5 text-sm">
+            <div className="flex justify-between"><span>Pro-Rata Salary</span><span className="font-mono">{fmt(obProRata)}</span></div>
+            <div className="flex justify-between"><span>Leave Encashment ({obLeaveDays}d)</span><span className="font-mono">{fmt(obLeavePay)}</span></div>
+            <div className="flex justify-between"><span>Notice Pay ({obNoticeMonths}m)</span><span className="font-mono">{fmt(obNoticePay)}</span></div>
+            <div className="flex justify-between border-t pt-1.5 font-semibold"><span>Gross Final Entitlement</span><span className="font-mono">{fmt(obGrossFinal)}</span></div>
+            <div className="flex justify-between text-rose-700"><span>Less Loan / Advance Recovery</span><span className="font-mono">-{fmt(Number(obLoanBalance) || 0)}</span></div>
+            <div className="flex justify-between border-t pt-1.5 text-base font-bold text-emerald-700"><span>Pre-Tax Net Settlement</span><span className="font-mono">{fmt(obNetBeforeTax)}</span></div>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Link href="/hr/reports/p6">
+              <Button variant="outline" size="sm" onClick={() => setOffboardOpen(false)}>Open P6 Certificates</Button>
+            </Link>
+            <Button size="sm" onClick={() => setOffboardOpen(false)}>Done</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+</HRLayout>
   );
 }

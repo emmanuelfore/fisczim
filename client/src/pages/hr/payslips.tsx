@@ -1,3 +1,4 @@
+import JSZip from "jszip";
 import {PagedRows} from "@/components/hr/pagination";
 import {useEmployer, EmployerHeader} from "./employer"
 import {employerLines} from "@shared/payroll-employer"
@@ -7,7 +8,7 @@ import { useLocation, useParams, Link } from "wouter";
 import { HRLayout } from "@/pages/hr/layout";
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { useFiscalAuthority } from "@/hooks/use-fiscal-authority";
-import { Loader2, ArrowLeft, Download, FileText, ChevronDown, ChevronRight, Banknote, Landmark, FileBarChart2, Printer, Mail, TrendingUp } from "lucide-react";
+import { Loader2, ArrowLeft, Download, FileText, ChevronDown, ChevronRight, Banknote, Landmark, FileBarChart2, Printer, Mail, MessageCircle, Archive, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -63,6 +64,68 @@ export default function HRPayslips() {
 
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [emailBusy, setEmailBusy] = useState<number[] | "all" | null>(null);
+
+  const [zipBusy, setZipBusy] = useState(false);
+  const [waBusyId, setWaBusyId] = useState<number | null>(null);
+
+  const downloadAllZip = async () => {
+    if (!payslips?.length || !companyId || !runId) return;
+    setZipBusy(true);
+    try {
+      const zip = new JSZip();
+      let added = 0;
+      for (const p of payslips) {
+        const res = await apiRequest("GET", `/api/companies/${companyId}/payroll/report/payslip/${p.employee.id}?runId=${runId}`);
+        if (res.ok) {
+          const blob = await res.blob();
+          const fname = `payslip_${p.employee.employeeNumber || p.employee.id}_${run.periodStart.slice(0, 7)}.pdf`;
+          zip.file(fname, blob);
+          added++;
+        }
+      }
+      if (!added) throw new Error("No payslip PDFs could be generated");
+      const content = await zip.generateAsync({ type: "blob" });
+      const url = URL.createObjectURL(content);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `payslips_run_${runId}_${run.periodStart.slice(0, 7)}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      toast({ title: "Payslips ZIP ready", description: `Bundled ${added} payslip PDF${added === 1 ? "" : "s"}.` });
+    } catch (e: any) {
+      toast({ title: "ZIP download failed", description: e?.message || "Could not bundle payslips", variant: "destructive" });
+    } finally {
+      setZipBusy(false);
+    }
+  };
+
+  const shareViaWhatsApp = async (p: any) => {
+    if (!companyId || !runId) return;
+    setWaBusyId(p.employee.id);
+    try {
+      const res = await apiRequest("POST", `/api/companies/${companyId}/payroll/runs/${runId}/payslip-links`, {
+        employeeId: p.employee.id,
+      });
+      const data = await res.json();
+      const item = data?.links?.[0];
+      if (!item?.url) throw new Error("Could not generate secure payslip link");
+      const rawPhone = String(item.phone || p.employee.phone || "").replace(/\D/g, "");
+      const waPhone = rawPhone.startsWith("0") && rawPhone.length === 10 ? "263" + rawPhone.slice(1) : rawPhone;
+      const period = run?.periodStart ? format(new Date(run.periodStart), "MMMM yyyy") : "";
+      const text = `Hello ${item.name}, your ${period} payslip is ready.\n\nView & download (valid 7 days):\n${item.url}`;
+      const waUrl = waPhone
+        ? `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`
+        : `https://wa.me/?text=${encodeURIComponent(text)}`;
+      window.open(waUrl, "_blank", "noopener,noreferrer");
+      toast({ title: "WhatsApp link ready", description: `Opened secure 7-day payslip link for ${item.name}.` });
+    } catch (e: any) {
+      toast({ title: "WhatsApp share failed", description: e?.message || "Unable to create link", variant: "destructive" });
+    } finally {
+      setWaBusyId(null);
+    }
+  };
   const { toast } = useToast();
 
   if (isLoading) {
@@ -397,6 +460,14 @@ Print all ({payslips.length})
             </Button>
             <Button
               variant="outline"
+              onClick={downloadAllZip}
+              disabled={!payslips?.length || zipBusy}
+            >
+              {zipBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Archive className="mr-2 h-4 w-4" />}
+              {zipBusy ? "Zipping..." : `Download ZIP (${payslips.length})`}
+            </Button>
+            <Button
+              variant="outline"
               onClick={() => emailPayslips()}
               disabled={!access?.approve||!["APPROVED","LOCKED"].includes(run.status)||emailBusy !== null || !payslips?.length}
             >
@@ -691,4 +762,18 @@ Print all ({payslips.length})
       </div>
     </HRLayout>
   );
-}
+}                          <Button
+                            size="sm"
+                            variant="outline"
+                            title="Send private 7-day payslip link via WhatsApp"
+                            disabled={!access?.approve || !["APPROVED", "LOCKED"].includes(run.status) || waBusyId === p.employee.id}
+                            onClick={() => shareViaWhatsApp(p)}
+                            className="h-8 text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+                          >
+                            {waBusyId === p.employee.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <MessageCircle className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                          

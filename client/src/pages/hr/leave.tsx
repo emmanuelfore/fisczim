@@ -276,6 +276,9 @@ export default function LeaveManagement() {
                   <SelectItem value="ANNUAL">Annual Leave</SelectItem>
                   <SelectItem value="SICK">Sick Leave</SelectItem>
                   <SelectItem value="MATERNITY">Maternity Leave</SelectItem>
+                  <SelectItem value="UNPAID">Unpaid Leave</SelectItem>
+                  <SelectItem value="COMPASSIONATE">Compassionate Leave</SelectItem>
+                  <SelectItem value="STUDY">Study Leave</SelectItem>
                   <SelectItem value="PATERNITY">Paternity Leave (3 days)</SelectItem>
                   <SelectItem value="COMPASSIONATE">Compassionate</SelectItem>
                   <SelectItem value="UNPAID">Unpaid Leave</SelectItem>
@@ -310,7 +313,58 @@ export default function LeaveManagement() {
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    
+        <Card className="mt-6">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Employee Annual Leave Balances (Zimbabwe Labour Act · 2.5 days/month, 90-day cap)</CardTitle>
+            <p className="text-xs text-slate-500">
+              Calculated from hire date to today minus approved annual leave taken. Sick and unpaid leave are tracked separately.
+            </p>
+          </CardHeader>
+          <CardContent className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="py-2 pr-4">Employee</th>
+                  <th className="py-2 pr-4">Hire Date</th>
+                  <th className="py-2 pr-4 text-right">Accrued (days)</th>
+                  <th className="py-2 pr-4 text-right">Annual Taken</th>
+                  <th className="py-2 pr-4 text-right">Remaining Balance</th>
+                  <th className="py-2 text-right">Sick / Unpaid</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {(employees || []).slice(0, 50).map((emp: any) => {
+                  const hire = emp.hireDate ? new Date(emp.hireDate) : null;
+                  const now = new Date();
+                  const months = hire && !Number.isNaN(hire.getTime())
+                    ? Math.max(0, (now.getFullYear() - hire.getFullYear()) * 12 + (now.getMonth() - hire.getMonth()))
+                    : 0;
+                  const accrued = Math.min(90, Number((months * 2.5).toFixed(1)));
+                  const empReqs = (leaveRequests || []).filter((r: any) => r.employeeId === emp.id && r.status === "APPROVED");
+                  const annualTaken = empReqs
+                    .filter((r: any) => r.leaveType === "ANNUAL")
+                    .reduce((sum: number, r: any) => sum + Number(r.daysRequested || r.days || 0), 0);
+                  const sickOrUnpaid = empReqs
+                    .filter((r: any) => r.leaveType === "SICK" || r.leaveType === "UNPAID")
+                    .reduce((sum: number, r: any) => sum + Number(r.daysRequested || r.days || 0), 0);
+                  const remaining = Number(Math.max(0, accrued - annualTaken).toFixed(1));
+                  return (
+                    <tr key={emp.id} className="hover:bg-slate-50/70">
+                      <td className="py-2 pr-4 font-medium">{emp.firstName} {emp.lastName}</td>
+                      <td className="py-2 pr-4 text-xs text-slate-500">{hire ? hire.toLocaleDateString() : "—"}</td>
+                      <td className="py-2 pr-4 text-right font-mono">{accrued.toFixed(1)}</td>
+                      <td className="py-2 pr-4 text-right font-mono">{annualTaken.toFixed(1)}</td>
+                      <td className="py-2 pr-4 text-right font-mono font-semibold text-emerald-700">{remaining.toFixed(1)}</td>
+                      <td className="py-2 text-right font-mono text-slate-600">{sickOrUnpaid.toFixed(1)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+</div>
     </HRLayout>
   );
 }

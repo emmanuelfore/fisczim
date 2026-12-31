@@ -83,12 +83,38 @@ import {
 } from "../../lib/payroll-notifications.js";
 import crypto from "crypto";
 import { createPayslipLinkToken } from "../../lib/payroll-payslip-link.js";
-import { nedbankZimbabweCsv } from "../../lib/payroll-bank-files.js";
+import { nedbankZimbabweCsv, cbzZimbabweCsv, stanbicZimbabweCsv, ecocashBulkCsv } from "../../lib/payroll-bank-files.js";
 import path from "path";
 import fs from "fs";
 import multer from "multer";
 import { userHasPermission } from "../../lib/permissions.js";
 import sopRouter from "./payroll-sop.js";
+
+const fdsOpeningYtdPath = (companyId: number) =>
+  path.join(process.cwd(), "uploads", "payroll-ytd", `${companyId}.json`);
+function readFdsOpeningYtd(companyId: number, taxYear: number): Record<number, any> {
+  try {
+    const fp = fdsOpeningYtdPath(companyId);
+    if (!fs.existsSync(fp)) return {};
+    const all = JSON.parse(fs.readFileSync(fp, "utf8")) || {};
+    return all[String(taxYear)] || {};
+  } catch {
+    return {};
+  }
+}
+function writeFdsOpeningYtd(companyId: number, taxYear: number, entries: Record<number, any>) {
+  const dir = path.join(process.cwd(), "uploads", "payroll-ytd");
+  fs.mkdirSync(dir, { recursive: true });
+  const fp = fdsOpeningYtdPath(companyId);
+  let all: Record<string, any> = {};
+  try {
+    if (fs.existsSync(fp)) all = JSON.parse(fs.readFileSync(fp, "utf8")) || {};
+  } catch {
+    all = {};
+  }
+  all[String(taxYear)] = entries;
+  fs.writeFileSync(fp, JSON.stringify(all, null, 2));
+}
 
 const router = Router({ mergeParams: true });
 
@@ -275,7 +301,7 @@ router.use(async (req: any, res, next) => {
       Boolean(req.user.isSuperAdmin || await userHasPermission(userId,companyId,key,false));
     const resource=req.path.replace(/\/+$/,"").toLowerCase();
     const info=resource==="/controls/access"||resource==="/controls/export";
-    const bank=resource==="/employees/export"||/^\/runs\/[^/]+\/(bank-export|payment-reconciliation)$/.test(resource);
+    const bank=resource==="/employees/export"||/^\/runs\/[^/]+\/(bank-export|payment-reconciliation(?:\/candidates)?)$/.test(resource);
     const file=/^\/(exports\/|report\/|employees\/export$)/.test(resource);
     const audit=resource==="/controls/audit";
     if(info||bank||file||audit){
@@ -5608,7 +5634,8 @@ async function createDraft(req:any,res:any){
         if(taxMethod!=="NON_FDS" && Number(taxConfig.taxYear)!==taxYear)throw new PayrollHttpError(422,"An FDS run needs a tax table for the selected year.");
         const prior=taxMethod==="NON_FDS"?[]:priorByEmployee.get(emp.id)??[];
         let taxEvidence;
-        try{taxEvidence=taxInputs(taxMethod,parsed.data,prior)}
+        const openingYtdMap = taxMethod === "NON_FDS" ? {} : readFdsOpeningYtd(companyId, taxYear);
+        try{taxEvidence=taxInputs(taxMethod,parsed.data,prior,openingYtdMap[emp.id] || null)}
         catch(err:any){throw new PayrollHttpError(422,emp.employeeNumber+" · "+err.message,"FDS_HISTORY")}
         const calcs = ZimbabwePayrollEngine.calculateEmployeeLine({
           ...taxEvidence,
@@ -7688,6 +7715,78 @@ router.get("/runs/:runId/payslips", async (req, res) => {
 
 // Bulk email payslips for a run (employeeIds optional; defaults to all lines
 // in the run). Employees without an email address are skipped and reported.
+// Opening YTD tax take-on for mid-year FDS migrations
+router.get("/fds-opening-ytd", async (req, res) => {
+  try {
+    const companyId = getTargetCompanyId(req);
+    const taxYear = parseInt(String(req.query.taxYear || new Date().getFullYear()), 10);
+    res.json({ taxYear, entries: readFdsOpeningYtd(companyId, taxYear) });
+  } catch (err: any) {
+    respondPayrollError(res, err);
+  }
+});
+
+router.put("/fds-opening-ytd", requirePayrollApproval, async (req, res) => {
+  try {
+    const companyId = getTargetCompanyId(req);
+    const schema = z.object({
+      taxYear: z.number().int().min(2020).max(2100),
+      entries: z.record(z.string(), z.object({
+        monthsCovered: z.number().int().min(1).max(11),
+        ytdTaxableIncome: z.number().min(0),
+        ytdPayePaid: z.number().min(0),
+        ytdAidsLevy: z.number().min(0).optional(),
+        rolledOverCredits: z.number().min(0).optional(),
+      })),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Invalid opening YTD payload" });
+    writeFdsOpeningYtd(companyId, parsed.data.taxYear, parsed.data.entries as any);
+    res.json({ ok: true, taxYear: parsed.data.taxYear });
+  } catch (err: any) {
+    respondPayrollError(res, err);
+  }
+});
+
+// Generate private 7-day payslip link for WhatsApp / direct sharing (approved or locked runs)
+router.post("/runs/:runId/payslip-links", requirePayrollApproval, async (req, res) => {
+  try {
+    const companyId = getTargetCompanyId(req);
+    const runId = parseInt(req.params.runId, 10);
+    const employeeId = Number(req.body?.employeeId);
+    const [run] = await db.select().from(payrollRuns).where(and(eq(payrollRuns.id, runId), eq(payrollRuns.companyId, companyId)));
+    if (!run) return res.status(404).json({ message: "Run not found" });
+    if (!["APPROVED", "LOCKED"].includes(run.status)) {
+      return res.status(422).json({ message: "Approve the run before sharing private payslip links." });
+    }
+    const rows = await db
+      .select({ runData: payrollRunData, employee: employees })
+      .from(payrollRunData)
+      .innerJoin(employees, eq(payrollRunData.employeeId, employees.id))
+      .where(and(
+        eq(payrollRunData.payrollRunId, runId),
+        ...(Number.isInteger(employeeId) && employeeId > 0 ? [eq(payrollRunData.employeeId, employeeId)] : []),
+      ));
+    const baseUrl = (process.env.PAYROLL_PUBLIC_URL || "https://payroll.fiscalstack.co.zw").replace(/\/$/, "");
+    const links = rows.map(({ runData, employee }) => {
+      const idSeed = (employee.email || `employee-${employee.id}@whatsapp.local`).trim().toLowerCase();
+      const emailHash = crypto.createHash("sha256").update(idSeed).digest("hex");
+      const token = createPayslipLinkToken({ companyId, runId, employeeId: employee.id, emailHash });
+      return {
+        employeeId: employee.id,
+        name: `${employee.firstName} ${employee.lastName}`.trim(),
+        phone: (employee as any).ecocashNumber || employee.phone || "",
+        netSalary: Number(runData.netSalary || 0),
+        currency: run.currency || "USD",
+        url: `${baseUrl}/api/public/payroll/view/${token}`,
+      };
+    });
+    res.json({ links });
+  } catch (err: any) {
+    respondPayrollError(res, err);
+  }
+});
+
 router.post("/runs/:runId/email-payslips", requirePayrollApproval, async (req, res) => {
   try {
     const companyId = getTargetCompanyId(req);
@@ -7863,6 +7962,79 @@ router.get("/runs/:runId/payment-reconciliation", async (req, res) => {
   } catch (err: any) { respondPayrollError(res, err); }
 });
 
+// Only disclose debits that can be matched to this locked run. The POST
+// rechecks the chosen line and outstanding balance under the run lock.
+router.get("/runs/:runId/payment-reconciliation/candidates", requirePayrollApproval, async (req, res) => {
+  try {
+    const companyId = getTargetCompanyId(req);
+    const request = z.object({
+      runId: z.coerce.number().int().positive().max(2147483647),
+      page: z.coerce.number().int().min(1).max(100000).default(1),
+      search: z.string().trim().max(100).default(""),
+    }).safeParse({ ...req.query, runId: req.params.runId });
+    if (!request.success) return res.status(400).json({ message: "Check the run, page and search text." });
+    const { runId, page, search } = request.data;
+    const [run] = await db.select().from(payrollRuns)
+      .where(and(eq(payrollRuns.id, runId), eq(payrollRuns.companyId, companyId))).limit(1);
+    if (!run) return res.status(404).json({ message: "Payroll run not found." });
+    if (run.status !== "LOCKED" || !await resolvePostedPayrollJournalId(companyId, run.journalEntryId, db, runId)) {
+      return res.status(422).json({ message: "Lock the run and post its payroll journal before matching payments." });
+    }
+    const [due] = await db.select({
+      net: sql<string>`sum(${payrollRunEmployees.netSalary})`,
+      usd: sql<string>`sum(${payrollRunEmployees.netSalaryUsd})`,
+      zig: sql<string>`sum(${payrollRunEmployees.netSalaryZig})`,
+    }).from(payrollRunEmployees).where(eq(payrollRunEmployees.payrollRunId, runId));
+    const matches = await db.select({
+      currency: payrollPaymentMatches.currency, amount: payrollPaymentMatches.amount,
+    }).from(payrollPaymentMatches).where(and(
+      eq(payrollPaymentMatches.companyId, companyId), eq(payrollPaymentMatches.payrollRunId, runId),
+    ));
+    const balances: Record<string, number> = run.currency === "SPLIT"
+      ? { USD: Number(due?.usd), ZiG: Number(due?.zig) }
+      : { [run.currency]: Number(due?.net) };
+    for (const key of Object.keys(balances)) {
+      balances[key] = roundMoney(balances[key] - sumMoney(matches.filter(m => m.currency === key).map(m => m.amount)));
+    }
+    const allowed = Object.entries(balances).filter(([, amount]) => amount > 0).map(([currency, amount]) =>
+      and(
+        sql`upper(${bankStatements.currency}) in (${sql.join((currency === "ZiG" ? ["ZIG", "ZWG"] : [currency.toUpperCase()]).map(code => sql`${code}`), sql`, `)})`,
+        sql`-${bankStatementLines.amount} <= ${amount}`,
+      )
+    );
+    if (!allowed.length) return res.json({ rows: [], hasNext: false });
+    const limit = 10;
+    const rows = await db.select({
+      id: bankStatementLines.id, date: bankStatementLines.date,
+      description: bankStatementLines.description, account: accounts.name,
+      currency: bankStatements.currency, amount: sql<string>`-${bankStatementLines.amount}`,
+    }).from(bankStatementLines)
+      .innerJoin(bankStatements, eq(bankStatementLines.statementId, bankStatements.id))
+      .innerJoin(accounts, eq(bankStatements.accountId, accounts.id))
+      .innerJoin(ledgerEntries, eq(bankStatementLines.matchedLedgerEntryId, ledgerEntries.id))
+      .innerJoin(journalEntries, eq(ledgerEntries.journalEntryId, journalEntries.id))
+      .leftJoin(payrollPaymentMatches, eq(payrollPaymentMatches.bankStatementLineId, bankStatementLines.id))
+      .where(and(
+        eq(bankStatements.companyId, companyId), eq(accounts.companyId, companyId),
+        eq(journalEntries.companyId, companyId), eq(journalEntries.status, "POSTED"),
+        eq(bankStatementLines.isReconciled, true), sql`${bankStatementLines.amount} < 0`,
+        eq(ledgerEntries.accountId, bankStatements.accountId), eq(ledgerEntries.type, "CREDIT"),
+        sql`${ledgerEntries.amount} = -${bankStatementLines.amount}`,
+        isNull(payrollPaymentMatches.id), or(...allowed),
+        search ? sql`strpos(lower(concat_ws(' ', ${accounts.name}, ${bankStatementLines.description},
+          ${bankStatements.currency}, ${bankStatementLines.date}::date, -${bankStatementLines.amount})), lower(${search})) > 0` : undefined,
+      ))
+      .orderBy(desc(bankStatementLines.date), desc(bankStatementLines.id))
+      .limit(limit + 1).offset((page - 1) * limit);
+    res.json({
+      rows: rows.slice(0, limit).map(row => ({
+        ...row, currency: ["ZIG", "ZWG"].includes(row.currency?.toUpperCase() ?? "") ? "ZiG" : row.currency,
+      })),
+      hasNext: rows.length > limit,
+    });
+  } catch (err: any) { respondPayrollError(res, err); }
+});
+
 router.post("/runs/:runId/payment-reconciliation", requirePayrollApproval, async (req, res) => {
   try {
     const companyId = getTargetCompanyId(req);
@@ -7882,13 +8054,13 @@ router.post("/runs/:runId/payment-reconciliation", requirePayrollApproval, async
 
       const [statementRow] = await tx.select({ statement: bankStatements, line: bankStatementLines })
         .from(bankStatementLines).innerJoin(bankStatements, eq(bankStatementLines.statementId, bankStatements.id))
-        .where(and(eq(bankStatementLines.id, statementLineId), eq(bankStatements.companyId, companyId))).limit(1);
+        .where(and(eq(bankStatementLines.id, statementLineId), eq(bankStatements.companyId, companyId))).limit(1).for("update");
       if (!statementRow) throw new PayrollHttpError(404, "Bank statement line not found", "NOT_FOUND");
       const { statement, line } = statementRow;
       if (!line.isReconciled || !line.matchedLedgerEntryId) throw new PayrollHttpError(422, "Reconcile this statement line to a posted bank ledger entry first.", "BANK_LINE_NOT_RECONCILED");
       const [bankEntry] = await tx.select({ ledger: ledgerEntries, journal: journalEntries })
         .from(ledgerEntries).innerJoin(journalEntries, eq(ledgerEntries.journalEntryId, journalEntries.id))
-        .where(eq(ledgerEntries.id, line.matchedLedgerEntryId)).limit(1);
+        .where(eq(ledgerEntries.id, line.matchedLedgerEntryId)).limit(1).for("update");
       if (!bankEntry || bankEntry.journal.companyId !== companyId || bankEntry.journal.status !== "POSTED"
           || bankEntry.ledger.accountId !== statement.accountId
           || bankEntry.ledger.type !== "CREDIT"
@@ -7987,8 +8159,35 @@ router.get("/runs/:runId/bank-export", async (req, res) => {
       }
     }
     const bankFormat = String(req.query.format || "CUSTOM").toUpperCase();
-    if (!["CUSTOM", "NEDBANK_ZW"].includes(bankFormat)) {
+    if (!["CUSTOM", "NEDBANK_ZW", "CBZ_ZW", "STANBIC_ZW", "ECOCASH_ZW"].includes(bankFormat)) {
       return res.status(400).json({ error: "UNKNOWN_BANK_FORMAT", message: "Choose a supported bank export format." });
+    }
+    if (["CBZ_ZW", "STANBIC_ZW", "ECOCASH_ZW"].includes(bankFormat)) {
+      let content: string;
+      const mappedRows = records.map(({ runData, employee }) => ({
+        name: `${employee.firstName} ${employee.lastName}`,
+        account: employee.bankAccountNumber || "",
+        branchCode: employee.bankBranch || "",
+        bankName: employee.bankName || "",
+        ecocashNumber: (employee as any).ecocashNumber || "",
+        amount: Number(runData.netSalary),
+        currency: run.currency === "SPLIT" ? "USD" : (run.currency || "USD"),
+        reference: `SALARY ${run.periodStart}`,
+        email: employee.email,
+        phone: employee.phone,
+      }));
+      try {
+        content =
+          bankFormat === "CBZ_ZW" ? cbzZimbabweCsv(mappedRows)
+          : bankFormat === "STANBIC_ZW" ? stanbicZimbabweCsv(mappedRows)
+          : ecocashBulkCsv(mappedRows);
+      } catch (error: any) {
+        return res.status(422).json({ error: "BANK_FILE_VALIDATION", message: error.message });
+      }
+      const prefix = bankFormat === "CBZ_ZW" ? "cbz" : bankFormat === "STANBIC_ZW" ? "stanbic" : "ecocash";
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="${prefix}_payroll_run_${runId}.csv"`);
+      return res.send(content);
     }
     if (bankFormat === "NEDBANK_ZW") {
       if (run.currency === "SPLIT") return res.status(422).json({

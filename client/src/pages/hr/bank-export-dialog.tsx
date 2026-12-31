@@ -47,7 +47,7 @@ export function BankExportDialog({
         "payroll_" +
         run +
         "_" +
-        (template?.id ?? (choice === "custom" ? "company" : "nedbank")) +
+        (template?.id ?? (choice === "custom" ? "company" : choice.replace("format=", "").toLowerCase())) +
         ".csv";
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 30000);
@@ -89,6 +89,9 @@ export function BankExportDialog({
             ))}
             <option value="custom">Company default CSV</option>
             <option value="format=NEDBANK_ZW">Nedbank Zimbabwe CSV</option>
+            <option value="format=CBZ_ZW">CBZ Bank Zimbabwe CSV</option>
+            <option value="format=STANBIC_ZW">Stanbic Bank Zimbabwe CSV</option>
+            <option value="format=ECOCASH_ZW">EcoCash Bulk Payout CSV</option>
           </select>
         </label>
         {template && (

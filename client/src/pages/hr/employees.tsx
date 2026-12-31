@@ -1555,16 +1555,19 @@ export default function HREmployees() {
                         <TableCell className="text-right">
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" className="h-8 w-8 p-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                              <Button variant="ghost" className="h-8 w-8 p-0">
                                 <span className="sr-only">Open menu</span>
                                 <MoreVertical className="h-4 w-4 text-slate-500" />
                               </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-[160px]">
+                            <DropdownMenuContent align="end" className="w-[210px]">
                               <DropdownMenuLabel>Actions</DropdownMenuLabel>
                               <DropdownMenuSeparator />
                               <DropdownMenuItem className="cursor-pointer font-medium" onSelect={() => openEmployeeModal(employee)}>
                                 Edit Employee Details
+                              </DropdownMenuItem>
+                              <DropdownMenuItem asChild>
+                                <Link href={`/hr/setup?tab=credits&employeeId=${employee.id}`}>Tax credit claims</Link>
                               </DropdownMenuItem>
                               <DropdownMenuItem className="cursor-pointer text-sky-600 dark:text-sky-400" onSelect={() => setStaffFileModal({ employee, open: true })}>
                                 <FileCheck className="mr-2 h-4 w-4" /> Staff file

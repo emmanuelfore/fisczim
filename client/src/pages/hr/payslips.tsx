@@ -620,6 +620,20 @@ Print all ({payslips.length})
                             )}
                             Email
                           </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            title="Send private 7-day payslip link via WhatsApp"
+                            disabled={!access?.approve || !["APPROVED", "LOCKED"].includes(run.status) || waBusyId === p.employee.id}
+                            onClick={() => shareViaWhatsApp(p)}
+                            className="h-8 text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+                          >
+                            {waBusyId === p.employee.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <MessageCircle className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
                           <Button disabled={!access?.export}
                             variant="outline" 
                             size="sm" 
@@ -762,18 +776,4 @@ Print all ({payslips.length})
       </div>
     </HRLayout>
   );
-}                          <Button
-                            size="sm"
-                            variant="outline"
-                            title="Send private 7-day payslip link via WhatsApp"
-                            disabled={!access?.approve || !["APPROVED", "LOCKED"].includes(run.status) || waBusyId === p.employee.id}
-                            onClick={() => shareViaWhatsApp(p)}
-                            className="h-8 text-emerald-700 border-emerald-200 hover:bg-emerald-50"
-                          >
-                            {waBusyId === p.employee.id ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <MessageCircle className="h-3.5 w-3.5" />
-                            )}
-                          </Button>
-                          
+}

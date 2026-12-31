@@ -221,7 +221,7 @@ export function PayrollElementRulesDialog({
             <DialogTitle>Bulk allowances &amp; deductions</DialogTitle>
             <DialogDescription>
               Apply a pay item to all employees, including future hires, or only to selected employees.
-              Fixed amounts and percentages of basic salary are both supported.
+              Fixed amounts use the payroll currency. Split runs use USD. Percentages apply to basic salary.
             </DialogDescription>
           </DialogHeader>
 
@@ -287,7 +287,7 @@ export function PayrollElementRulesDialog({
 
                 {form.calculationMethod === "FIXED" ? (
                   <div className="space-y-1">
-                    <Label className="text-xs">Amount per period</Label>
+                    <Label className="text-xs">Amount per period (payroll currency)</Label>
                     <Input
                       className="h-8"
                       type="number"

@@ -1056,6 +1056,13 @@ async function resolveApwcsRate(tx: any, companyId: number, periodStart: string,
 }
 
 /** Approved, effective employee claims only. PENDING claims never reach PAYE. */
+function creditCurrency(currency: string) {
+  const code = currency.trim().toUpperCase();
+  if (code === "SPLIT") return "USD";
+  if (code === "ZWG" || code === "ZIG") return "ZiG";
+  return code;
+}
+
 async function loadApprovedTaxCredits(
   tx: any,
   companyId: number,
@@ -1079,7 +1086,9 @@ async function loadApprovedTaxCredits(
     .where(and(
       eq(payrollEmployeeTaxCredits.companyId, companyId),
       eq(payrollEmployeeTaxCredits.employeeId, employeeId),
-      eq(payrollEmployeeTaxCredits.currency, currency),
+      creditCurrency(currency) === "ZiG"
+        ? sql`upper(${payrollEmployeeTaxCredits.currency}) in ('ZIG', 'ZWG')`
+        : eq(payrollEmployeeTaxCredits.currency, creditCurrency(currency)),
       eq(payrollEmployeeTaxCredits.taxYear, taxYear),
       eq(payrollEmployeeTaxCredits.approvalStatus, "APPROVED"),
       eq(payrollEmployeeTaxCredits.isActive, true),
@@ -1093,7 +1102,7 @@ async function loadApprovedTaxCredits(
     const calculationType = row.calculationType === "PERCENT_OF_QUALIFYING_EXPENSE" || code === "MEDICAL_CREDIT"
       ? "PERCENT_OF_QUALIFYING_EXPENSE" as const
       : "FIXED_ANNUAL" as const;
-    const defaultAnnual = fixedAnnual ? ZIMBABWE_STATUTORY_DEFAULTS.elderlyPersonCreditAnnual : 0;
+    const defaultAnnual = fixedAnnual && creditCurrency(currency) !== "ZiG" ? ZIMBABWE_STATUTORY_DEFAULTS.elderlyPersonCreditAnnual : 0;
     const defaultRate = calculationType === "PERCENT_OF_QUALIFYING_EXPENSE"
       ? (ZIMBABWE_STATUTORY_DEFAULTS as any).medicalCreditRate ?? 0.5
       : 0;
@@ -1107,7 +1116,7 @@ async function loadApprovedTaxCredits(
           : defaultAnnual,
       qualifyingExpenses: toNumber(row.qualifyingExpenses),
       rate: row.ruleRate !== null && row.ruleRate !== undefined ? toNumber(row.ruleRate) : defaultRate,
-      currency,
+      currency: creditCurrency(currency),
     } satisfies ApprovedTaxCredit;
   });
 }
@@ -4581,12 +4590,35 @@ router.post("/employee-tax-credits", requirePayrollWrite, async (req, res) => {
       .where(and(eq(employees.id, parsed.data.employeeId), eq(employees.companyId, companyId)))
       .limit(1);
     if (!employee) return res.status(404).json({ error: "NOT_FOUND", message: "Employee not found for this company" });
+    const jurisdiction = await payrollJurisdiction(companyId);
+    const currency = creditCurrency(parsed.data.currency);
+    if (parsed.data.currency.toUpperCase() === "SPLIT" || !jurisdiction.currencies.includes(currency)) {
+      return res.status(400).json({ message: "Choose the currency of the PAYE assessment." });
+    }
+    let annualCreditConfigured = false;
+    if (parsed.data.statutoryRuleId) {
+      const [rule] = await db.select().from(payrollStatutoryRules).where(and(
+        eq(payrollStatutoryRules.id, parsed.data.statutoryRuleId),
+        or(eq(payrollStatutoryRules.companyId, companyId), isNull(payrollStatutoryRules.companyId)),
+        eq(payrollStatutoryRules.category, "TAX_CREDIT"),
+        eq(payrollStatutoryRules.ruleCode, parsed.data.creditCode.trim().toUpperCase()),
+      )).limit(1);
+      if (!rule || (creditCurrency(rule.currency) !== currency &&
+        (parsed.data.creditCode !== "MEDICAL_CREDIT" || rule.calculationType !== "PERCENT_OF_QUALIFYING_EXPENSE"))) {
+        return res.status(422).json({ message: "Choose a credit rule for this currency and employee claim." });
+      }
+      annualCreditConfigured = Number(rule.annualAmount) > 0;
+    }
+    if (currency === "ZiG" && parsed.data.creditCode !== "MEDICAL_CREDIT" &&
+      !annualCreditConfigured && !parsed.data.annualAmountOverride) {
+      return res.status(422).json({ message: "Enter the approved annual credit amount in ZiG." });
+    }
     const [row] = await db.insert(payrollEmployeeTaxCredits).values({
       companyId,
       employeeId: parsed.data.employeeId,
       statutoryRuleId: parsed.data.statutoryRuleId || null,
       creditCode: parsed.data.creditCode.trim().toUpperCase(),
-      currency: parsed.data.currency.trim().toUpperCase(),
+      currency,
       taxYear: parsed.data.taxYear,
       qualifyingExpenses: parsed.data.qualifyingExpenses.toFixed(2),
       annualAmountOverride: parsed.data.annualAmountOverride === null || parsed.data.annualAmountOverride === undefined
@@ -7760,12 +7792,13 @@ router.post("/runs/:runId/payslip-links", requirePayrollApproval, async (req, re
       return res.status(422).json({ message: "Approve the run before sharing private payslip links." });
     }
     const rows = await db
-      .select({ runData: payrollRunData, employee: employees })
-      .from(payrollRunData)
-      .innerJoin(employees, eq(payrollRunData.employeeId, employees.id))
+      .select({ runData: payrollRunEmployees, employee: employees })
+      .from(payrollRunEmployees)
+      .innerJoin(employees, eq(payrollRunEmployees.employeeId, employees.id))
       .where(and(
-        eq(payrollRunData.payrollRunId, runId),
-        ...(Number.isInteger(employeeId) && employeeId > 0 ? [eq(payrollRunData.employeeId, employeeId)] : []),
+        eq(payrollRunEmployees.payrollRunId, runId),
+        eq(employees.companyId, companyId),
+        ...(Number.isInteger(employeeId) && employeeId > 0 ? [eq(payrollRunEmployees.employeeId, employeeId)] : []),
       ));
     const baseUrl = (process.env.PAYROLL_PUBLIC_URL || "https://payroll.fiscalstack.co.zw").replace(/\/$/, "");
     const links = rows.map(({ runData, employee }) => {

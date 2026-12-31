@@ -199,6 +199,43 @@ function readableError(err: any): string {
   }
 }
 
+function currentRules(rules: any[], companyId: number | null) {
+  const today = format(new Date(), "yyyy-MM-dd");
+  const active = rules.filter(rule => rule.isActive !== false &&
+    String(rule.effectiveFrom).slice(0, 10) <= today &&
+    (!rule.effectiveTo || String(rule.effectiveTo).slice(0, 10) >= today));
+  const ordered = active.sort((a, b) =>
+    Number(b.companyId === companyId) - Number(a.companyId === companyId) ||
+    String(b.effectiveFrom).localeCompare(String(a.effectiveFrom)) || Number(b.version) - Number(a.version));
+  const byScope = new Map<string, any>();
+  for (const rule of ordered) {
+    const key = [rule.ruleCode.toUpperCase(), rule.currency, rule.payFrequency].join("|");
+    if (!byScope.has(key)) byScope.set(key, rule);
+  }
+  return [...byScope.values()].sort((a, b) => a.ruleCode.localeCompare(b.ruleCode));
+}
+
+function contributionRows(rules: any[]) {
+  const groups = new Map<string, any>();
+  for (const rule of rules) {
+    const code = rule.ruleCode.toUpperCase();
+    const name = code.replace(/_(EMPLOYEE|EMPLOYER)$/, "");
+    const key = [name, rule.currency, rule.payFrequency].join("|");
+    const group = groups.get(key) ?? { name, currency: rule.currency, frequency: rule.payFrequency };
+    if (code === name) group.base = rule;
+    if (code.endsWith("_EMPLOYEE")) group.employee = rule;
+    if (code.endsWith("_EMPLOYER")) group.employer = rule;
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(group => {
+    const base = group.base;
+    const employee = group.employee ?? (base && base.category !== "EMPLOYER_CONTRIBUTION" ? base : null);
+    const employer = group.employer ?? (base && (base.category === "EMPLOYER_CONTRIBUTION" ||
+      Number(base.employerRate) > 0 || base.responsibleParty === "BOTH") ? base : null);
+    return { ...group, employee, employer };
+  });
+}
+
 export function StatutoryTab({ category }: { category: "EMPLOYEE_DEDUCTION" | "EMPLOYER_CONTRIBUTION" | "TAX_CREDIT" }) {
   const { user } = useAuth();
   const { activeCompanyId } = useActiveCompany(!!user, user?.id ?? null);
@@ -218,6 +255,10 @@ export function StatutoryTab({ category }: { category: "EMPLOYEE_DEDUCTION" | "E
     enabled: !!companyId,
   });
 
+  const [history, setHistory] = useState(false);
+  const active = currentRules(rules ?? [], companyId);
+  const visibleRules = history ? rules ?? [] : active;
+  const contributions = contributionRows(active.filter(rule => rule.category !== "TAX_CREDIT"));
   const editingRule = rules?.find((rule: any) => rule.id === editingId);
 
   const saveMutation = useMutation({
@@ -241,7 +282,7 @@ export function StatutoryTab({ category }: { category: "EMPLOYEE_DEDUCTION" | "E
         effectiveTo: data.effectiveTo || null,
         employeeRate: data.employeeRate === "" ? null : data.employeeRate,
         employerRate: data.employerRate === "" ? null : data.employerRate,
-        rate: data.rate,
+
       };
       const res = id
         ? await apiRequest(
@@ -325,10 +366,10 @@ export function StatutoryTab({ category }: { category: "EMPLOYEE_DEDUCTION" | "E
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-3">
             <Settings2 className="w-7 h-7 text-[#702261]" />
-            {CATEGORY_SECTIONS.find(section => section.value === category)?.title}
+            {category === "TAX_CREDIT" ? "Credit rules" : "Deductions & contributions"}
           </h2>
           <p className="text-muted-foreground mt-1">
-            {CATEGORY_SECTIONS.find(section => section.value === category)?.description}
+            {category === "TAX_CREDIT" ? "Configure the rules used for employee claims." : "Employee deductions reduce take-home pay. Employer contributions are company costs."}
           </p>
         </div>
 
@@ -453,38 +494,25 @@ export function StatutoryTab({ category }: { category: "EMPLOYEE_DEDUCTION" | "E
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-2">
-                    <Label>Employee Rate / Fixed Amount</Label>
+                    <Label>Employee rate or fixed amount</Label>
                     <Input
                       type="number"
                       step="0.000001"
                       value={formData.employeeRate}
-                      placeholder="0.045 or 900"
+                      placeholder="0.045 = 4.5% or fixed amount"
                       onChange={(e) => setFormData({ ...formData, employeeRate: e.target.value })}
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>Employer Rate</Label>
+                    <Label>Employer rate</Label>
                     <Input
                       type="number"
                       step="0.000001"
                       value={formData.employerRate}
-                      placeholder="0.045"
+                      placeholder="0.045 = 4.5%"
                       onChange={(e) => setFormData({ ...formData, employerRate: e.target.value })}
                     />
                   </div>
-                </div>
-                <div className="space-y-2">
-                  <Label>Single Rate (legacy editor)</Label>
-                  <Input
-                    type="number"
-                    step="0.000001"
-                    required
-                    value={formData.rate}
-                    onChange={(e) => setFormData({ ...formData, rate: e.target.value })}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    Used only when employee and employer rates are left blank.
-                  </p>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-2">
@@ -615,21 +643,68 @@ export function StatutoryTab({ category }: { category: "EMPLOYEE_DEDUCTION" | "E
       </div>
 
       <div className="flex flex-col gap-5 w-full">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm text-muted-foreground">{history ? "All company and shared rules" : "Effective today · company rules take priority"}</span>
+          <Button size="sm" variant="outline" onClick={() => setHistory(!history)}>
+            {history ? "Current rules" : "All versions"}
+          </Button>
+        </div>
         {isLoading ? (
           <Card className="border-slate-200/60 dark:border-slate-800 shadow-sm overflow-hidden">
             <CardContent className="p-6">
               <LoadingRows rows={4} />
             </CardContent>
           </Card>
-        ) : !rules?.some((rule: any) => String(rule.category || "EMPLOYEE_DEDUCTION") === category) ? (
+        ) : !history && category !== "TAX_CREDIT" && contributions.length ? (
+          <PagedRows items={contributions}>{shown => (
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>Rule</TableHead>
+                <TableHead>Employee deduction</TableHead>
+                <TableHead>Employer contribution</TableHead>
+                <TableHead>Ceiling</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {shown.map(group => {
+                  const rule = group.employee ?? group.employer ?? group.base;
+                  return <TableRow key={rule.id}>
+                    <TableCell>
+                      <strong>{group.name === "NSSA_POBS" ? "NSSA POBS" : rule.name}</strong>
+                      <div className="text-xs text-muted-foreground">{group.currency} · {group.frequency}</div>
+                    </TableCell>
+                    {(["employee", "employer"] as const).map(side => {
+                      const item = group[side];
+                      if (!item) return <TableCell key={side}>—</TableCell>;
+                      const value = side === "employee" ? item.employeeRate : item.employerRate;
+                      return <TableCell key={side}>
+                        <Button variant="ghost" size="sm" className="gap-2 px-1"
+                          aria-label={`Edit ${side} rate for ${rule.name}`} onClick={() => openEdit(item)}>
+                          {item.requiresIndustryRate ? "Industry rate" : formatRate(value, isFixedRateRule(item))}
+                          <Pencil className="h-3 w-3" />
+                        </Button>
+                        <div className="text-xs text-muted-foreground">{item.companyId ? "Company" : "Shared default"}</div>
+                      </TableCell>;
+                    })}
+                    <TableCell>{[group.employee, group.employer].map((item, index) => {
+                      if (!item?.isCapped) return null;
+                      if (index && group.employee?.isCapped && group.employee.ceilingAmount === item.ceilingAmount &&
+                        group.employee.ceilingPeriod === item.ceilingPeriod) return null;
+                      return <div key={index}>{formatRate(item.ceilingAmount, true)} · {item.ceilingPeriod}</div>;
+                    })}{!group.employee?.isCapped && !group.employer?.isCapped && "—"}</TableCell>
+                  </TableRow>;
+                })}
+              </TableBody>
+            </Table>
+          )}</PagedRows>
+        ) : !visibleRules.some(rule => category === "TAX_CREDIT" ? rule.category === "TAX_CREDIT" : rule.category !== "TAX_CREDIT") ? (
           <Card className="border-slate-200/60 dark:border-slate-800 shadow-sm overflow-hidden">
             <CardContent className="p-10 text-center text-muted-foreground">
               No rules found in this category.
             </CardContent>
           </Card>
         ) : (
-          CATEGORY_SECTIONS.filter(section => section.value === category).map((section) => {
-            const sectionRules = (rules || []).filter(
+          CATEGORY_SECTIONS.filter(section => category === "TAX_CREDIT" ? section.value === category : section.value !== "TAX_CREDIT").map((section) => {
+            const sectionRules = visibleRules.filter(
               (rule: any) => String(rule.category || "EMPLOYEE_DEDUCTION") === section.value,
             );
             if (!sectionRules.length) return null;
@@ -673,6 +748,7 @@ export function StatutoryTab({ category }: { category: "EMPLOYEE_DEDUCTION" | "E
                             <TableCell className="align-top">
                               <div className="flex items-center gap-2 font-medium">
                                 {rule.ruleCode}
+                                <span className="text-xs font-normal">{rule.companyId ? "Company" : "Shared default"}</span>
                                 {rule.isSystemLocked && (
                                   <span title="System Locked (Required)"><Lock className="w-3.5 h-3.5 text-slate-400" /></span>
                                 )}
@@ -783,8 +859,8 @@ export function StatutoryTab({ category }: { category: "EMPLOYEE_DEDUCTION" | "E
         </AlertDialogContent>
       </AlertDialog>
 
-      {category === "EMPLOYER_CONTRIBUTION" && <ApwcsSetupSection companyId={companyId} />}
-      {category === "TAX_CREDIT" && <TaxCreditClaimsSection companyId={companyId} />}
+      {category !== "TAX_CREDIT" && <ApwcsSetupSection companyId={companyId} />}
+
     </div>
   );
 }
@@ -979,13 +1055,14 @@ function ApwcsSetupSection({ companyId }: { companyId: number | null }) {
   );
 }
 
-function TaxCreditClaimsSection({ companyId }: { companyId: number | null }) {
+export function TaxCreditClaimsSection({ companyId, initialEmployee }: { companyId: number; initialEmployee: string }) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const currentYear = new Date().getFullYear();
 
   const [form, setForm] = useState({
-    employeeId: "",
+    employeeId: initialEmployee,
+    currency: "USD",
     creditCode: "MEDICAL_CREDIT",
     taxYear: String(currentYear),
     qualifyingExpenses: "",
@@ -1005,15 +1082,22 @@ function TaxCreditClaimsSection({ companyId }: { companyId: number | null }) {
   const { data: employees } = useQuery<any[]>({ queryKey: keys.employees, enabled: !!companyId });
   const { data: credits } = useQuery<any[]>({ queryKey: keys.credits, enabled: !!companyId });
   const { data: rules } = useQuery<any[]>({ queryKey: keys.rules, enabled: !!companyId });
-  const creditRules = (rules || []).filter((rule: any) => rule.category === "TAX_CREDIT");
+  const creditRules = currentRules(rules ?? [], companyId).filter(rule => rule.category === "TAX_CREDIT" &&
+    (rule.currency === form.currency || (form.currency === "ZiG" && ["ZIG", "ZWG"].includes(rule.currency)) ||
+      (rule.ruleCode === "MEDICAL_CREDIT" && rule.calculationType === "PERCENT_OF_QUALIFYING_EXPENSE")));
+  const exactRule = creditRules.find(rule => rule.ruleCode === form.creditCode && rule.currency === form.currency);
+  const selectedRule = exactRule ?? creditRules.find(rule => rule.ruleCode === form.creditCode);
+  const needsAmount = form.currency === "ZiG" && form.creditCode !== "MEDICAL_CREDIT" && !selectedRule?.annualAmount;
 
+  const visibleClaims = (credits ?? []).filter(claim => !form.employeeId || String(claim.employeeId) === form.employeeId);
   const createMutation = useMutation({
     mutationFn: async () => {
-      const selectedRule = creditRules.find((rule: any) => rule.ruleCode === form.creditCode);
+
       const res = await apiRequest("POST", `/api/companies/${companyId}/payroll/employee-tax-credits`, {
         employeeId: Number(form.employeeId),
         statutoryRuleId: selectedRule?.id || null,
         creditCode: form.creditCode,
+        currency: form.currency,
         taxYear: Number(form.taxYear),
         qualifyingExpenses: Number(form.qualifyingExpenses || 0),
         annualAmountOverride: form.annualAmountOverride === "" ? null : Number(form.annualAmountOverride),
@@ -1060,6 +1144,8 @@ function TaxCreditClaimsSection({ companyId }: { companyId: number | null }) {
         </div>
       </div>
 
+      {form.employeeId && <Button type="button" variant="outline" size="sm"
+        onClick={() => setForm({ ...form, employeeId: "" })}>Show all employees</Button>}
       <form
         className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end"
         onSubmit={(e) => { e.preventDefault(); createMutation.mutate(); }}
@@ -1070,26 +1156,31 @@ function TaxCreditClaimsSection({ companyId }: { companyId: number | null }) {
             <SelectTrigger><SelectValue placeholder="Select employee" /></SelectTrigger>
             <SelectContent>
               {(employees || []).map((emp) => (
-                <SelectItem key={emp.id} value={String(emp.id)}>{emp.firstName} {emp.lastName}</SelectItem>
+                <SelectItem key={emp.id} value={String(emp.id)}>{emp.firstName} {emp.lastName} · {emp.employeeNumber}</SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
         <div className="space-y-1">
+          <Label>PAYE currency</Label>
+          <Select value={form.currency} onValueChange={currency => setForm({
+            ...form, currency, qualifyingExpenses: "", annualAmountOverride: "",
+          })}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="USD">USD</SelectItem><SelectItem value="ZiG">ZiG</SelectItem></SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1">
           <Label>Credit</Label>
-          <Select value={form.creditCode} onValueChange={(val) => setForm({ ...form, creditCode: val })}>
+          <Select value={form.creditCode} onValueChange={(val) => setForm({ ...form, creditCode: val, annualAmountOverride: "", qualifyingExpenses: "" })}>
             <SelectTrigger><SelectValue /></SelectTrigger>
             <SelectContent>
-              {creditRules.length ? creditRules.map((rule) => (
-                <SelectItem key={rule.id} value={rule.ruleCode}>{rule.name}</SelectItem>
-              )) : (
-                <>
-                  <SelectItem value="MEDICAL_CREDIT">Medical expenses</SelectItem>
-                  <SelectItem value="ELDERLY_CREDIT">Elderly person</SelectItem>
-                  <SelectItem value="BLIND_CREDIT">Blind person</SelectItem>
-                  <SelectItem value="DISABLED_CREDIT">Disabled person</SelectItem>
-                </>
-              )}
+              <SelectItem value="MEDICAL_CREDIT">Medical expenses</SelectItem>
+              <SelectItem value="ELDERLY_CREDIT">Elderly person</SelectItem>
+              <SelectItem value="BLIND_CREDIT">Blind person</SelectItem>
+              <SelectItem value="DISABLED_CREDIT">Disabled person</SelectItem>
+              {creditRules.filter(rule => !["MEDICAL_CREDIT", "ELDERLY_CREDIT", "BLIND_CREDIT", "DISABLED_CREDIT"].includes(rule.ruleCode))
+                .map(rule => <SelectItem key={rule.id} value={rule.ruleCode}>{rule.name}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
@@ -1097,10 +1188,16 @@ function TaxCreditClaimsSection({ companyId }: { companyId: number | null }) {
           <Label>Tax year</Label>
           <Input type="number" required value={form.taxYear} onChange={(e) => setForm({ ...form, taxYear: e.target.value })} />
         </div>
-        <div className="space-y-1">
-          <Label>Qualifying expenses / override</Label>
+        {form.creditCode === "MEDICAL_CREDIT" && <div className="space-y-1">
+          <Label>Qualifying expenses ({form.currency})</Label>
           <Input type="number" step="0.01" value={form.qualifyingExpenses} onChange={(e) => setForm({ ...form, qualifyingExpenses: e.target.value })} />
-        </div>
+        </div>}
+        {form.creditCode !== "MEDICAL_CREDIT" && <div className="space-y-1">
+          <Label>Annual credit ({form.currency})</Label>
+          <Input type="number" step="0.01" min="0" required={needsAmount} value={form.annualAmountOverride}
+            placeholder={selectedRule?.annualAmount ? String(selectedRule.annualAmount) : "Annual amount"}
+            onChange={event => setForm({ ...form, annualAmountOverride: event.target.value })} />
+        </div>}
         <div className="space-y-1">
           <Label>Document reference</Label>
           <Input value={form.documentationReference} onChange={(e) => setForm({ ...form, documentationReference: e.target.value })} />
@@ -1117,10 +1214,14 @@ function TaxCreditClaimsSection({ companyId }: { companyId: number | null }) {
           <Label>Notes / interactions</Label>
           <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="e.g. does not combine with another fixed credit" />
         </div>
-        <Button type="submit" disabled={!form.employeeId || createMutation.isPending} className="md:w-fit">Submit claim</Button>
+        <p className="text-xs text-muted-foreground md:col-span-4">
+          Split payroll uses USD for PAYE. Enter amounts in the selected currency.
+          {needsAmount && " Enter the approved annual credit in ZiG."}
+        </p>
+        <Button type="submit" disabled={!form.employeeId || createMutation.isPending || (needsAmount && !(Number(form.annualAmountOverride) > 0))} className="md:w-fit">Submit claim</Button>
       </form>
 
-      <PagedRows items={credits}>{shown=>(
+      <PagedRows items={visibleClaims}>{shown=>(
 <Table>
         <TableHeader>
           <TableRow>
@@ -1133,7 +1234,7 @@ function TaxCreditClaimsSection({ companyId }: { companyId: number | null }) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {!credits?.length ? (
+          {!visibleClaims.length ? (
             <TableRow><TableCell colSpan={6} className="text-center py-6 text-muted-foreground">No tax credit claims captured.</TableCell></TableRow>
           ) : shown.map((claim) => (
             <TableRow key={claim.id}>
@@ -1147,7 +1248,7 @@ function TaxCreditClaimsSection({ companyId }: { companyId: number | null }) {
                 </span>
               </TableCell>
               <TableCell>
-                {claim.annualAmountOverride != null ? `Override ${formatRate(claim.annualAmountOverride, true)}` : `Expenses ${formatRate(claim.qualifyingExpenses, true)}`}
+                {claim.currency === "ZIG" ? "ZiG" : claim.currency} · {claim.annualAmountOverride != null ? `Override ${formatRate(claim.annualAmountOverride, true)}` : `Expenses ${formatRate(claim.qualifyingExpenses, true)}`}
                 <div className="text-xs text-muted-foreground">{claim.documentationReference || "No document reference"}</div>
               </TableCell>
               <TableCell>

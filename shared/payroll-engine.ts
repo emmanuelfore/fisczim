@@ -297,7 +297,7 @@ export class ZimbabwePayrollEngine {
     for (const el of input.elements || []) {
       let calcAmount = 0;
       if (el.calculationMethod === "PERCENTAGE") {
-        calcAmount = r2(input.baseSalary * nr(el.percentageRate || 0));
+        calcAmount = r2(input.baseSalary * (el.percentageRate || 0) / 100);
       } else {
         calcAmount = r2(Number(el.amount || 0));
       }

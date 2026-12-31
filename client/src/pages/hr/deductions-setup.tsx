@@ -1,3 +1,4 @@
+import { PayrollElementRulesDialog } from "@/components/hr/PayrollElementRulesDialog";
 import {PagedRows} from "@/components/hr/pagination";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -30,7 +31,7 @@ const BLANK_FORM = {
   code: "",
   name: "",
   category: "COMPANY",
-  timing: "PRE_TAX",
+  timing: "POST_TAX",
   employeeRate: "0",
 };
 
@@ -47,6 +48,7 @@ export function DeductionsTab() {
   const companyId = activeCompanyId ?? null;
   const { toast } = useToast();
   const { can } = usePermissions();
+  const [assignment,assign]=useState<React.ComponentProps<typeof PayrollElementRulesDialog>["template"]>();
   // POST /deduction-types is requirePayrollApproval on the server.
   const canManage = can("payroll.approve");
 
@@ -88,10 +90,12 @@ export function DeductionsTab() {
 
   return (
     <div className="flex flex-col gap-6 max-w-7xl mx-auto w-full">
+      {assignment && <PayrollElementRulesDialog companyId={companyId} open={true} template={assignment}
+        onOpenChange={open=>{if(!open)assign(undefined)}} onSaved={()=>assign(undefined)}/>}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-slate-900 to-slate-600 dark:from-slate-100 dark:to-slate-400">Deductions</h2>
-          <p className="text-sm text-muted-foreground mt-1">Configure company and voluntary payroll deductions</p>
+          <p className="text-sm text-muted-foreground mt-1">Saving a type does not deduct pay. Assign a recurring deduction and confirm who it applies to. Changes to a type do not update existing rules.</p>
         </div>
 
           {canManage ? (
@@ -220,6 +224,12 @@ export function DeductionsTab() {
                       <TableCell className="font-mono font-medium text-slate-700 dark:text-slate-300">{d.code}</TableCell>
                       <TableCell className="font-medium text-slate-900 dark:text-slate-100">
                         {d.name}
+                        {can("payroll.write") && d.isActive!==false && !["STATUTORY","LOAN","PENSION"].includes(d.category) &&
+                          <Button type="button" variant="outline" size="sm" className="ml-2" onClick={()=>assign({
+                            type:"DEDUCTION",name:d.name,isTaxable:false,isTaxDeductible:d.timing==="PRE_TAX",appliesToAll:false,
+                            calculationMethod:Number(d.employeeRate)>0?"PERCENTAGE":"FIXED",
+                            percentageRate:Number(d.employeeRate)>0?String(Number(d.employeeRate)):""
+                          })}>Assign deduction</Button>}
                         {d.companyId == null && (
                           <Badge variant="secondary" className="ml-2 text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0 border-0 text-slate-500">
                             Built-in

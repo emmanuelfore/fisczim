@@ -182,7 +182,21 @@ export default function HRPayslips() {
     return fromCents(cents(p.runData.totalDeductions) - listed);
   };
 
-  const allowancesOf = (p: any) => fromCents(cents(p.runData.grossSalary) - cents(p.runData.basicSalary));
+  // Use the frozen calculation, including when a rule has since changed.
+  const itemRows = (p:any, earning:boolean):Array<{label:string;value:number}> => {
+    const snapshot = p.runData.snapshotData;
+    const items = earning ? snapshot?.processedEarnings : snapshot?.processedDeductions;
+    const total = earning ? cents(p.runData.grossSalary)-cents(p.runData.basicSalary) : cents(otherDeductions(p));
+    const fallback = earning ? "Additional earnings" : "Other deductions";
+    const rows = (Array.isArray(items)?items:[]).filter(item=>cents(item.amount)>0).map(item=>({
+      label: item.name+" · "+(earning?(item.isTaxable?"Taxable":"Non-taxable"):(item.isTaxDeductible?"Pre-tax":"Post-tax")),
+      value: fromCents(cents(item.amount))
+    }));
+    const left = total-rows.reduce((sum,row)=>sum+cents(row.value),0);
+    if(left<0) return total?[{label:fallback,value:fromCents(total)}]:[];
+    if(left>0) rows.push({label:fallback,value:fromCents(left)});
+    return rows;
+  };
 
   // "Taxes" is what leaves the payslip for the revenue authority, so it follows the
   // levies this country charges instead of assuming PAYE plus the AIDS levy.
@@ -197,9 +211,10 @@ export default function HRPayslips() {
   const buildPayslipHtml = (p: any) => {
     const money = (value: unknown) => escapeHtml(runMoney(value));
     const rows = statutoryRows(p);
-    const other = otherDeductions(p);
+    const itemHtml = (earning:boolean) => itemRows(p,earning).map(row=>
+      `<tr><td>${escapeHtml(row.label)}</td><td class="amount">${money(row.value)}</td></tr>`).join("");
     const netZig = num(p.runData.netSalaryZig);
-    const allowances = allowancesOf(p);
+
 
     return `
       <div class="payslip">
@@ -239,11 +254,7 @@ export default function HRPayslips() {
               <td>Basic Salary</td>
               <td class="amount">${money(p.runData.basicSalary)}</td>
             </tr>
-            ${allowances > 0 ? `
-            <tr>
-              <td>Allowances</td>
-              <td class="amount">${money(allowances)}</td>
-            </tr>` : ""}
+            ${itemHtml(true)}
             <tr class="total-row">
               <td>Gross Earnings</td>
               <td class="amount">${money(p.runData.grossSalary)}</td>
@@ -264,11 +275,7 @@ export default function HRPayslips() {
               <td>${escapeHtml(row.label)}</td>
               <td class="amount">${money(row.value)}</td>
             </tr>`).join("")}
-            ${Math.abs(other) > 0.004 ? `
-            <tr>
-              <td>Other Deductions</td>
-              <td class="amount">${money(other)}</td>
-            </tr>` : ""}
+            ${itemHtml(false)}
             <tr class="total-row">
               <td>Total Deductions</td>
               <td class="amount">${money(p.runData.totalDeductions)}</td>
@@ -678,12 +685,12 @@ Print all ({payslips.length})
                                   <span className="text-slate-600 dark:text-slate-400">Basic Salary</span>
                                   <span className="font-medium">{runMoney(p.runData.basicSalary)}</span>
                                 </div>
-                                {allowancesOf(p) > 0 && (
-                                  <div className="flex justify-between text-sm">
-                                    <span className="text-slate-600 dark:text-slate-400">Allowances & Bonuses</span>
-                                    <span className="font-medium">{runMoney(allowancesOf(p))}</span>
+                                {itemRows(p,true).map((row,index)=>(
+                                  <div key={index} className="flex justify-between gap-2 text-sm">
+                                    <span className="break-words min-w-0">{row.label}</span>
+                                    <span className="font-medium whitespace-nowrap">{runMoney(row.value)}</span>
                                   </div>
-                                )}
+                                ))}
                                 <div className="flex justify-between text-sm font-bold pt-2 border-t mt-2">
                                   <span>Total Gross</span>
                                   <span>{runMoney(p.runData.grossSalary)}</span>
@@ -703,12 +710,12 @@ Print all ({payslips.length})
                                     <span className="font-medium text-red-600">{runMoney(row.value)}</span>
                                   </div>
                                 ))}
-                                {Math.abs(otherDeductions(p)) > 0.004 && (
-                                  <div className="flex justify-between text-sm">
-                                    <span className="text-slate-600 dark:text-slate-400">Other Deductions</span>
-                                    <span className="font-medium text-red-600">{runMoney(otherDeductions(p))}</span>
+                                {itemRows(p,false).map((row,index)=>(
+                                  <div key={index} className="flex justify-between gap-2 text-sm">
+                                    <span className="break-words min-w-0">{row.label}</span>
+                                    <span className="font-medium whitespace-nowrap">{runMoney(row.value)}</span>
                                   </div>
-                                )}
+                                ))}
                                 <div className="flex justify-between text-sm font-bold pt-2 border-t mt-2">
                                   <span>Total Deductions</span>
                                   <span className="text-red-600">{runMoney(p.runData.totalDeductions)}</span>

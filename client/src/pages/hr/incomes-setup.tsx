@@ -1,3 +1,4 @@
+import { PayrollElementRulesDialog } from "@/components/hr/PayrollElementRulesDialog";
 import {PagedRows} from "@/components/hr/pagination";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -62,6 +63,7 @@ export function IncomesTab() {
   const companyId = activeCompanyId ?? null;
   const { toast } = useToast();
   const { can } = usePermissions();
+  const [assignment,assign]=useState<React.ComponentProps<typeof PayrollElementRulesDialog>["template"]>();
 
   // Writing an earning type is requirePayrollApproval on the server, so the
   // create/edit affordances only appear for users who hold payroll.approve.
@@ -140,6 +142,8 @@ export function IncomesTab() {
 
   return (
     <div className="flex flex-col gap-6 h-full">
+      {assignment && <PayrollElementRulesDialog companyId={companyId} open={true} template={assignment}
+        onOpenChange={open=>{if(!open)assign(undefined)}} onSaved={()=>assign(undefined)}/>}
       {/* Header Section */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -147,7 +151,7 @@ export function IncomesTab() {
             <FileSpreadsheet className="h-6 w-6 text-blue-600 dark:text-blue-500" />
             Earnings
           </h2>
-          <p className="text-sm text-muted-foreground mt-1">Configure earning types and income categories for your payroll.</p>
+          <p className="text-sm text-muted-foreground mt-1">Saving a type does not change pay. Assign a recurring cash allowance to select employees and confirm its PAYE treatment. Changes to a type do not update existing rules.</p>
         </div>
           <div className="flex items-center gap-2">
             <div className="relative w-full sm:w-64">
@@ -222,6 +226,11 @@ export function IncomesTab() {
                         </TableCell>
                         <TableCell className="font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                           {et.name}
+                          {can("payroll.write") && et.isActive!==false && et.category==="ALLOWANCE" && ["TAXABLE","NON_TAXABLE"].includes(et.taxTreatment) &&
+                            <Button type="button" variant="outline" size="sm" className="ml-2" onClick={event=>{
+                              event.stopPropagation();
+                              assign({type:"ALLOWANCE",name:et.name,isTaxable:et.taxTreatment==="TAXABLE",appliesToAll:false});
+                            }}>Assign allowance</Button>}
                           {et.companyId == null && (
                             <Badge variant="secondary" className="ml-2 text-[9px] uppercase tracking-wider font-semibold px-1.5 py-0 border-0 text-slate-500">
                               Built-in

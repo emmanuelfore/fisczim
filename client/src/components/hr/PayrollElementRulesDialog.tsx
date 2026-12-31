@@ -65,6 +65,7 @@ type Props = {
   companyId: number | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  template?: Partial<ElementRuleForm>;
   selectedEmployeeIds?: number[];
   onSaved?: () => void;
 };
@@ -102,6 +103,7 @@ export function PayrollElementRulesDialog({
   companyId,
   open,
   onOpenChange,
+  template,
   selectedEmployeeIds = [],
   onSaved,
 }: Props) {
@@ -115,8 +117,11 @@ export function PayrollElementRulesDialog({
   const employeesKey = [`/api/companies/${companyId}/payroll/employees`];
 
   useEffect(() => {
-    if (open) setForm(blankForm(selectedEmployeeIds));
-  }, [open, selectedEmployeeIds.join(",")]);
+    if (open) {
+      setEditingId(null);
+      setForm({...blankForm(selectedEmployeeIds), ...template});
+    }
+  }, [open, selectedEmployeeIds.join(","), template]);
 
   const { data: rules = [], isLoading } = useQuery<any[]>({
     queryKey: rulesKey,
@@ -158,6 +163,7 @@ export function PayrollElementRulesDialog({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: rulesKey });
       toast({ title: editingId ? "Pay rule updated" : "Pay rule applied" });
+      queryClient.invalidateQueries({predicate:q=>String(q.queryKey[0]).startsWith("/api/companies/"+companyId+"/payroll/employees/") && String(q.queryKey[0]).endsWith("/effective-elements")});
       resetForm();
       onSaved?.();
     },
@@ -190,7 +196,7 @@ export function PayrollElementRulesDialog({
       name: rule.name,
       calculationMethod: rule.calculationMethod,
       currency: rule.currency || "",
-      amount: rule.amount ? (rule.currency || "Review currency") + " " + rule.amount : "",
+      amount: rule.amount == null ? "" : String(rule.amount),
       percentageRate: rule.percentageRate ? String(rule.percentageRate) : "",
       isTaxable: !!rule.isTaxable,
       isTaxDeductible: !!rule.isTaxDeductible,
@@ -362,6 +368,9 @@ export function PayrollElementRulesDialog({
                   </div>
                 </div>
 
+                <p className="text-xs text-muted-foreground">{form.type==="ALLOWANCE" ?
+                  (form.isTaxable?"Adds to gross and taxable pay.":"Adds to gross pay only. Confirm the exemption.") :
+                  (form.isTaxDeductible?"Reduces taxable pay and take-home pay. Confirm eligibility.":"Reduces take-home pay only. PAYE is unchanged.")}</p>
                 <div className="flex gap-4 pt-1">
                   {form.type === "ALLOWANCE" && (
                     <label className="flex items-center gap-2 text-xs cursor-pointer">
@@ -369,7 +378,7 @@ export function PayrollElementRulesDialog({
                         checked={form.isTaxable}
                         onCheckedChange={(checked) => setForm({ ...form, isTaxable: !!checked })}
                       />
-                      Taxable
+                      Include in taxable pay
                     </label>
                   )}
                   {form.type === "DEDUCTION" && (
@@ -378,7 +387,7 @@ export function PayrollElementRulesDialog({
                         checked={form.isTaxDeductible}
                         onCheckedChange={(checked) => setForm({ ...form, isTaxDeductible: !!checked })}
                       />
-                      Tax deductible
+                      Reduce taxable pay before PAYE
                     </label>
                   )}
                 </div>
@@ -472,8 +481,9 @@ export function PayrollElementRulesDialog({
                           </TableCell>
                           <TableCell className="text-xs">
                             {rule.calculationMethod === "FIXED"
-                              ? String(rule.amount)
+                              ? (rule.currency || "Review currency")+" "+rule.amount
                               : `${rule.percentageRate}%`}
+                            <div>{rule.type==="ALLOWANCE"?(rule.isTaxable?"Taxable":"Non-taxable"):(rule.isTaxDeductible?"Pre-tax":"Post-tax")}</div>
                           </TableCell>
                           <TableCell className="text-xs">
                             {rule.appliesToAll ? "All employees" : `${rule.employeeIds?.length || 0} selected`}

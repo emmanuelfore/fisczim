@@ -20,6 +20,19 @@ const STATUTORY = {
 };
 
 describe("ZimbabwePayrollEngine", () => {
+  test.each([0.5, 1, 5, 100])("pay item rates are entered as percentage points (%s)", rate => {
+    const result=ZimbabwePayrollEngine.calculateEmployeeLine({
+      baseSalary:1000, pensionEmployeeRate:0,pensionEmployerRate:0,necRate:0,necEmployerRate:0,necFixedAmount:0,
+      elements:[
+        {type:"EARNING",name:"Travel",calculationMethod:"PERCENTAGE",percentageRate:rate,isTaxable:false},
+        {type:"DEDUCTION",name:"Union",calculationMethod:"PERCENTAGE",percentageRate:rate,isTaxDeductible:true}
+      ],usdPercentage:100,zigPercentage:0,exchangeRate:1,
+      taxConfig:{brackets:[{min:0,max:null,rate:20,deduction:0}]},statutoryConfig:STATUTORY
+    });
+    expect(result.grossSalary).toBe(1000+10*rate);
+    expect(result.processedDeductions[0].amount).toBe(10*rate);
+    expect(result.taxableIncome).toBe(Math.max(0,968.5-10*rate));
+  });
   test.each([33.33, 50, 70, 0, 100])("allocates %s percent in USD without losing the residual", usdPercentage => {
     const result = ZimbabwePayrollEngine.calculateEmployeeLine({
       baseSalary: 1000, elements: [], pensionEmployeeRate: 0,pensionEmployerRate:0,

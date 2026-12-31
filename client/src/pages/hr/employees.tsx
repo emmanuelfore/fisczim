@@ -468,7 +468,8 @@ export default function HREmployees() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: personalItemsKey });
       queryClient.invalidateQueries({ queryKey: effectiveElementsKey });
-      toast({ title: "Item added successfully" });
+      setNewRecurringItem(prev=>({...prev,name:"",amount:""}));
+      toast({ title: "Item added for future payroll calculations" });
     },
     onError: (error: any) => {
       toast({ title: "Failed to add item", description: error.message, variant: "destructive" });
@@ -1793,16 +1794,18 @@ export default function HREmployees() {
                       <Label className="text-xs">Start Date</Label>
                       <Input className="h-8" type="date" required value={newRecurringItem.startDate} onChange={(e) => setNewRecurringItem({...newRecurringItem, startDate: e.target.value})} />
                     </div>
-                    <div className="flex gap-4 pt-2">
-                      <label className="flex items-center gap-2 text-xs cursor-pointer">
-                        <input type="checkbox" checked={newRecurringItem.isTaxable} onChange={(e) => setNewRecurringItem({...newRecurringItem, isTaxable: e.target.checked})} className="rounded text-indigo-600 focus:ring-indigo-500" />
-                        Taxable
-                      </label>
-                      <label className="flex items-center gap-2 text-xs cursor-pointer">
-                        <input type="checkbox" checked={newRecurringItem.isTaxDeductible} onChange={(e) => setNewRecurringItem({...newRecurringItem, isTaxDeductible: e.target.checked})} className="rounded text-indigo-600 focus:ring-indigo-500" />
-                        Tax Deductible
-                      </label>
-                    </div>
+                    <label className="flex items-start gap-2 text-sm">
+                      {newRecurringItem.type==="ALLOWANCE" ? <>
+                        <input type="checkbox" checked={newRecurringItem.isTaxable} onChange={e=>setNewRecurringItem({...newRecurringItem,isTaxable:e.target.checked})}/>
+                        Include in taxable pay
+                      </> : <>
+                        <input type="checkbox" checked={newRecurringItem.isTaxDeductible} onChange={e=>setNewRecurringItem({...newRecurringItem,isTaxDeductible:e.target.checked})}/>
+                        Reduce taxable pay before PAYE
+                      </>}
+                    </label>
+                    <p className="text-xs text-muted-foreground">{newRecurringItem.type==="ALLOWANCE" ?
+                      (newRecurringItem.isTaxable?"Adds to gross and taxable pay.":"Adds to gross pay only. Confirm the exemption.") :
+                      (newRecurringItem.isTaxDeductible?"Reduces taxable pay and take-home pay. Confirm eligibility.":"Reduces take-home pay only. PAYE is unchanged.")}</p>
                     <Button type="submit" className="w-full h-8 text-xs bg-slate-900 dark:bg-slate-100 dark:text-slate-900 mt-2" disabled={addRecurringItemMutation.isPending}>
                       {addRecurringItemMutation.isPending ? <Loader2 className="mr-2 h-3 w-3 animate-spin" /> : "Add Item"}
                     </Button>
@@ -1838,8 +1841,7 @@ export default function HREmployees() {
                               <div className="text-[10px] text-slate-500 mt-1 flex flex-wrap gap-2">
                                 <span className="font-medium">{isCompanyRule ? "Company rule" : "Personal"}</span>
                                 {isCompanyRule && <span>• {item.appliesToAll ? "All employees" : "Selected employees"}</span>}
-                                {item.isTaxable && <span>• Taxable</span>}
-                                {item.isTaxDeductible && <span>• Tax Deductible</span>}
+                                <span>• {item.type==="ALLOWANCE"?(item.isTaxable?"Taxable":"Non-taxable"):(item.isTaxDeductible?"Pre-tax":"Post-tax")}</span>
                                 <span>• From {format(new Date(item.startDate), 'MMM yyyy')}</span>
                               </div>
                             </div>

@@ -729,7 +729,7 @@ function compareTotals(name: string, left: number, right: number, tolerance = 0.
 
 function classifyRecurringDeduction(name: string): string {
   const normalized = name.toUpperCase();
-  if (normalized.includes("PENSION")) return "PENSION";
+  // Reserve PENSION for the calculated line. A free-text label cannot classify a statutory deduction.
   if (normalized.includes("GARNISHEE")) return "GARNISHEE";
   return "OTHER";
 }
@@ -3360,7 +3360,9 @@ router.post("/employees/:id/recurring-items", requirePayrollWrite, async (req, r
 
     await validateItemCurrency(companyId, parsed.data.currency);
     const [item] = await db.insert(payrollRecurringItems)
-      .values({ employeeId, ...parsed.data, isActive: true })
+      .values({ employeeId, ...parsed.data, isActive: true,
+        isTaxable: parsed.data.type === "ALLOWANCE" && parsed.data.isTaxable,
+        isTaxDeductible: parsed.data.type === "DEDUCTION" && parsed.data.isTaxDeductible })
       .returning();
 
     // Effective-dated income/deduction history record.
@@ -3445,7 +3447,8 @@ router.put("/recurring-items/:id", requirePayrollWrite, async (req, res) => {
     if (merged.isActive && !merged.currency) return res.status(400).json({message:"Select a currency before activating this item."});
     if (parsed.data.currency) await validateItemCurrency(companyId, parsed.data.currency);
     const [item] = await db.update(payrollRecurringItems)
-      .set(parsed.data)
+      .set({...parsed.data, isTaxable: merged.type === "ALLOWANCE" && merged.isTaxable,
+        isTaxDeductible: merged.type === "DEDUCTION" && merged.isTaxDeductible})
       .where(eq(payrollRecurringItems.id, id))
       .returning();
 
@@ -3609,8 +3612,8 @@ router.post("/element-rules", requirePayrollWrite, async (req, res) => {
       currency: data.calculationMethod === "FIXED" ? data.currency : null,
       amount: data.calculationMethod === "FIXED" ? String(data.amount) : null,
       percentageRate: data.calculationMethod === "PERCENTAGE" ? String(data.percentageRate) : null,
-      isTaxable: data.isTaxable,
-      isTaxDeductible: data.isTaxDeductible,
+      isTaxable: data.type === "ALLOWANCE" && data.isTaxable,
+      isTaxDeductible: data.type === "DEDUCTION" && data.isTaxDeductible,
       appliesToAll: data.appliesToAll,
       startDate: data.startDate,
       endDate: data.endDate || null,
@@ -3675,6 +3678,8 @@ router.patch("/element-rules/:id", requirePayrollWrite, async (req, res) => {
     for (const field of fields) {
       if (data[field] !== undefined) updates[field] = data[field];
     }
+    updates.isTaxable = merged.type === "ALLOWANCE" && merged.isTaxable;
+    updates.isTaxDeductible = merged.type === "DEDUCTION" && merged.isTaxDeductible;
     // Keep the unused value column null so the DB value check stays satisfied,
     // including when the calculation method itself is being switched.
     if (merged.calculationMethod === "PERCENTAGE") {

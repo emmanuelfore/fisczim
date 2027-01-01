@@ -74,6 +74,10 @@ const BLANK_FORM: TaxFormState = {
 
 // Pre-fill the new config from the current active one so an empty form can
 // never silently zero-out the live PAYE table.
+function taxCurrency(code?: string) {
+  return ["ZIG","ZWG"].includes(code?.toUpperCase() ?? "") ? "ZiG" : code || "USD";
+}
+
 function prefillFromActive(configs: any[]): TaxFormState {
   const active = configs?.find((c) => c.isActive) || configs?.[0];
   if (!active) {
@@ -83,7 +87,7 @@ function prefillFromActive(configs: any[]): TaxFormState {
     };
   }
   return {
-    currency: active.currency === "ZWG" ? "ZiG" : active.currency || "USD",
+    currency: taxCurrency(active.currency),
     payFrequency: active.payFrequency || "MONTHLY",
     taxYear: String(active.taxYear || new Date().getFullYear()),
     effectiveFrom: new Date().toISOString().slice(0, 10),
@@ -100,7 +104,7 @@ function prefillFromActive(configs: any[]): TaxFormState {
 
 function fromConfig(config: any): TaxFormState {
   return {
-    currency: config.currency === "ZWG" ? "ZiG" : config.currency || "USD",
+    currency: taxCurrency(config.currency),
     payFrequency: config.payFrequency || "MONTHLY",
     taxYear: String(config.taxYear || new Date().getFullYear()),
     effectiveFrom: (config.effectiveFrom || new Date().toISOString().slice(0, 10)).slice(0, 10),
@@ -184,7 +188,7 @@ export function TaxTablesTab() {
   const { toast } = useToast();
 
   const jurisdiction = jurisdictionForCountry(activeCompany?.country);
-  const currencies = jurisdiction.currencies.filter(currency => currency !== "SPLIT");
+  const currencies = jurisdiction.countryCode === "ZW" ? ["USD", "ZiG"] : jurisdiction.currencies.filter(currency => currency !== "SPLIT");
   const [testIncome, setTestIncome] = useState("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [form, setForm] = useState<TaxFormState>(BLANK_FORM);
@@ -240,9 +244,12 @@ export function TaxTablesTab() {
   });
 
   const changeCurrency = (currency: string) => {
+    // A new denomination needs a separate table. Never overwrite the original.
+    if (currency === form.currency) return;
+    setEditingId(null);
     const existing = taxConfigs.find(config =>
       config.isActive && config.payFrequency === form.payFrequency &&
-      (config.currency === currency || (currency === "ZiG" && config.currency === "ZWG"))
+      taxCurrency(config.currency) === currency && String(config.taxYear) === form.taxYear
     );
     setForm(current => ({
       ...current,
@@ -260,6 +267,7 @@ export function TaxTablesTab() {
       testResult = "Enter a valid taxable amount.";
     } else {
       try {
+        if (!currencies.includes(form.currency)) throw new Error("Choose a supported currency.");
         if (form.brackets.some(row => !row.rate.trim() || !row.deduction.trim())) throw new Error();
         const error = validateBrackets(form.brackets);
         if (error) throw new Error(error);
@@ -274,6 +282,7 @@ export function TaxTablesTab() {
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      if (!currencies.includes(form.currency)) throw new Error("Choose a supported currency.");
       if (form.brackets.some(row => !row.rate.trim() || !row.deduction.trim())) {
         throw new Error("Enter each rate and deduction, including zero amounts.");
       }
@@ -345,13 +354,14 @@ export function TaxTablesTab() {
               Create New
             </Button>
           </DialogTrigger>
-          <DialogContent className="sm:max-w-[min(1180px,96vw)] max-h-[98dvh] gap-2 p-4 max-sm:p-2 max-sm:pb-2 border-slate-200 dark:border-slate-800 shadow-xl">
+          <DialogContent className="sm:max-w-[min(1440px,98vw)] max-h-[99dvh] overflow-hidden grid-rows-[auto_minmax(0,1fr)] gap-2 p-4 max-sm:p-2 max-sm:pb-2 border-slate-200 dark:border-slate-800 shadow-xl">
             <DialogHeader>
               <DialogTitle className="text-base sm:text-xl">{editingId ? "Edit Tax Configuration" : "Create Tax Configuration"}</DialogTitle>
             </DialogHeader>
 
-            <form onSubmit={handleSave} className="space-y-3 min-w-0 max-md:space-y-1 max-md:[&_input]:min-h-0 max-md:[&_input]:h-9 max-md:[&_label]:text-xs max-md:[&_label]:block max-md:[&_label]:leading-4">
-              <div className="grid grid-cols-2 gap-1 md:grid-cols-3 md:gap-3">
+            <form onSubmit={handleSave} className="grid min-w-0 min-h-0 gap-2 max-sm:gap-1 grid-rows-[auto_minmax(0,1fr)_auto] lg:grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(320px,30%)_minmax(0,1fr)] lg:gap-x-5 [&_label]:block [&_label]:text-xs [&_label]:leading-4 max-md:[&_input]:min-h-0 max-md:[&_input]:h-8">
+              <div className="min-h-0 min-w-0 overflow-y-auto space-y-1 lg:space-y-3 p-0.5">
+              <div className="grid grid-cols-[1fr_1.4fr_1fr] gap-1 sm:gap-2">
                 <div className="min-w-0 space-y-1 max-md:space-y-0.5">
                   <Label>Currency</Label>
                   <Select value={form.currency} onValueChange={changeCurrency}>
@@ -379,7 +389,7 @@ export function TaxTablesTab() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-1 md:grid-cols-3 md:gap-3">
+              <div className="grid grid-cols-2 gap-1 sm:gap-2">
                 <div className="min-w-0 space-y-1 max-md:space-y-0.5">
                   <Label>Effective from</Label>
                   <Input
@@ -397,7 +407,7 @@ export function TaxTablesTab() {
                     onChange={e => setForm(f => ({ ...f, effectiveTo: e.target.value }))}
                   />
                 </div>
-                <div className="col-span-2 min-w-0 space-y-1 max-md:space-y-0.5 md:col-span-1">
+                <div className="col-span-2 min-w-0 space-y-1 max-md:space-y-0.5">
                 <Label>Source reference</Label>
                 <Input
                   placeholder="e.g. ZIMRA 2026 USD PAYE tax tables — monthly column"
@@ -406,15 +416,18 @@ export function TaxTablesTab() {
                 />
               </div>
               </div>
-              <div className="grid gap-1 lg:gap-3 lg:grid-cols-[minmax(0,1fr)_260px]">
-              <div className="min-w-0 space-y-1 max-md:space-y-0.5">
+              </div>
+              <div className="min-w-0 min-h-0 overflow-y-auto lg:col-start-2 lg:row-start-1 lg:row-span-2 space-y-1 p-0.5">
                 <div className="flex items-center justify-between gap-2">
-                  <Label>Tax bands</Label>
-                  <span className="text-xs text-muted-foreground max-sm:hidden">PAYE = income × rate − deduction</span>
+                  <Label>Tax bands · {form.currency}</Label>
+                  <Button type="button" variant="outline" size="sm" onClick={addBracket} className="gap-1 h-8">
+                    <Plus className="h-3.5 w-3.5" /> Add band
+                  </Button>
+                  <span className="text-xs text-muted-foreground max-sm:hidden">Start at 0. Leave the final upper limit blank.</span>
                 </div>
                 <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-x-auto">
                   <div className="min-w-0">
-                    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,0.9fr)_28px] gap-1 sm:gap-2 bg-slate-50 dark:bg-slate-900/60 px-1 sm:px-3 py-1 text-xs font-semibold sm:uppercase sm:tracking-wide text-slate-500">
+                    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.64fr)_minmax(0,1fr)_28px] gap-1 sm:gap-2 bg-slate-50 dark:bg-slate-900/60 px-1 sm:px-3 py-1 text-xs font-semibold sm:uppercase sm:tracking-wide text-slate-500">
                       <div>From</div>
                       <div>To</div>
                       <div>Rate %</div>
@@ -423,7 +436,7 @@ export function TaxTablesTab() {
                     </div>
                     <div className="divide-y divide-slate-100 dark:divide-slate-800">
                       {form.brackets.map((bracket, index) => (
-                        <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.7fr)_minmax(0,0.9fr)_28px] gap-1 sm:gap-2 items-center px-1 py-0.5 sm:py-1 sm:px-3 [&>input]:min-w-0 [&>input]:h-9 [&>input]:px-1 sm:[&>input]:px-3">
+                        <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.64fr)_minmax(0,1fr)_28px] gap-1 sm:gap-2 items-center px-1 py-px sm:py-1 sm:px-3 [&>input]:min-w-0 [&>input]:h-9 [&>input]:px-1 max-sm:[&>input]:text-xs sm:[&>input]:px-3">
                           <Input
                             inputMode="decimal"
                             aria-label={`Band ${index + 1} lower income`}
@@ -433,7 +446,7 @@ export function TaxTablesTab() {
                           <Input
                             inputMode="decimal"
                             aria-label={`Band ${index + 1} upper income`}
-                            placeholder={index === form.brackets.length - 1 ? "Open-ended" : "Upper limit"}
+                            placeholder={index === form.brackets.length - 1 ? "No limit" : "Upper limit"}
                             value={bracket.max}
                             onChange={e => updateBracket(index, { max: e.target.value })}
                           />
@@ -465,30 +478,20 @@ export function TaxTablesTab() {
                     </div>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Button type="button" variant="outline" size="sm" onClick={addBracket} className="gap-2">
-                    <Plus className="h-3.5 w-3.5" /> Add band
-                  </Button>
-                  <p className="text-xs text-muted-foreground max-sm:hidden">
-                    Start at 0. Leave the final upper limit blank.
-                  </p>
-                </div>
               </div>
-
-              <div className="min-w-0 space-y-1 lg:space-y-3">
-                {jurisdiction.countryCode === "ZW" && <section className="grid grid-cols-2 items-center gap-1 rounded-lg border bg-muted/30 p-2 lg:block lg:space-y-2 lg:p-3">
-                  <Label htmlFor="tax-test-income">Test income ({form.currency})</Label>
-                  <Input id="tax-test-income" inputMode="decimal" value={testIncome} placeholder="Enter an amount"
+              <div className="min-w-0 grid grid-cols-[1fr_auto] items-center gap-2 lg:block lg:space-y-3">
+                {jurisdiction.countryCode === "ZW" && <section className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-1 rounded-lg border bg-muted/30 p-1 lg:block lg:space-y-2 lg:p-3">
+                  <Label htmlFor="tax-test-income" className="max-sm:text-xs">Test <span className="hidden sm:inline">income </span>({form.currency})</Label>
+                  <Input id="tax-test-income" inputMode="decimal" value={testIncome} placeholder="0.00" className="max-sm:px-1"
                     onChange={event => setTestIncome(event.target.value)} />
-                  <p className="text-xs text-muted-foreground">PAYE before credits and levies</p>
-                  <output className="block font-semibold tabular-nums break-words" aria-live="polite">{testResult || "—"}</output>
+                  <p className="text-xs text-muted-foreground">PAYE <span className="hidden sm:inline">before credits and levies</span></p>
+                  <output className="block font-semibold tabular-nums break-words max-sm:text-xs" aria-live="polite">{testResult || "—"}</output>
                 </section>}
               <div className="flex justify-end">
                 <Button type="submit" disabled={saveMutation.isPending} className="bg-blue-600 hover:bg-blue-700 text-white gap-2">
                   {saveMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                  Save Configuration
+                  Save<span className="hidden sm:inline"> Configuration</span>
                 </Button>
-              </div>
               </div>
               </div>
             </form>
@@ -530,7 +533,7 @@ export function TaxTablesTab() {
                   <Fragment key={config.id}>
                     <TableRow className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                       <TableCell className="font-medium">
-                        {config.currency === "ZWG" ? "ZiG" : config.currency} · {new Date(config.effectiveFrom).toLocaleDateString()}
+                        {taxCurrency(config.currency)} · {new Date(config.effectiveFrom).toLocaleDateString()}
                         {config.effectiveTo
                           ? ` → ${new Date(config.effectiveTo).toLocaleDateString()}`
                           : " → open"}

@@ -272,6 +272,7 @@ export default function Dashboard() {
   return (
     <Layout>
       <div className="mx-auto max-w-[1600px] space-y-5 sm:space-y-6">
+        {activeCompany?.id === 18 && <Link href="/business" className="flex items-center justify-between gap-2 rounded-xl bg-fs-navy px-4 py-3 font-bold text-white">Business overview <span className="text-sm">USD →</span></Link>}
         <FestiveBanner title={t("Merry Christmas!")}>
           {t("Thank you for a wonderful year. Wishing you and your team a joyful season.")}
         </FestiveBanner>

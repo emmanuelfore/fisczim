@@ -16,6 +16,7 @@ import LandingPage from "@/pages/landing";
 import ForgotPasswordPage from "@/pages/forgot-password";
 import ResetPasswordPage from "@/pages/reset-password";
 import OnboardingPage from "@/pages/onboarding";
+const Business = lazy(() => import("@/pages/business"));
 const Dashboard = lazy(() => import("@/pages/dashboard"));
 const ProductCataloguePage = lazy(() => import("@/pages/landing/ProductPages").then(({ ProductsPage }) => ({ default: ProductsPage })));
 const IntegrationsPage = lazy(() => import("@/pages/landing/ProductPages").then(({ IntegrationsPage }) => ({ default: IntegrationsPage })));
@@ -479,6 +480,7 @@ function Router() {
 
       <Route path="/onboarding" component={OnboardingRoute} />
 
+      <Route path="/business">{() => <ProtectedRoute component={Business} />}</Route>
       <Route path="/dashboard">
         {() => <ProtectedRoute component={Dashboard} />}
       </Route>

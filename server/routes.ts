@@ -1,3 +1,4 @@
+import { businessRoutes } from "./routes/business.js";
 import { isNotVatRegistered } from "./lib/vat-status.js";
 import * as accountingOps from "./lib/accounting-operations.js";
 import { documentRate } from "./lib/document-rate.js";
@@ -1316,6 +1317,7 @@ export async function registerRoutes(
     return true;
   };
 
+  app.use("/api/companies/:companyId/business", requireAuth, businessRoutes(assertAccountingAccess));
   const apiLogger = async (req: any, res: any, next: any) => {
     const startTime = Date.now();
     

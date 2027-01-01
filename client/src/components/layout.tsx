@@ -322,6 +322,7 @@ function WorkspaceShell({
   };
   const posNavItems: NavItem[] = [
     { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard" },
+    ...(activeCompanyId === 18 && !isHrOnly ? [{icon:LayoutDashboard,label:"Business overview",href:"/business"}] : []),
     {
       icon: MonitorCheck,
       label: "Sales",
@@ -478,6 +479,7 @@ function WorkspaceShell({
 
   const restaurantNavItems: NavItem[] = [
     { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard" },
+    ...(activeCompanyId === 18 && !isHrOnly ? [{icon:LayoutDashboard,label:"Business overview",href:"/business"}] : []),
     { icon: MonitorCheck, label: "Restaurant POS", href: "/pos" },
     ...(restaurantModuleVisible
       ? [{
@@ -638,6 +640,7 @@ function WorkspaceShell({
     location.startsWith(route),
   );
   const pageMeta = useMemo(() => {
+    if (location === "/business") return {title:"Business overview", subtitle:"FiscalStack Solutions · USD"};
     if (location.startsWith("/dashboard"))
       return {
         title: "Dashboard",

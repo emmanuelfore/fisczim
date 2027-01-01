@@ -507,6 +507,7 @@ export const ROLE_LABELS: Record<string, string> = {
 export const NAV_PERMISSION_MAP: Record<string, PermissionKey | PermissionKey[]> = {
   // ─── Dashboard ───────────────────────────────────────────────────────────────
   "/dashboard": "nav.dashboard",
+  "/business": "nav.dashboard",
 
   // ─── Sales / POS ─────────────────────────────────────────────────────────────
   "/pos": "nav.pos",

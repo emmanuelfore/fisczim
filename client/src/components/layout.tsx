@@ -320,9 +320,19 @@ function WorkspaceShell({
     const landing = pages.find(([, href]) => canAccessPath(href));
     return landing ? [{ icon, label, href: landing[1] }] : [];
   };
+  const dashboardNav: NavItem =
+    activeCompanyId === 18 && !isFocusedProduct
+      ? {
+          icon: LayoutDashboard,
+          label: "Dashboard",
+          children: [
+            { icon: LayoutDashboard, label: "Business overview", href: "/dashboard" },
+            { icon: BarChart3, label: "Sales & Fiscal Status", href: "/standard-dashboard" },
+          ],
+        }
+      : { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard" };
   const posNavItems: NavItem[] = [
-    { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard" },
-    ...(activeCompanyId === 18 && !isFocusedProduct ? [{icon:LayoutDashboard,label:"Standard dashboard",href:"/standard-dashboard"}] : []),
+    dashboardNav,
     {
       icon: MonitorCheck,
       label: "Sales",
@@ -478,8 +488,7 @@ function WorkspaceShell({
   ];
 
   const restaurantNavItems: NavItem[] = [
-    { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard" },
-    ...(activeCompanyId === 18 && !isFocusedProduct ? [{icon:LayoutDashboard,label:"Standard dashboard",href:"/standard-dashboard"}] : []),
+    dashboardNav,
     { icon: MonitorCheck, label: "Restaurant POS", href: "/pos" },
     ...(restaurantModuleVisible
       ? [{
@@ -641,7 +650,7 @@ function WorkspaceShell({
   );
   const pageMeta = useMemo(() => {
     if (location === "/dashboard" && activeCompanyId === 18 && !isFocusedProduct) return {title:"Business overview", subtitle:"FiscalStack Solutions · USD"};
-    if (location === "/standard-dashboard") return {title:"Standard dashboard", subtitle:"Sales, invoices and fiscal status."};
+    if (location === "/standard-dashboard") return {title:"Sales & Fiscal Status", subtitle:"Invoices, sales totals and ZIMRA activity."};
     if (location.startsWith("/dashboard"))
       return {
         title: "Dashboard",
@@ -1857,7 +1866,7 @@ function WorkspaceShell({
                                           : "text-[#94A3B8]",
                                       )}
                                     />
-                                    <span className="truncate">
+                                    <span className={item.label === "Dashboard" ? "whitespace-normal leading-tight" : "truncate"}>
                                       {t(child.label)}
                                     </span>
                                   </div>

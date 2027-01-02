@@ -468,22 +468,22 @@ export default function InvoiceTemplateDesignerPage() {
 
         </aside>
 
-        <main className="w-full flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-100 p-3 shadow-sm lg:sticky lg:top-4">
-          <div className="flex h-[calc(100vh-180px)] min-h-[580px] max-h-[980px] w-full items-center justify-center overflow-hidden rounded-xl bg-slate-200/70 p-2 sm:p-3">
-            {previewLoading || !previewUrl ? (
-              <div className="flex h-full items-center justify-center gap-2 text-slate-500">
-                <Loader2 className="h-5 w-5 animate-spin" /> Rendering exact PDF
-                preview...
-              </div>
-            ) : (
-              <div className="h-full w-full max-w-[794px] overflow-hidden rounded-sm bg-white shadow-[0_18px_45px_rgba(15,23,42,0.18)] ring-1 ring-slate-200">
+        <main className="w-full min-w-0 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:sticky lg:top-4 lg:flex-1">
+          <div className="max-h-[85dvh] overflow-y-auto rounded-lg" tabIndex={0} aria-label="Scroll invoice preview">
+            {/* Match the viewport to the A4 paper even in viewers that ignore FitH. */}
+            <div className="aspect-[210/297] w-full">
+              {previewLoading || !previewUrl ? (
+                <div className="flex h-full items-center justify-center gap-2 text-slate-500">
+                  <Loader2 className="h-5 w-5 animate-spin" /> Rendering exact PDF preview...
+                </div>
+              ) : (
                 <iframe
-                  src={`${previewUrl}#toolbar=0&navpanes=0&view=Fit`}
+                  src={`${previewUrl}#toolbar=0&navpanes=0&view=FitH`}
                   title="Invoice template PDF preview"
-                  className="h-full w-full border-0 bg-white"
+                  className="block h-full w-full border-0 bg-white"
                 />
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </main>
       </div>

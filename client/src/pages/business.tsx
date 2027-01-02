@@ -19,7 +19,6 @@ import {
   LayoutGrid,
   ArrowLeftRight,
   Target,
-  ChartColumn,
   ChevronDown,
   ReceiptText,
   ArrowDownLeft,
@@ -163,7 +162,18 @@ function OverviewPage() {
       (tab === "Transactions" ? direction : "all"),
     !!d && ["Home", "Transactions"].includes(tab),
   );
-  const sales = useRead<Group[]>("/sales" + range, !!d && tab === "Reports");
+  const csv = useMutation({
+    mutationFn: async (range: string) => {
+      const [summary, sales] = await Promise.all([
+        apiRequest("GET", root + range),
+        apiRequest("GET", root + "/sales" + range),
+      ]);
+      return {
+        summary: (await summary.json()) as Overview,
+        sales: (await sales.json()) as Group[],
+      };
+    },
+  });
   const navigate = (t: string) => {
     filterDirection("all");
     T(t);
@@ -172,7 +182,6 @@ function OverviewPage() {
   };
   const refresh = () => {
     overview.refetch();
-    if (tab === "Reports") sales.refetch();
     if (tab === "Home" || tab === "Transactions") activity.refetch();
   };
   if (!d)
@@ -189,61 +198,70 @@ function OverviewPage() {
     );
   const available =
     Math.round((Number(d.total) - Number(d.reserved)) * 100) / 100;
-  const home = tab === "Home",
-    reports = tab === "Reports";
+  const home = tab === "Home";
   const receive = can("accounting.receipts"),
     other = can("accounting.journal.post");
 
   const dates =
     short(d.start) + (period === "day" ? "" : " – " + short(dayBefore(d.end)));
-  const report: Group[] = [
-    ...["received", "spent", "net", "revenue", "expenses", "saved"].map(
-      (k) => ({
-        type: "Summary",
-        name: k === "expenses" ? "Expenses" : labels[k],
-        amount: d.stats[k],
-      }),
-    ),
-    {
-      type: "Cash reserves",
-      name: "To reserves",
-      amount: d.stats.to_reserves ?? "0",
-    },
-    {
-      type: "Cash reserves",
-      name: "From reserves",
-      amount: d.stats.from_reserves ?? "0",
-    },
-    ...d.groups,
-    ...(sales.data || []),
-  ];
-  const exportCsv = () =>
-    download(
-      new Blob(
-        [
+  const exportCsv = async () => {
+    try {
+      const { summary, sales } = await csv.mutateAsync(range);
+      const report: Group[] = [
+        ...["received", "spent", "net", "revenue", "expenses", "saved"].map(
+          (k) => ({
+            type: "Summary",
+            name: k === "expenses" ? "Expenses" : labels[k],
+            amount: summary.stats[k],
+          }),
+        ),
+        {
+          type: "Cash reserves",
+          name: "To reserves",
+          amount: summary.stats.to_reserves ?? "0",
+        },
+        {
+          type: "Cash reserves",
+          name: "From reserves",
+          amount: summary.stats.from_reserves ?? "0",
+        },
+        ...summary.groups,
+        ...sales,
+      ];
+      download(
+        new Blob(
           [
-            "Report,Name,USD",
-            ...report.map(
-              (g) =>
-                [g.type, g.name]
-                  .map(
-                    (v) =>
-                      '"' +
-                      String(v)
-                        .replace(/^[\s]*[=+@-]/, "'$&")
-                        .replace(/"/g, '""') +
-                      '"',
-                  )
-                  .join(",") +
-                "," +
-                Number(g.amount).toFixed(2),
-            ),
-          ].join("\r\n"),
-        ],
-        { type: "text/csv" },
-      ),
-      "business-" + period + "-" + d.start + ".csv",
-    );
+            [
+              "Report,Name,USD",
+              ...report.map(
+                (g) =>
+                  [g.type, g.name]
+                    .map(
+                      (v) =>
+                        '"' +
+                        String(v)
+                          .replace(/^[\s]*[=+@-]/, "'$&")
+                          .replace(/"/g, '""') +
+                        '"',
+                    )
+                    .join(",") +
+                  "," +
+                  Number(g.amount).toFixed(2),
+              ),
+            ].join("\r\n"),
+          ],
+          { type: "text/csv" },
+        ),
+        "business-" + period + "-" + d.start + ".csv",
+      );
+    } catch {
+      toast({
+        title: "Export failed",
+        description: "Please try again. No partial CSV was downloaded.",
+        variant: "destructive",
+      });
+    }
+  };
   const actions = (
     <div className="biz-actions">
       {(receive || other) && (
@@ -294,8 +312,8 @@ function OverviewPage() {
         </span>
       </div>
       <nav aria-label="Business" className="biz-nav">
-        {["Home", "Transactions", "Targets", "Reports"].map((t, i) => {
-          const Icon = [LayoutGrid, ArrowLeftRight, Target, ChartColumn][i];
+        {["Home", "Transactions", "Targets"].map((t, i) => {
+          const Icon = [LayoutGrid, ArrowLeftRight, Target][i];
           return (
             <button
               key={t}
@@ -307,6 +325,16 @@ function OverviewPage() {
             </button>
           );
         })}
+        <button
+          type="button"
+          onClick={exportCsv}
+          disabled={csv.isPending}
+          aria-busy={csv.isPending}
+          title={"Export CSV · " + dates}
+        >
+          <Download size={17} aria-hidden="true" />
+          {csv.isPending ? "Exporting…" : "Export"}
+        </button>
       </nav>
       {home && (
         <>
@@ -626,67 +654,6 @@ function OverviewPage() {
           </section>
         )}
       </div>
-      {reports && (
-        <>
-          <section className={box}>
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold">Financial reports · USD</h2>
-              <button
-                onClick={exportCsv}
-                className={btn}
-                disabled={!sales.data}
-              >
-                <Download size={16} />
-                CSV
-              </button>
-            </div>
-            <details className="text-sm text-slate-600">
-              <summary className="cursor-pointer font-semibold py-2">
-                How these figures are calculated
-              </summary>
-              Money in and out follow cash postings. Revenue and expenses follow
-              the ledger. Invoice totals include credits. Line amounts may
-              differ due to tax and discounts.
-            </details>
-            {sales.isError && (
-              <button onClick={() => sales.refetch()}>
-                Sales unavailable. Retry
-              </button>
-            )}
-            {sales.isLoading && "Loading sales…"}
-          </section>
-          {Array.from(new Set(report.map((g) => g.type))).map((type) => (
-            <section className={box} key={type}>
-              <h2 className="text-base font-bold">
-                {type === "REVENUE"
-                  ? "Revenue by account"
-                  : type === "EXPENSE"
-                    ? "Expenses by category"
-                    : type}
-              </h2>
-              <table className="w-full table-fixed">
-                <tbody>
-                  {report
-                    .filter((g) => g.type === type)
-                    .map((g, i) => (
-                      <tr key={i} className="border-t">
-                        <th
-                          scope="row"
-                          className="w-3/5 py-3 text-left font-normal"
-                        >
-                          {g.name}
-                        </th>
-                        <td className="text-right font-semibold">
-                          {money(g.amount)}
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </section>
-          ))}
-        </>
-      )}
       {mode && (
         <Entry {...{ mode, d, period, available }} close={() => M(undefined)} />
       )}

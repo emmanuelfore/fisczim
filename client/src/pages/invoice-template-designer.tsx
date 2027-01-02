@@ -63,6 +63,10 @@ export default function InvoiceTemplateDesignerPage() {
   );
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [templateSearch, setTemplateSearch] = useState("");
+  const matchingTemplates = invoiceTemplates.filter(({ name, description }) =>
+    (name + " " + description).toLowerCase().includes(templateSearch.trim().toLowerCase()),
+  );
   const selectedTemplate = useMemo(
     () =>
       invoiceTemplates.find(
@@ -242,8 +246,8 @@ export default function InvoiceTemplateDesignerPage() {
           Save Invoice Template Settings
         </Button>
       </div>
-      <Tabs defaultValue="defaults">
-        <TabsList>
+      <Tabs defaultValue={new URLSearchParams(window.location.search).get("tab") === "appearance" ? "appearance" : "defaults"}>
+        <TabsList className="flex h-auto flex-wrap justify-start">
           <TabsTrigger value="defaults">Defaults &amp; Custom Fields</TabsTrigger>
           <TabsTrigger value="appearance">Appearance &amp; Preview</TabsTrigger>
         </TabsList>
@@ -287,6 +291,54 @@ export default function InvoiceTemplateDesignerPage() {
               </div>
             </div>
 
+          <div className="mb-4 grid min-w-0 grid-cols-1 gap-2">
+            <Label htmlFor="find-template">Invoice template</Label>
+            <p className="text-sm text-slate-600" aria-live="polite">{selectedTemplate.name}</p>
+            <Input id="find-template" type="search" aria-label="Search invoice templates" placeholder="Search invoice templates" value={templateSearch} onChange={(event) => setTemplateSearch(event.target.value)} />
+            {matchingTemplates.length === 0 && <p role="status" className="text-sm text-slate-600">No matching templates</p>}
+            <div className="grid max-h-60 grid-cols-1 gap-2 overflow-y-auto p-1">
+            {matchingTemplates.map((template) => (
+              <button
+                key={template.id}
+                aria-pressed={settings.defaultTemplateId === template.id}
+                type="button"
+                onClick={() =>
+                  updateSettings({ defaultTemplateId: template.id })
+                }
+                className={cn(
+                  "flex items-center gap-3 rounded-xl border bg-white p-3 text-left shadow-sm transition hover:border-slate-300",
+                  settings.defaultTemplateId === template.id
+                    ? "border-slate-950 ring-2 ring-slate-950/5"
+                    : "border-slate-200",
+                )}
+              >
+                <span
+                  className="h-9 w-9 rounded-lg border"
+                  style={{
+                    background: template.secondary,
+                    borderColor: template.border,
+                  }}
+                >
+                  <span
+                    className="block h-2 rounded-t-lg"
+                    style={{ background: template.accent }}
+                  />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block  font-bold text-slate-900">
+                    {template.name}
+                  </span>
+                  <span className="block truncate text-xs text-slate-500">
+                    {template.description}
+                  </span>
+                </span>
+                {settings.defaultTemplateId === template.id && (
+                  <Check className="h-4 w-4 text-emerald-600" />
+                )}
+              </button>
+            ))}
+            </div>
+          </div>
             <div className="space-y-4">
               <div className="space-y-2">
                 <Label>Accent color</Label>
@@ -414,47 +466,6 @@ export default function InvoiceTemplateDesignerPage() {
             </div>
           </div>
 
-          <div className="grid gap-2">
-            {invoiceTemplates.map((template) => (
-              <button
-                key={template.id}
-                type="button"
-                onClick={() =>
-                  updateSettings({ defaultTemplateId: template.id })
-                }
-                className={cn(
-                  "flex items-center gap-3 rounded-xl border bg-white p-3 text-left shadow-sm transition hover:border-slate-300",
-                  settings.defaultTemplateId === template.id
-                    ? "border-slate-950 ring-2 ring-slate-950/5"
-                    : "border-slate-200",
-                )}
-              >
-                <span
-                  className="h-9 w-9 rounded-lg border"
-                  style={{
-                    background: template.secondary,
-                    borderColor: template.border,
-                  }}
-                >
-                  <span
-                    className="block h-2 rounded-t-lg"
-                    style={{ background: template.accent }}
-                  />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block  font-bold text-slate-900">
-                    {template.name}
-                  </span>
-                  <span className="block truncate text-xs text-slate-500">
-                    {template.description}
-                  </span>
-                </span>
-                {settings.defaultTemplateId === template.id && (
-                  <Check className="h-4 w-4 text-emerald-600" />
-                )}
-              </button>
-            ))}
-          </div>
         </aside>
 
         <main className="w-full flex-1 min-w-0 rounded-2xl border border-slate-200 bg-slate-100 p-3 shadow-sm lg:sticky lg:top-4">

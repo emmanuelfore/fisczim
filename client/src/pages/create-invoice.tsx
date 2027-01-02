@@ -47,6 +47,7 @@ import {
   Loader2,
   ArrowLeft,
   Check,
+  ChevronDown,
   ChevronsUpDown,
   ShieldCheck,
   Send,
@@ -1463,42 +1464,44 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                       </div>
                     </div>
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                  <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label htmlFor="document-issue" className="text-[11px] font-semibold leading-4 uppercase tracking-wide text-[#64748B]">
                         Date
                       </Label>
                       <Input
+                        id="document-issue"
                         type="date"
                         value={issueDate}
                         onChange={(e) => setIssueDate(e.target.value)}
-                        className="h-11 rounded-xl bg-white px-3 py-0"
+                        className="h-11 min-w-0 rounded-xl bg-white px-3 py-0 md:h-11"
                         required
                       />
                     </div>
 
-                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center sm:gap-2.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B] sm:mb-0">
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label htmlFor="document-due" className="text-[11px] font-semibold leading-4 uppercase tracking-wide text-[#64748B]">
                         {isQuotation ? "Valid Until" : "Due Date"}
                       </Label>
                       <Input
+                        id="document-due"
                         type="date"
                         value={dueDate}
                         onChange={(e) => setDueDate(e.target.value)}
-                        className="h-10 rounded-xl bg-white px-3 py-0"
+                        className="h-11 min-w-0 rounded-xl bg-white px-3 py-0 md:h-11"
                         required
                       />
                     </div>
 
-                    <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center sm:gap-2.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B] sm:mb-0">
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label htmlFor="document-currency" className="text-[11px] font-semibold leading-4 uppercase tracking-wide text-[#64748B]">
                         Currency
                       </Label>
                       <Select
                         value={currencyCode}
                         onValueChange={handleCurrencyChange}
                       >
-                        <SelectTrigger className="h-10 rounded-xl bg-white px-3 py-0">
+                        <SelectTrigger id="document-currency" className="h-11 min-w-0 rounded-xl bg-white px-3 py-0 md:h-11">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1512,15 +1515,18 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                     </div>
 
                   </div>
-                  <details className="mt-3 border-t border-slate-100 pt-2">
-                    <summary className="cursor-pointer text-sm font-medium text-slate-700">{isQuotation ? "More quotation details" : "More invoice details"}</summary>
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                  <details className="group mt-4 border-t border-slate-100">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-semibold text-slate-700 [&::-webkit-details-marker]:hidden">
+                      {isQuotation ? "More quotation details" : "More invoice details"}
+                      <ChevronDown aria-hidden="true" className="h-4 w-4 transition-transform group-open:rotate-180" />
+                    </summary>
+                    <div className="mt-2 grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label className="text-[11px] font-semibold leading-4 uppercase tracking-wide text-[#64748B]">
                         Department
                       </Label>
                       <Select value={departmentId || "none"} onValueChange={(v) => setDepartmentId(v === "none" ? "" : v)}>
-                        <SelectTrigger className="h-11 rounded-xl bg-white px-3 py-0">
+                        <SelectTrigger className="h-11 min-w-0 rounded-xl bg-white px-3 py-0 md:h-11">
                           <SelectValue placeholder="Select department" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1534,12 +1540,12 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                       </Select>
                     </div>
 
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label className="text-[11px] font-semibold leading-4 uppercase tracking-wide text-[#64748B]">
                         Cost Centre
                       </Label>
                       <Select value={costCenterId || "none"} onValueChange={(v) => setCostCenterId(v === "none" ? "" : v)}>
-                        <SelectTrigger className="h-11 rounded-xl bg-white px-3 py-0">
+                        <SelectTrigger className="h-11 min-w-0 rounded-xl bg-white px-3 py-0 md:h-11">
                           <SelectValue placeholder="Select cost centre" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1553,15 +1559,15 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                       </Select>
                     </div>
 
-                    {!quotation && <div className="space-y-1.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                    {!quotation && <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label className="text-[11px] font-semibold leading-4 uppercase tracking-wide text-[#64748B]">
                         Payment Method
                       </Label>
                       <Select
                         value={paymentMethod}
                         onValueChange={setPaymentMethod}
                       >
-                        <SelectTrigger className="h-11 rounded-xl bg-white px-3 py-0">
+                        <SelectTrigger className="h-11 min-w-0 rounded-xl bg-white px-3 py-0 md:h-11">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1575,20 +1581,20 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                     </div>}
 
                     {!isQuotation && <InvoiceCustomFields settings={company?.featureSettings} values={customFields} onChange={setCustomFields} />}
-                    {!quotation && <div className="space-y-1.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                    {!quotation && <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label className="text-[11px] font-semibold leading-4 uppercase tracking-wide text-[#64748B]">
                         PO Number
                       </Label>
                       <Input
                         value={poNumber}
                         onChange={(e) => setPoNumber(e.target.value)}
                         placeholder="Optional purchase order no."
-                        className="h-11 rounded-xl bg-white px-3 py-0 font-mono "
+                        className="h-11 min-w-0 rounded-xl bg-white px-3 py-0 md:h-11 font-mono "
                       />
                     </div>}
 
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label className="text-[11px] font-semibold leading-4 uppercase tracking-wide text-[#64748B]">
                         Invoice Template
                       </Label>
                       <Select
@@ -1597,7 +1603,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                           setInvoiceTemplate(value)
                         }
                       >
-                        <SelectTrigger className="h-11 rounded-xl bg-white px-3 py-0">
+                        <SelectTrigger className="h-11 min-w-0 rounded-xl bg-white px-3 py-0 md:h-11">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1610,8 +1616,8 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                       </Select>
                     </div>
 
-                    {!quotation && <div className="space-y-1.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                    {!quotation && <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label className="text-[11px] font-semibold leading-4 uppercase tracking-wide text-[#64748B]">
                         Partner
                       </Label>
                       <Select
@@ -1626,7 +1632,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                           }
                         }}
                       >
-                        <SelectTrigger className="h-11 rounded-xl bg-white px-3 py-0">
+                        <SelectTrigger className="h-11 min-w-0 rounded-xl bg-white px-3 py-0 md:h-11">
                           <SelectValue placeholder="No Partner" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1640,16 +1646,16 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                       </Select>
                     </div>}
 
-                    {!isQuotation && <div className="space-y-1.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                    {!isQuotation && <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label className="text-[11px] font-semibold leading-4 uppercase tracking-wide text-[#64748B]">
                         Fiscal Device ID
                       </Label>
                       <div className="h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 font-mono text-xs font-medium text-slate-900">
                         {company?.fdmsDeviceId || "Not Registered"}
                       </div>
                     </div>}
-                    <div className="space-y-1.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                    <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label className="text-[11px] font-semibold leading-4 uppercase tracking-wide text-[#64748B]">
                         {isQuotation ? "Quotation No" : "Invoice No"}
                       </Label>
                       <div className="h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 font-mono text-xs font-bold text-slate-700">
@@ -1657,8 +1663,8 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                       </div>
                     </div>
 
-                    {!isQuotation && <div className="space-y-1.5">
-                      <Label className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B]">
+                    {!isQuotation && <div className="flex min-w-0 flex-col gap-1.5">
+                      <Label className="text-[11px] font-semibold leading-4 uppercase tracking-wide text-[#64748B]">
                         Fiscal Day
                       </Label>
                       <div className="h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 font-mono text-xs font-bold text-slate-700">

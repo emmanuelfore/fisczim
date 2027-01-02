@@ -1,0 +1,497 @@
+.tg {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.tg h2 {
+  font-size: 22px;
+  font-weight: 750;
+  letter-spacing: -0.04em;
+}
+.tg h3 {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.tg-row,
+.tg-inline,
+.tg-status,
+.tg-primary,
+.tg-text,
+.tg-icon,
+.tg-banner span,
+.tg-head button,
+.tg-small,
+.tg-values {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.tg-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.tg-inline,
+.tg-row > * {
+  min-width: 0;
+}
+.tg-small,
+.tg-sub,
+.tg-empty,
+.tg-values span,
+.tg-outlook span,
+.tg-levels span {
+  font-size: 13px;
+  color: #586984;
+}
+.tg-primary,
+.tg-icon,
+.tg-text,
+.tg-head button,
+.tg-period {
+  justify-content: center;
+  font-weight: 650;
+  font-size: 14px;
+  min-height: 44px;
+  border-radius: 12px;
+}
+.tg .tg-primary,
+.tg-form .tg-primary {
+  background: #124ce5;
+  color: white;
+  padding: 0 16px;
+}
+.tg-text {
+  color: #124ce5;
+}
+.tg-icon {
+  width: 36px;
+  color: #567093;
+}
+.tg :is(button, select):hover,
+.tg-form button:hover {
+  filter: brightness(0.94);
+}
+.tg button:disabled,
+.tg-form button:disabled {
+  opacity: 0.45;
+}
+.tg-head nav {
+  margin-top: 12px;
+  display: flex;
+  gap: 18px;
+  border-bottom: 1px solid #d5dfef;
+}
+.tg-head nav button {
+  padding: 0 6px;
+  color: #586984;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+}
+.tg-head nav button[aria-pressed="true"] {
+  color: #124ce5;
+  border-color: currentColor;
+}
+.tg-banner {
+  position: relative;
+  background:
+    radial-gradient(ellipse at right bottom, #427cff, transparent 58%),
+    linear-gradient(120deg, #0b235e, #1348db);
+  padding: 22px 26px;
+  border-radius: 22px;
+  color: white;
+  box-shadow: 0 8px 18px -12px #1436ac99;
+}
+.tg-banner .tg-row {
+  font-weight: 600;
+}
+.tg-banner small {
+  opacity: 0.85;
+}
+.tg-counts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 20px;
+  gap: 12px;
+}
+.tg-counts > div + div {
+  border-left: 1px solid #ffffff3d;
+  padding-left: 15%;
+}
+.tg-counts b {
+  display: block;
+  font-size: 32px;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+}
+.tg-counts span {
+  margin-top: 5px;
+  font-size: 14px;
+}
+.tg-strip {
+  display: flex;
+  height: 6px;
+  margin-top: 20px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.tg-strip i {
+  background: #5ce3b9;
+}
+.tg-strip i:nth-child(2) {
+  background: #a9d9ff;
+}
+.tg-strip i:nth-child(3) {
+  background: #ffc170;
+}
+.tg-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 15px;
+}
+.tg-grid .tg-goal:only-child {
+  grid-column: 1/-1;
+}
+.tg-grid .tg-goal,
+.tg-history,
+.tg-filters,
+.tg > .tg-empty,
+.tg-help {
+  background: white;
+  border-radius: 20px;
+  padding: 20px;
+  box-shadow: 0 2px 8px #10245108;
+}
+.tg-filters {
+  padding: 10px 16px;
+}
+.tg-list .tg-goal {
+  border-top: 1px solid #e4ecf9;
+  padding: 14px 0;
+}
+.tg-status {
+  display: inline-flex;
+  font-weight: 650;
+  font-size: 12px;
+  line-height: 16px;
+  padding: 5px 9px;
+  border-radius: 12px;
+  background: var(--tgsoft);
+  color: var(--tgink);
+  white-space: nowrap;
+}
+.tg .red {
+  --tgink: #b32931;
+  --tgsoft: #ffe9e9;
+  --tgbar: #ee6465;
+}
+.tg .green {
+  --tgink: #00664a;
+  --tgsoft: #dcf9ed;
+  --tgbar: #06ad7e;
+}
+.tg .blue {
+  --tgink: #1346bf;
+  --tgsoft: #eaf0ff;
+  --tgbar: #2360ed;
+}
+.tg .amber {
+  --tgink: #92440a;
+  --tgsoft: #fff1d7;
+  --tgbar: #ffae33;
+}
+.tg .gray {
+  --tgink: #495777;
+  --tgsoft: #edf2fa;
+  --tgbar: #99aaca;
+}
+.tg-values {
+  margin: 16px 0 10px;
+  flex-wrap: wrap;
+}
+.tg-values b {
+  font-size: 26px;
+  line-height: 1.2;
+  letter-spacing: -0.04em;
+}
+.compact .tg-values {
+  margin: 8px 0;
+}
+.compact .tg-values b {
+  font-size: 18px;
+}
+.tg-values strong {
+  margin-left: auto;
+  color: var(--tgink);
+}
+.tg-track {
+  position: relative;
+  background: #eaf0f9;
+  border-radius: 12px;
+  height: 9px;
+}
+.tg-track i {
+  display: block;
+  height: 100%;
+  border-radius: 12px;
+  background: var(--tgbar);
+}
+.tg-track em {
+  position: absolute;
+  background: #1e3663;
+  box-shadow: 0 0 0 1px white;
+  border-radius: 2px;
+  width: 2px;
+  top: -2px;
+  height: 13px;
+}
+.tg-levels,
+.tg-outlook,
+.tg-pair {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.tg-levels {
+  margin: 12px 0 18px;
+}
+.tg-levels b,
+.tg-outlook b {
+  display: block;
+  font-size: 15px;
+}
+.tg-outlook {
+  padding: 12px 14px;
+  background: #f2f6ff;
+  border-radius: 14px;
+  margin: 10px 0;
+}
+.tg-outlook b {
+  color: #123fae;
+  font-size: 17px;
+}
+.tg-empty {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  gap: 9px;
+  text-align: center;
+  padding: 18px 0;
+  flex: 1;
+}
+.tg-empty > svg {
+  width: 52px;
+  height: 52px;
+  padding: 12px;
+  border-radius: 16px;
+  color: #3465de;
+  background: #ecf3ff;
+}
+.tg-empty > b {
+  font-size: 16px;
+  color: #101e43;
+}
+.tg-empty span {
+  max-width: 330px;
+}
+.tg-help summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: #1947ac;
+}
+.tg-help p {
+  margin-top: 10px;
+  line-height: 1.55;
+  color: #475875;
+}
+.tg-history table {
+  width: 100%;
+  table-layout: fixed;
+  margin-top: 15px;
+  text-align: right;
+}
+.tg-history :is(td, th) {
+  font-size: 13px;
+  border-top: 1px solid #e8ecf6;
+  padding: 12px 3px;
+}
+.tg-history :is(td, th):first-child {
+  text-align: left;
+  width: 32%;
+}
+.tg-history :is(td, th):last-child {
+  width: 15%;
+}
+.tg-history .tg-status {
+  margin-top: 5px;
+}
+.tg-dialog[role="dialog"] {
+  width: calc(100% - 16px);
+  border-radius: 20px;
+  padding: 20px;
+  gap: 10px;
+}
+.tg-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+  font-size: 14px;
+}
+.tg-form label {
+  display: block;
+  font-weight: 600;
+  min-width: 0;
+}
+.tg select,
+.tg-form :is(select, input:not([type="checkbox"])) {
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid #d5e0ef;
+  border-radius: 12px;
+  background: white;
+  font-size: 16px;
+  color: #12274a;
+  font-weight: 500;
+}
+.tg-form :is(select, input:not([type="checkbox"])) {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+}
+.tg-filters select {
+  font-size: 14px;
+  max-width: 56%;
+}
+.tg-form .tg-repeat {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 38px;
+}
+.tg-repeat input {
+  width: 19px;
+  height: 19px;
+  accent-color: #124ce5;
+}
+.tg-form .tg-primary {
+  flex: 1;
+}
+.tg-form .tg-text {
+  padding: 0 12px;
+  color: #b32931;
+}
+.tg-form [role="alert"] {
+  color: #b32931;
+}
+.tg-hint {
+  color: #526887;
+  font-size: 13px;
+  line-height: 1.45;
+}
+@container (max-width:740px) {
+  .tg-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width:520px) {
+  .tg-head nav {
+    gap: 6px;
+    justify-content: space-between;
+  }
+  .tg-head nav button {
+    font-size: 13px;
+    padding: 0;
+    gap: 4px;
+  }
+  .tg-banner,
+  .tg-grid .tg-goal,
+  .tg-history,
+  .tg-help {
+    padding: 15px;
+  }
+  .tg-counts {
+    gap: 4px;
+  }
+  .tg-counts span {
+    font-size: 12px;
+  }
+  .tg-counts > div + div {
+    padding-left: 9%;
+  }
+  .tg-levels b,
+  .tg-outlook b {
+    font-size: 14px;
+  }
+  .tg-filters {
+    padding: 7px 9px;
+  }
+  .tg-filters .tg-row {
+    flex-wrap: nowrap;
+  }
+  .tg-filters .tg-inline {
+    gap: 1px;
+    flex: 1;
+    justify-content: space-between;
+  }
+  .tg-filters select {
+    padding: 6px;
+    font-size: 13px;
+  }
+  .tg-icon {
+    width: 29px;
+    flex-shrink: 0;
+  }
+  .tg-period {
+    font-size: 13px;
+  }
+  .tg-inline {
+    gap: 2px;
+  }
+  .tg-history :is(td, th) {
+    font-size: 12px;
+  }
+  .tg-history .tg-status {
+    white-space: normal;
+    padding: 3px;
+    font-size: 11px;
+  }
+}
+@container (max-width:340px) {
+  .tg-head nav svg {
+    display: none;
+  }
+  .tg-grid .tg-goal {
+    padding: 12px;
+  }
+  .tg-small,
+  .tg-levels span,
+  .tg-outlook span {
+    font-size: 12px;
+  }
+  .tg h3 {
+    font-size: 14px;
+  }
+}
+@media (max-width: 390px) {
+  .tg-dialog[role="dialog"] {
+    padding: 14px;
+  }
+  .tg-form {
+    gap: 10px;
+  }
+  .tg-form input[type="date"] {
+    padding: 6px;
+    font-size: 14px;
+  }
+}
+#business .tg-head {
+  padding-top: 16px;
+}
+.tg-head h2 {
+  line-height: 1.2;
+}

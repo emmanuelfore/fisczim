@@ -1,3 +1,4 @@
+import Scorecard from "./business-targets";
 import "./business.css";
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
@@ -42,14 +43,12 @@ const labels: Record<string, string> = {
   saved: "Net change in reserves",
   customers: "New customers",
 };
-const fmt = (key: string, n: number | string) =>
-  key === "customers" ? String(n) : money(n);
 const modes = {
   payment: "Receive payment",
   expense: "Record expense",
   reserve: "Add to reserves",
   release: "Release funds",
-  target: "Set target",
+
   other: "Other income",
 };
 type Mode = keyof typeof modes;
@@ -289,7 +288,7 @@ function OverviewPage() {
     reports = tab === "Reports";
   const receive = can("accounting.receipts"),
     other = can("accounting.journal.post");
-  const goals = d.goals.filter((g) => +g.amount > 0);
+
   const dates =
     short(d.start) + (period === "day" ? "" : " – " + short(dayBefore(d.end)));
   const report: Group[] = [
@@ -469,154 +468,103 @@ function OverviewPage() {
         </>
       )}
       {tab === "Transactions" && actions}
-      <section className="biz-period" aria-label="Reporting period">
-        <div className="biz-dates">
-          <div className="flex items-center gap-1">
-            <button
-              aria-label="Previous period"
-              onClick={() => {
-                D(dayBefore(d.start));
-                N(0);
-              }}
-            >
-              <ChevronLeft size={18} />
-            </button>
-            <button
-              title={"Return to current " + period}
-              onClick={() => {
-                D("");
-                N(0);
-              }}
-              className="font-bold"
-            >
-              <span>
-                {period === "month"
-                  ? new Date(d.start).toLocaleDateString("en-GB", {
-                      month: "long",
-                      year: "numeric",
-                      timeZone: "UTC",
-                    })
-                  : period === "year"
-                    ? d.start.slice(0, 4)
-                    : dates}
-                {on && (d.today < d.start || d.today >= d.end) && (
-                  <small className="block text-fs-cobalt">
-                    Back to current {period}
-                  </small>
-                )}
-              </span>
-            </button>
-            <button
-              aria-label="Next period"
-              onClick={() => {
-                D(d.end);
-                N(0);
-              }}
-            >
-              <ChevronRight size={18} />
-            </button>
+      {tab !== "Targets" && (
+        <section className="biz-period" aria-label="Reporting period">
+          <div className="biz-dates">
+            <div className="flex items-center gap-1">
+              <button
+                aria-label="Previous period"
+                onClick={() => {
+                  D(dayBefore(d.start));
+                  N(0);
+                }}
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <button
+                title={"Return to current " + period}
+                onClick={() => {
+                  D("");
+                  N(0);
+                }}
+                className="font-bold"
+              >
+                <span>
+                  {period === "month"
+                    ? new Date(d.start).toLocaleDateString("en-GB", {
+                        month: "long",
+                        year: "numeric",
+                        timeZone: "UTC",
+                      })
+                    : period === "year"
+                      ? d.start.slice(0, 4)
+                      : dates}
+                  {on && (d.today < d.start || d.today >= d.end) && (
+                    <small className="block text-fs-cobalt">
+                      Back to current {period}
+                    </small>
+                  )}
+                </span>
+              </button>
+              <button
+                aria-label="Next period"
+                onClick={() => {
+                  D(d.end);
+                  N(0);
+                }}
+              >
+                <ChevronRight size={18} />
+              </button>
+            </div>
+            <label className="relative">
+              <select
+                aria-label="Period length"
+                className="appearance-none cursor-pointer"
+                value={period}
+                onChange={(e) => {
+                  P(e.target.value);
+                  D("");
+                  N(0);
+                }}
+              >
+                {["day", "week", "month", "year"].map((v) => (
+                  <option key={v} value={v}>
+                    {v[0].toUpperCase() + v.slice(1)}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                size={15}
+                className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2"
+              />
+            </label>
           </div>
-          <label className="relative">
-            <select
-              aria-label="Period length"
-              className="appearance-none cursor-pointer"
-              value={period}
-              onChange={(e) => {
-                P(e.target.value);
-                D("");
-                N(0);
-              }}
-            >
-              {["day", "week", "month", "year"].map((v) => (
-                <option key={v} value={v}>
-                  {v[0].toUpperCase() + v.slice(1)}
-                </option>
-              ))}
-            </select>
-            <ChevronDown
-              size={15}
-              className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2"
-            />
-          </label>
-        </div>
-        {home && (
-          <div className="biz-flow">
-            {["received", "spent", "net"].map((k, i) => {
-              const Icon = [ArrowDownLeft, ArrowUpRight, ArrowLeftRight][i];
-              return (
-                <div key={k}>
-                  <span>
-                    <Icon size={16} aria-hidden="true" />
-                    {i === 2 ? "Net flow" : labels[k]}
-                  </span>
-                  <strong>{money(d.stats[k])}</strong>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+          {home && (
+            <div className="biz-flow">
+              {["received", "spent", "net"].map((k, i) => {
+                const Icon = [ArrowDownLeft, ArrowUpRight, ArrowLeftRight][i];
+                return (
+                  <div key={k}>
+                    <span>
+                      <Icon size={16} aria-hidden="true" />
+                      {i === 2 ? "Net flow" : labels[k]}
+                    </span>
+                    <strong>{money(d.stats[k])}</strong>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
       <div className={home ? "biz-lower" : "contents"}>
         {(tab === "Targets" || home) && (
-          <section className={box}>
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold text-base">Targets</h2>
-              {home ? (
-                <button
-                  className="biz-link"
-                  onClick={() => navigate("Targets")}
-                >
-                  View all →
-                </button>
-              ) : (
-                d.canManage && (
-                  <button className={btn} onClick={() => M("target")}>
-                    Set target
-                  </button>
-                )
-              )}
-            </div>
-            {!goals.length && (
-              <div className="biz-empty">
-                <Target />
-                <b>No targets this {period}</b>
-                {d.canManage ? (
-                  <button className="biz-link" onClick={() => M("target")}>
-                    + Set a target
-                  </button>
-                ) : (
-                  <span>Progress will appear here when a target is set.</span>
-                )}
-              </div>
-            )}
-            {goals.map(({ metric: k, amount }) => {
-              const percent = Math.round((+d.stats[k] / +amount) * 100);
-              return (
-                <div key={k}>
-                  <div className="flex justify-between gap-2">
-                    <b>{labels[k]}</b>
-                    <span>
-                      {percent}%{k === "expenses" ? " used" : ""}
-                    </span>
-                  </div>
-                  <div className="my-2 h-2 rounded-full overflow-hidden bg-muted">
-                    <div
-                      className={
-                        "h-full rounded-full " +
-                        (k === "expenses" && percent > 100
-                          ? "bg-red-500"
-                          : "bg-fs-cobalt")
-                      }
-                      style={{
-                        width: Math.max(0, Math.min(100, percent)) + "%",
-                      }}
-                    />
-                  </div>
-                  {fmt(k, d.stats[k])} / {fmt(k, amount)}
-                </div>
-              );
-            })}
-          </section>
+          <Scorecard
+            key={tab}
+            manage={d.canManage}
+            compact={home}
+            open={() => navigate("Targets")}
+          />
         )}
         {(tab === "Transactions" || home) && (
           <section className={box + " biz-activity"}>
@@ -847,10 +795,7 @@ function OverviewPage() {
         </>
       )}
       {mode && (
-        <Entry
-          {...{ mode, d, period, dates, available }}
-          close={() => M(undefined)}
-        />
+        <Entry {...{ mode, d, period, available }} close={() => M(undefined)} />
       )}
     </div>
   );
@@ -859,14 +804,13 @@ function Entry({
   mode,
   d,
   period,
-  dates,
   available,
   close,
 }: {
   mode: Mode;
   d: Overview;
   period: string;
-  dates: string;
+
   available: number;
   close: () => void;
 }) {
@@ -874,7 +818,6 @@ function Entry({
     [search, S] = useState(""),
     [invoice, I] = useState<Invoice>(),
     [amount, A] = useState(""),
-    [metric, K] = useState("received"),
     [note, B] = useState(""),
     [category, C] = useState(""),
     [file, F] = useState<File>();
@@ -884,7 +827,6 @@ function Entry({
     cache = useQueryClient();
   const payment = action === "payment",
     expense = action === "expense",
-    target = action === "target",
     reserve = action === "reserve" || action === "release";
   const releasing = action === "release";
   const source = releasing ? Number(d.reserved) : available;
@@ -905,22 +847,18 @@ function Entry({
       const n = Number(amount),
         description = note.trim(),
         currency = "USD";
-      if (
-        !/^\d+(\.\d{1,2})?$/.test(amount) ||
-        n > 99999999.99 ||
-        (n <= 0 && !target)
-      )
+      if (!/^\d+(\.\d{1,2})?$/.test(amount) || n > 99999999.99 || n <= 0)
         throw Error("Enter a valid amount with up to two decimals.");
       if (reserve && !valid)
         throw Error("Enter an amount within the available balance.");
-      if (target || reserve)
+      if (reserve)
         return apiRequest("POST", root + "/plan", {
-          kind: target ? "target" : "reserve",
+          kind: "reserve",
           period,
           on: d.start,
           note: description,
           requestId,
-          metric,
+          metric: "saved",
           amount: action === "release" ? -n : n,
         });
       const paymentMethod = "Cash",
@@ -998,13 +936,11 @@ function Entry({
         title:
           r.status === 202
             ? "Submitted for approval"
-            : target
-              ? "Target updated"
-              : reserve
-                ? action === "release"
-                  ? "Returned to available cash"
-                  : "Added to cash reserves"
-                : "Transaction recorded",
+            : reserve
+              ? action === "release"
+                ? "Returned to available cash"
+                : "Added to cash reserves"
+              : "Transaction recorded",
       });
       cache.invalidateQueries();
       close();
@@ -1041,11 +977,9 @@ function Entry({
       <DialogContent className="w-[calc(100%-1rem)] max-w-md max-h-[94dvh] overflow-y-auto rounded-2xl sm:rounded-2xl p-5 gap-3">
         <DialogTitle>{reserve ? "Cash reserves" : modes[action]}</DialogTitle>
         <DialogDescription>
-          {target
-            ? dates
-            : reserve
-              ? "Move money between available cash and reserves. Total cash stays the same. No bank transfer is made."
-              : "USD cash · Today · FiscalStack Solutions"}
+          {reserve
+            ? "Move money between available cash and reserves. Total cash stays the same. No bank transfer is made."
+            : "USD cash · Today · FiscalStack Solutions"}
         </DialogDescription>
         <form
           onSubmit={(e) => {
@@ -1179,39 +1113,10 @@ function Entry({
                   </div>
                 </>
               ))}
-            {target && (
-              <label>
-                Measure
-                <select
-                  className={field}
-                  value={metric}
-                  onChange={(e) => {
-                    K(e.target.value);
-                    A("");
-                  }}
-                >
-                  {Object.keys(labels)
-                    .filter((k) => k !== "spent")
-                    .map((k) => (
-                      <option key={k} value={k}>
-                        {labels[k]}
-                      </option>
-                    ))}
-                </select>
-                Current{" "}
-                {fmt(
-                  metric,
-                  d.goals.find((g) => g.metric === metric)?.amount || 0,
-                )}{" "}
-                · Enter 0 to remove
-              </label>
-            )}
             {(!payment || invoice) && (
               <>
                 <label>
-                  {target && metric === "customers"
-                    ? "Customer count"
-                    : "Amount (USD)"}
+                  Amount (USD)
                   <input
                     className={field}
                     required
@@ -1261,7 +1166,7 @@ function Entry({
                     </select>
                   </label>
                 )}
-                {!target && (
+                {
                   <label>
                     {payment
                       ? "Reference (optional)"
@@ -1276,7 +1181,7 @@ function Entry({
                       maxLength={160}
                     />
                   </label>
-                )}
+                }
                 {expense && (
                   <>
                     <label>
@@ -1310,11 +1215,7 @@ function Entry({
                   className={primary + " w-full"}
                   type="submit"
                 >
-                  {save.isPending
-                    ? "Processing…"
-                    : target
-                      ? "Save target"
-                      : modes[action]}
+                  {save.isPending ? "Processing…" : modes[action]}
                 </button>
               </>
             )}

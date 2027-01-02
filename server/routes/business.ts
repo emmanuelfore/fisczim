@@ -1,3 +1,4 @@
+import { levelError, shift } from "../../shared/business-targets.js";
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -9,6 +10,8 @@ import { userHasPermission } from "../lib/permissions.js";
 const periods = ["day", "week", "month", "year"] as const;
 const metrics = [
   "received",
+  "collected",
+  "reserves",
   "revenue",
   "expenses",
   "saved",
@@ -241,6 +244,68 @@ export function businessRoutes(
       );
     }),
   );
+  router.get(
+    "/targets",
+    wrap(async (req, res) => {
+      const today = getToday();
+      const [goals, activity] = await Promise.all([
+        db.execute(sql`select distinct on(starts,period,metric) period,metric,to_char(starts,'YYYY-MM-DD') starts, amount::float8,minimum::float8,stretch::float8,recurring
+ from business_plans where company_id=${company} and kind='target' order by starts desc,period,metric,id desc`),
+        db.execute(sql`with flows as (
+ select j.id,${date} as dt, j.reference_type,
+ coalesce(sum(${movement}) filter(where ${cash}),0) change,
+ coalesce(-sum(${movement}) filter(where a.type='REVENUE'),0) revenue,
+ coalesce(sum(${movement}) filter(where a.type='EXPENSE'),0) expenses
+ ${posted} and ${date}>=${trackerStart} and ${date}<=${today} group by j.id),
+ customers_first as (select customer_id,min((issue_date at time zone 'UTC' at time zone 'Africa/Harare')::date) as dt from invoices
+ where company_id=${company} and currency='USD' and transaction_type in ('Invoice','FiscalInvoice')
+ and status in ('issued','paid','sent','partial','partially_paid','overdue','fiscalized') and customer_id is not null
+ and id not in (select source_id from accounting_book_history where company_id=${company} and source='invoices') group by customer_id),
+ facts as (
+ select dt, revenue,expenses,change as net,greatest(change,0) received,
+ case when reference_type in ('PAYMENT','CUSTOMER_RECEIPT','INVOICE','RECEIPT') then greatest(change,0) else 0 end collected,0 saved,0 customers from flows
+ union all select dt,0,0,0,0,0,0,1 from customers_first
+ union all select starts,0,0,0,0,0,amount,0 from business_plans where company_id=${company} and kind='reserve')
+ select to_char(dt,'YYYY-MM-DD') as day,sum(revenue)::float8 revenue,sum(expenses)::float8 expenses,sum(net)::float8 net,
+ sum(received)::float8 received,sum(collected)::float8 collected,sum(saved)::float8 saved,sum(customers)::integer customers from facts
+ where dt between ${trackerStart} and ${today} group by dt order by dt`),
+      ]);
+      res.json({ today, goals: goals.rows, daily: activity.rows });
+    }),
+  );
+  router.post(
+    "/targets/copy",
+    wrap(async (req, res) => {
+      if (!(await manage(req))) return res.sendStatus(403);
+      const { period, on } = z
+        .object({ period: z.enum(periods), on: z.string().date() })
+        .parse(req.body);
+      const [start, end] = bounds(period, on);
+      if (end <= getToday() || end <= trackerStart)
+        return res.status(400).json({ message: "Choose an open period." });
+      const [previous] = bounds(period, shift(start, -1));
+      const result = await db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(718,18)`);
+        return tx.execute(sql`with prior as (select distinct on(metric) * from business_plans where company_id=${company} and kind='target' and period=${period} and starts=${previous} order by metric,id desc)
+ insert into business_plans(company_id,actor,kind,period,metric,starts,amount,minimum,stretch,recurring,request_id,note)
+ select ${company},${req.user.id},'target',${period},metric,${start},amount,minimum,stretch,false,gen_random_uuid(),'Copied previous period' from prior p
+ where amount>0 and not recurring and not exists(select from business_plans b where b.company_id=p.company_id and b.kind='target' and b.period=p.period and b.metric=p.metric and b.starts=${start})
+ returning metric`);
+      });
+      if (result.rows.length)
+        await logAction(
+          company,
+          req.user.id,
+          "TARGETS_COPIED",
+          "business_plans",
+          start,
+          { period, previous, metrics: result.rows },
+          req.ip,
+        );
+      res.json({ count: result.rows.length });
+    }),
+  );
+
   router.post(
     "/plan",
     wrap(async (req, res) => {
@@ -248,6 +313,9 @@ export function businessRoutes(
       const v = z
         .object({
           kind: z.enum(["target", "reserve"]),
+          minimum: z.number().finite().nullable().default(null),
+          stretch: z.number().finite().nullable().default(null),
+          recurring: z.boolean().default(false),
           amount: z
             .number()
             .finite()
@@ -262,6 +330,15 @@ export function businessRoutes(
         })
         .parse(req.body);
       const reserve = v.kind === "reserve";
+      if (!reserve) {
+        const [, end] = bounds(v.period, v.on);
+        if (end <= getToday() || end <= trackerStart)
+          return res
+            .status(400)
+            .json({ message: "Completed periods are read-only." });
+        const message = v.amount === 0 ? "" : levelError(v);
+        if (message) return res.status(400).json({ message });
+      }
       const start = reserve ? getToday() : bounds(v.period, v.on)[0];
       if (
         reserve
@@ -273,8 +350,8 @@ export function businessRoutes(
       const result = await db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(718,18)`);
         const added =
-          await tx.execute(sql`insert into business_plans(company_id,actor,kind,metric,period,starts,amount,note,request_id) values
-    (${company},${req.user.id},${v.kind},${reserve ? "saved" : v.metric},${reserve ? "day" : v.period},${start},${v.amount},${v.note},${v.requestId}) on conflict(company_id,request_id) do nothing returning id`);
+          await tx.execute(sql`insert into business_plans(company_id,actor,kind,metric,period,starts,amount,note,request_id,minimum,stretch,recurring) values
+    (${company},${req.user.id},${v.kind},${reserve ? "saved" : v.metric},${reserve ? "day" : v.period},${start},${v.amount},${v.note},${v.requestId},${reserve || !v.amount ? null : v.minimum},${reserve || !v.amount ? null : v.stretch},${!reserve && v.amount > 0 && v.recurring}) on conflict(company_id,request_id) do nothing returning id`);
         if (reserve && added.rows.length) {
           const check = await tx.execute(
             sql`select s.total<0 or (cast(${v.amount} as numeric)>0 and s.total>b.total) bad from (${balance()}) b cross join (${savings}) s`,

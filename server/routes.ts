@@ -477,6 +477,33 @@ export async function registerRoutes(
   };
 
   /**
+   * A till sale can reach the server after its products were deleted, for example when the
+   * catalogue was loaded again. The customer has paid, so the line is kept as plain text with
+   * what the till charged, and no stock moves. Only a product that no longer exists anywhere
+   * counts: one that belongs to another company is still refused.
+   */
+  const detachDeletedProducts = async (companyId: number, items: any[]) => {
+    const idsOf = (field: string) => Array.from(new Set(items.map((item) => Number(item?.[field])).filter((id) => Number.isInteger(id) && id > 0)));
+    const productIds = idsOf("productId");
+    if (!productIds.length) return [];
+    const existing = new Set((await db.select({ id: products.id }).from(products).where(inArray(products.id, productIds))).map((row) => Number(row.id)));
+    const gone = items.filter((item) => item?.productId && !existing.has(Number(item.productId)) &&
+      String(item.description || "").trim() && Number(item.quantity) > 0 && Number(item.unitPrice) >= 0);
+    if (!gone.length) return [];
+    const taxIds = idsOf("taxTypeId");
+    const ownTaxIds = new Set(taxIds.length
+      ? (await db.select({ id: taxTypes.id }).from(taxTypes)
+          .where(and(or(eq(taxTypes.companyId, companyId), isNull(taxTypes.companyId)), inArray(taxTypes.id, taxIds)))).map((row) => Number(row.id))
+      : []);
+    return gone.map((item) => {
+      const line = { productId: Number(item.productId), description: String(item.description) };
+      item.productId = null;
+      if (!ownTaxIds.has(Number(item.taxTypeId))) item.taxTypeId = null;
+      return line;
+    });
+  };
+
+  /**
    * Recomputes invoice money from line items and company-owned product/tax data.
    * Calculated amounts drive storage and approval.
    */
@@ -13529,6 +13556,9 @@ export async function registerRoutes(
       // prices come from company price lists, and client totals are only
       // compared. Approval thresholds use the pre-discount gross total.
       // Keep the checkout rate for POS receipts that may have been signed offline.
+      const deletedProductLines = effectiveIsPos && input.status !== "draft"
+        ? await detachDeletedProducts(companyId, input.items as any[])
+        : [];
       const posAmountsInInvoiceCurrency: boolean = effectiveIsPos && req.body.posAmountsInInvoiceCurrency === true;
       const capturedRate = Number(input.exchangeRate);
       if (posAmountsInInvoiceCurrency && (!Number.isFinite(capturedRate) || capturedRate <= 0)) {
@@ -13585,7 +13615,10 @@ export async function registerRoutes(
         }
       }
 
-      const duplicatePosInvoice = isTableTicket || ticketId !== undefined ? null : await findDuplicatePosInvoice(input, companyId, userId, activeShift?.id, requestBranchId, !!idempotencyKey);
+      // The phone app replays its queue without a key, but each sale keeps the number and
+      // exact time it was given at checkout, which identify it just as well.
+      const identifiesSale = !!idempotencyKey || /^POS-\d{13}$/.test(String(input.invoiceNumber || ""));
+      const duplicatePosInvoice = isTableTicket || ticketId !== undefined ? null : await findDuplicatePosInvoice(input, companyId, userId, activeShift?.id, requestBranchId, identifiesSale);
       const answerDuplicate = (original: any) => {
         markPerf("duplicate_replay_detected");
         flushPerf("ok", { invoiceId: original.id, duplicateReplay: true });
@@ -13628,6 +13661,7 @@ export async function registerRoutes(
         status: "issued",
         companyId,
         createdBy: userId,
+        shiftId: activeShift?.id || undefined,
         branchId: requestBranchId,
         subtotal: computed.subtotal.toFixed(2),
         taxAmount: computed.taxAmount.toFixed(2),
@@ -13707,7 +13741,7 @@ export async function registerRoutes(
           // One cashier's sales are saved one after another, so a copy sent at the same
           // moment finds the first one here.
           await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`pos-sale:${companyId}:${userId}`}, 0))`);
-          replayed = await findDuplicatePosInvoice(input, companyId, userId, activeShift?.id, requestBranchId, !!idempotencyKey, tx);
+          replayed = await findDuplicatePosInvoice(input, companyId, userId, activeShift?.id, requestBranchId, identifiesSale, tx);
           if (replayed) return null;
         }
         const inv = await storage.createInvoice({
@@ -13769,6 +13803,9 @@ export async function registerRoutes(
         return inv;
       });
       if (replayed) return answerDuplicate(replayed);
+      if (deletedProductLines.length) {
+        await logAction(companyId, userId, "POS_SALE_WITH_DELETED_PRODUCT", "invoice", String(invoice.id), { lines: deletedProductLines });
+      }
 
       // 4. ZIMRA Fiscalization Trigger Logic (Sync Budget Attempt)
       const isLekukaProvider =

@@ -292,7 +292,9 @@ export const api = {
     create: {
       method: 'POST' as const,
       path: '/api/companies/:companyId/invoices',
-      input: insertInvoiceSchema.omit({ companyId: true }).extend({
+      // The server books a till sale on the cashier's own shift. A till that opened its shift
+      // offline only knows a made-up id, so the one it sends is ignored rather than checked.
+      input: insertInvoiceSchema.omit({ companyId: true, shiftId: true }).extend({
         items: z.array(insertInvoiceItemSchema).min(1, "At least one invoice line is required"),
         exchangeRate: z.string().optional(), // Explicitly allow if not picked up
         partnerId: z.number().nullable().optional(),

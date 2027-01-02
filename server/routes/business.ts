@@ -26,11 +26,13 @@ const posted = sql`from journal_entries j join ledger_entries l on j.id=l.journa
  where j.company_id=${company} and j.status='POSTED' and l.currency='USD'`;
 const date = sql`(j.entry_date at time zone 'UTC' at time zone 'Africa/Harare')::date`;
 const movement = sql`case when l.type='DEBIT' then l.amount else -l.amount end`;
+// First day of the internal cash tracker. Historical GL reports retain all postings.
+const trackerStart = "2027-01-01";
 const balance =
   () => sql`select coalesce(sum(${movement}),0) total from journal_entries j join ledger_entries l on j.id=l.journal_entry_id
  join accounts a on a.id=l.account_id and a.company_id=j.company_id
- where j.company_id=${company} and j.status='POSTED' and l.currency='USD' and ${cash} and ${date}<=${getToday()}`;
-const savings = sql`select coalesce(sum(amount),0) total from business_plans where company_id=${company} and kind='reserve'`;
+ where j.company_id=${company} and j.status='POSTED' and l.currency='USD' and ${cash} and ${date}>=${trackerStart} and ${date}<=${getToday()}`;
+const savings = sql`select coalesce(sum(amount),0) total from business_plans where company_id=${company} and kind='reserve' and starts>=${trackerStart}`;
 function bounds(period: (typeof periods)[number], on: string) {
   const start = new Date(on + "T00:00:00Z");
   if (!Number.isFinite(+start) || start.toISOString().slice(0, 10) !== on)
@@ -99,7 +101,7 @@ export function businessRoutes(
   router.get(
     "/",
     wrap(async (req, res) => {
-      const period = z.enum(periods).parse(req.query.period || "week");
+      const period = z.enum(periods).parse(req.query.period || "month");
       const on = z
         .string()
         .date()
@@ -131,7 +133,7 @@ export function businessRoutes(
         db.execute(sql`select a.name,a.type,sum(case when a.type='REVENUE' then -1 else 1 end * (${movement})) amount
       ${posted} and ${within} and a.type in ('REVENUE','EXPENSE') group by a.id order by amount desc`),
         db.execute(
-          sql`${due} select count(*) n,coalesce(sum(due),0) due from outstanding where due>0`,
+          sql`${due} select count(*) n,coalesce(sum(due),0) due from outstanding where due>0 and issue_date>=${trackerStart}`,
         ),
         db.execute(sql`select count(*) customers from (select customer_id,min(issue_date)::date first_sale from invoices where company_id=${company}
       and currency='USD' and transaction_type in ('Invoice','FiscalInvoice') and status in ('issued','paid','partially_paid','partial','overdue') and customer_id is not null group by customer_id) c
@@ -162,7 +164,7 @@ export function businessRoutes(
     }),
   );
 
-  const due = sql`with outstanding as (select i.id,i.invoice_number,coalesce(c.name,i.customer_name,'') customer,
+  const due = sql`with outstanding as (select i.id,i.issue_date,i.invoice_number,coalesce(c.name,i.customer_name,'') customer,
  i.total-i.paid_amount-coalesce((select sum(abs(n.total)) from invoices n where n.company_id=i.company_id and n.related_invoice_id=i.id and n.transaction_type='CreditNote' and n.status in ('issued','paid')),0) due
  from invoices i left join customers c on c.id=i.customer_id and c.company_id=i.company_id where i.company_id=${company} and i.currency='USD' and i.transaction_type in ('FiscalInvoice','Invoice') and i.status in ('issued','partially_paid','partial','overdue'))`;
   router.get(

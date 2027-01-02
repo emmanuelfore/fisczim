@@ -133,7 +133,7 @@ function OverviewPage() {
   const { can } = usePermissions();
   const { toast } = useToast();
   const [tab, T] = useState("Home"),
-    [period, P] = useState("week"),
+    [period, P] = useState("month"),
     [on, D] = useState(""),
     [page, N] = useState(0),
     [search, S] = useState(""),
@@ -257,7 +257,7 @@ function OverviewPage() {
             </p>
             <div className="mt-5 grid grid-cols-2 gap-3 border-t border-white/20 pt-3">
               <div>
-                Total cash
+                Net cash
                 <strong className="block text-lg">{money(d.total)}</strong>
               </div>
               <div>
@@ -266,7 +266,7 @@ function OverviewPage() {
               </div>
             </div>
             <p className="mt-2 text-xs text-white/85">
-              Posted cash balances as of {short(d.today)}
+              Tracking from $0.00 on 1 Jan 2027 · As of {short(d.today)}
             </p>
           </section>
           <div className="grid grid-cols-2 gap-2 md:flex md:[&>*]:flex-1">
@@ -305,7 +305,7 @@ function OverviewPage() {
               className={btn + " w-full justify-between px-3"}
               onClick={() => M("payment")}
             >
-              <span>{d.open.n} unpaid invoices</span>
+              <span>{d.open.n} unpaid since Jan 2027</span>
               <span>{money(d.open.due)} →</span>
             </button>
           )}

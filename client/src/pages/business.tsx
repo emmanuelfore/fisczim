@@ -39,7 +39,7 @@ const labels: Record<string, string> = {
   net: "Net movement",
   revenue: "Revenue",
   expenses: "Expense budget",
-  saved: "Net savings",
+  saved: "Net change in reserves",
   customers: "New customers",
 };
 const fmt = (key: string, n: number | string) =>
@@ -47,8 +47,8 @@ const fmt = (key: string, n: number | string) =>
 const modes = {
   payment: "Receive payment",
   expense: "Record expense",
-  reserve: "Set aside",
-  release: "Release savings",
+  reserve: "Add to reserves",
+  release: "Release funds",
   target: "Set target",
   other: "Other income",
 };
@@ -232,6 +232,7 @@ function PriorBooks() {
   );
 }
 function OverviewPage() {
+  const [direction, filterDirection] = useState("all");
   const [historyOpen, showHistory] = useState(false);
   const { can } = usePermissions();
   const { toast } = useToast();
@@ -248,11 +249,19 @@ function OverviewPage() {
   const d = overview.data,
     range = "?period=" + period + "&on=" + (d?.start || "");
   const activity = useRead<Item[]>(
-    "/activity" + range + "&page=" + page + "&q=" + encodeURIComponent(q),
+    "/activity" +
+      range +
+      "&page=" +
+      page +
+      "&q=" +
+      encodeURIComponent(q) +
+      "&direction=" +
+      (tab === "Transactions" ? direction : "all"),
     !!d && ["Home", "Transactions"].includes(tab),
   );
   const sales = useRead<Group[]>("/sales" + range, !!d && tab === "Reports");
   const navigate = (t: string) => {
+    filterDirection("all");
     T(t);
     S("");
     N(0);
@@ -291,6 +300,16 @@ function OverviewPage() {
         amount: d.stats[k],
       }),
     ),
+    {
+      type: "Cash reserves",
+      name: "To reserves",
+      amount: d.stats.to_reserves ?? "0",
+    },
+    {
+      type: "Cash reserves",
+      name: "From reserves",
+      amount: d.stats.from_reserves ?? "0",
+    },
     ...d.groups,
     ...(sales.data || []),
   ];
@@ -352,7 +371,7 @@ function OverviewPage() {
           <span className="biz-violet">
             <PiggyBank />
           </span>
-          Savings
+          Add to reserves
         </button>
       )}
     </div>
@@ -429,7 +448,7 @@ function OverviewPage() {
                   <dd>{money(d.total)}</dd>
                 </div>
                 <div className="border-l border-white/20 pl-4">
-                  <dt>Set aside</dt>
+                  <dt>Cash reserves</dt>
                   <dd>{money(d.reserved)}</dd>
                 </div>
               </dl>
@@ -628,6 +647,22 @@ function OverviewPage() {
                 }}
               />
             )}
+            {!home && (
+              <select
+                className={field}
+                value={direction}
+                aria-label="Transaction type"
+                onChange={(e) => {
+                  filterDirection(e.target.value);
+                  N(0);
+                }}
+              >
+                <option value="all">All transactions</option>
+                <option value="cash">Cash movements</option>
+                <option value="to">To reserves</option>
+                <option value="from">From reserves</option>
+              </select>
+            )}
             {activity.isError ? (
               <button onClick={() => activity.refetch()}>
                 Couldn’t load activity. Retry
@@ -643,7 +678,9 @@ function OverviewPage() {
                     Clear search
                   </button>
                 ) : (
-                  <span>Cash movements and savings will appear here.</span>
+                  <span>
+                    Cash movements and reserve transfers will appear here.
+                  </span>
                 )}
               </div>
             ) : (
@@ -682,12 +719,14 @@ function OverviewPage() {
                               : ""
                         }
                       >
-                        {money(a.amount)}
+                        {a.kind === "reserve"
+                          ? money(Math.abs(+a.amount))
+                          : money(a.amount)}
                       </strong>
                     </div>
                     <span className="text-xs text-muted-foreground">
                       {short(a.recorded)} · {a.name || "System"}
-                      {a.kind === "reserve" ? " · Savings only" : ""}
+                      {a.kind === "reserve" ? " · Reserve transfer" : ""}
                     </span>
                     {a.file?.startsWith(root + "/evidence/") && (
                       <button
@@ -847,6 +886,15 @@ function Entry({
     expense = action === "expense",
     target = action === "target",
     reserve = action === "reserve" || action === "release";
+  const releasing = action === "release";
+  const source = releasing ? Number(d.reserved) : available;
+  const nCents = Math.round(Number(amount) * 100);
+  const valid =
+    /^\d+(\.\d{1,2})?$/.test(amount) &&
+    nCents > 0 &&
+    nCents <= Math.round(source * 100) &&
+    nCents <= 9999999999;
+  const delta = valid ? (releasing ? -nCents : nCents) : 0;
   const q = useSearch(search);
   const invoices = useRead<Invoice[]>(
     "/invoices?q=" + encodeURIComponent(q),
@@ -863,6 +911,8 @@ function Entry({
         (n <= 0 && !target)
       )
         throw Error("Enter a valid amount with up to two decimals.");
+      if (reserve && !valid)
+        throw Error("Enter an amount within the available balance.");
       if (target || reserve)
         return apiRequest("POST", root + "/plan", {
           kind: target ? "target" : "reserve",
@@ -951,7 +1001,9 @@ function Entry({
             : target
               ? "Target updated"
               : reserve
-                ? "Savings updated"
+                ? action === "release"
+                  ? "Returned to available cash"
+                  : "Added to cash reserves"
                 : "Transaction recorded",
       });
       cache.invalidateQueries();
@@ -987,12 +1039,12 @@ function Entry({
       }}
     >
       <DialogContent className="w-[calc(100%-1rem)] max-w-md max-h-[94dvh] overflow-y-auto rounded-2xl sm:rounded-2xl p-5 gap-3">
-        <DialogTitle>{modes[action]}</DialogTitle>
+        <DialogTitle>{reserve ? "Cash reserves" : modes[action]}</DialogTitle>
         <DialogDescription>
           {target
             ? dates
             : reserve
-              ? "Set aside money within your balance. This does not move funds or create an expense."
+              ? "Move money between available cash and reserves. Total cash stays the same. No bank transfer is made."
               : "USD cash · Today · FiscalStack Solutions"}
         </DialogDescription>
         <form
@@ -1011,9 +1063,49 @@ function Entry({
                   {choose("reserve")}
                   {choose("release")}
                 </div>
-                <p>
-                  Available {money(available)} · Set aside {money(d.reserved)}
-                </p>
+                <div className="rounded-xl border bg-slate-50 p-3 space-y-2">
+                  <div className="flex justify-between text-xs text-slate-600 font-medium">
+                    <span>
+                      {releasing
+                        ? "From reserves to available cash"
+                        : "From available cash to reserves"}
+                    </span>
+                  </div>
+                  <dl className="space-y-2 tabular-nums" aria-live="polite">
+                    {[
+                      ["Available cash", available, -delta],
+                      ["Cash reserves", Number(d.reserved), delta],
+                    ].map(([label, value, change]) => (
+                      <div
+                        key={label}
+                        className="flex items-center justify-between gap-1 flex-wrap"
+                      >
+                        <dt>{label}</dt>
+                        <dd className="font-bold">
+                          {valid && (
+                            <span className="font-normal text-slate-500">
+                              {money(value)} →{" "}
+                            </span>
+                          )}
+                          {money(
+                            (Math.round(Number(value) * 100) + Number(change)) /
+                              100,
+                          )}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+                {source <= 0 && (
+                  <p
+                    role="status"
+                    className="rounded-xl bg-amber-50 px-3 py-2 text-amber-900"
+                  >
+                    {releasing
+                      ? "No funds are in reserves. Choose Add to reserves to set some aside."
+                      : "No cash available. Record a receipt under Money in first."}
+                  </p>
+                )}
               </>
             )}
             {(payment || action === "other") && (
@@ -1129,6 +1221,28 @@ function Entry({
                     onChange={(e) => A(e.target.value.replace(",", "."))}
                   />
                 </label>
+                {reserve && source > 0 && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-slate-600">
+                      Maximum {money(source)}
+                    </span>
+                    <button
+                      type="button"
+                      className="min-h-10 text-fs-cobalt font-semibold"
+                      onClick={() =>
+                        A(Math.min(source, 99999999.99).toFixed(2))
+                      }
+                    >
+                      Use maximum
+                    </button>
+                  </div>
+                )}
+                {reserve && source > 0 && amount && !valid && (
+                  <p role="alert" className="text-red-600">
+                    Enter a positive amount up to {money(source)} with no more
+                    than two decimals.
+                  </p>
+                )}
                 {expense && (
                   <label>
                     Category
@@ -1191,9 +1305,13 @@ function Entry({
                     {save.error.message.slice(0, 240)}
                   </p>
                 )}
-                <button className={primary + " w-full"} type="submit">
+                <button
+                  disabled={reserve && !valid}
+                  className={primary + " w-full"}
+                  type="submit"
+                >
                   {save.isPending
-                    ? "Saving…"
+                    ? "Processing…"
                     : target
                       ? "Save target"
                       : modes[action]}

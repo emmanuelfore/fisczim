@@ -72,7 +72,7 @@ export function businessRoutes(
       } catch (e: any) {
         if (e.message === "Invalid reserve")
           return res.status(400).json({
-            message: "Check money available and the amount already set aside.",
+            message: "Check available cash and cash reserves.",
           });
         if (e instanceof z.ZodError || e.message === "Invalid date")
           return res
@@ -135,7 +135,7 @@ export function businessRoutes(
         manage(req),
       ]);
       const saved = await db.execute(
-        sql`select coalesce(sum(amount),0) saved from business_plans where company_id=${company} and kind='reserve' and starts>=${start} and starts<${end}`,
+        sql`select coalesce(sum(amount),0) saved,coalesce(sum(amount) filter(where amount>0),0) to_reserves,coalesce(-sum(amount) filter(where amount<0),0) from_reserves from business_plans where company_id=${company} and kind='reserve' and starts>=${start} and starts<${end}`,
       );
       res.json({
         today: getToday(),
@@ -201,15 +201,24 @@ export function businessRoutes(
           .max(100)
           .parse(req.query.q || "") +
         "%";
+      const direction = z
+        .enum(["all", "cash", "to", "from"])
+        .parse(req.query.direction || "all");
+      const filter = {
+        all: sql`true`,
+        cash: sql`e.kind='cash'`,
+        to: sql`e.kind='reserve' and e.amount>0`,
+        from: sql`e.kind='reserve' and e.amount<0`,
+      }[direction];
       const result = await db.execute(sql`with entries as (
   select j.id::text id, ${date} as posted_day,j.created_at stamp,j.created_by actor,j.description label,
    sum(${movement}) amount,'cash' kind,
    (select attachment_url from expenses where company_id=${company} and j.reference_type='EXPENSE' and id::text=j.reference_id::text) file
    ${posted} and ${cash} and ${date}>=${start} and ${date}<${end} group by j.id having sum(${movement})<>0
-   union all select 'S'||id,starts,created_at at time zone 'UTC',actor,case when amount>0 then 'Set aside' else 'Released' end ||' '||note,amount,'reserve',null
+   union all select 'S'||id,starts,created_at at time zone 'UTC',actor,case when amount>0 then 'To reserves' else 'From reserves' end ||case when note='' then '' else ' · '||note end,amount,'reserve',null
    from business_plans where company_id=${company} and kind='reserve' and starts>=${start} and starts<${end})
   select e.*,u.name, to_char(posted_day,'YYYY-MM-DD') as recorded from entries e left join users u on u.id=e.actor
-  where label ilike ${search} order by posted_day desc,stamp desc,e.id desc limit 21 offset ${page * 20}`);
+  where (${filter}) and label ilike ${search} order by posted_day desc,stamp desc,e.id desc limit 21 offset ${page * 20}`);
       res.json(result.rows);
     }),
   );

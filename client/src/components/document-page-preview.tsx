@@ -1,3 +1,11 @@
+import { createPortal } from "react-dom";
+import {
+  Download,
+  File,
+  MoveHorizontal,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import {
   useEffect,
   useState,
@@ -10,7 +18,12 @@ import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker&url";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { Button } from "@/components/ui/button";
 
-type Props = { fileName: string; title: string; bounded?: boolean };
+type Props = {
+  toolbar?: HTMLDivElement | null;
+  fileName: string;
+  title: string;
+  bounded?: boolean;
+};
 export function DocumentPreview({
   children,
   ...props
@@ -33,9 +46,13 @@ export function PagePreview({
   title,
   fileName,
   bounded = false,
+  toolbar,
 }: Props & { url: string | null }) {
-  const [expanded, setExpanded] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [fitPage, setFitPage] = useState(false);
+  const viewport = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    viewport.current?.scrollTo(0, 0);
+  }, [fitPage, url]);
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -48,7 +65,10 @@ export function PagePreview({
     const fit = () => {
       const top = Math.max(0, el.getBoundingClientRect().top);
       el.style.height =
-        Math.max(100, Math.floor(window.innerHeight - top - 24)) + "px";
+        Math.max(
+          fitPage ? 100 : Math.min(360, window.innerHeight * 0.65),
+          Math.floor(window.innerHeight - top - 12),
+        ) + "px";
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -59,7 +79,7 @@ export function PagePreview({
       observer.disconnect();
       window.removeEventListener("resize", fit);
     };
-  }, [bounded, ready]);
+  }, [bounded, ready, fitPage]);
   useEffect(() => {
     let stopped = false;
     let destroy: (() => void) | undefined;
@@ -121,33 +141,88 @@ export function PagePreview({
       stopped = true;
       task?.cancel();
     };
-  }, [doc, page, expanded]);
-  const sheet = (
-    <div className="flex h-full min-h-0 w-full flex-col items-center gap-2">
-      <div className="flex shrink-0 items-center gap-2">
-        {url && (
-          <Button asChild size="sm">
-            <a href={url} download={fileName}>
-              Download PDF
-            </a>
+  }, [doc, page]);
+  useLayoutEffect(() => {
+    viewport.current?.scrollTo(0, 0);
+  }, [page]);
+  const controls = (
+    <div className="flex shrink-0 items-center gap-0.5 text-slate-700">
+      {doc && doc.numPages > 1 && (
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8"
+            disabled={page === 1}
+            onClick={() => setPage((p) => p - 1)}
+            aria-label="Previous page"
+          >
+            <ChevronLeft className="h-4 w-4" />
           </Button>
+          <span className="text-xs tabular-nums" aria-live="polite">
+            {page}/{doc.numPages}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8"
+            disabled={page === doc.numPages}
+            onClick={() => setPage((p) => p + 1)}
+            aria-label="Next page"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </>
+      )}
+      <Button
+        variant="ghost"
+        size="icon"
+        type="button"
+        className="h-8 w-8"
+        aria-label={fitPage ? "Fit width" : "Fit page"}
+        title={fitPage ? "Fit width" : "Fit page"}
+        onClick={() => setFitPage((v) => !v)}
+      >
+        {fitPage ? (
+          <MoveHorizontal className="h-4 w-4" />
+        ) : (
+          <File className="h-4 w-4" />
         )}
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            if (expanded) dialog.current?.close();
-            else {
-              dialog.current?.showModal();
-              setExpanded(true);
-            }
-          }}
-        >
-          {expanded ? "Exit full screen" : "Expand"}
+      </Button>
+      {url && (
+        <Button asChild variant="ghost" size="icon" className="h-8 w-8">
+          <a
+            download={fileName}
+            href={url}
+            title="Download PDF"
+            aria-label="Download PDF"
+          >
+            <Download className="h-4 w-4" />
+          </a>
         </Button>
-      </div>
-      <div className="flex min-h-0 w-full flex-1 items-center justify-center">
+      )}
+    </div>
+  );
+  return (
+    <div
+      ref={host}
+      className="flex h-full min-h-0 w-full flex-col"
+      aria-label={title}
+    >
+      {toolbar ? (
+        createPortal(controls, toolbar)
+      ) : (
+        <div className="flex justify-end">{controls}</div>
+      )}
+      <div
+        ref={viewport}
+        tabIndex={0}
+        role="region"
+        aria-label="PDF page"
+        className="min-h-0 w-full flex-1 overflow-auto"
+      >
         {error ? (
           <p role="alert">
             Preview unavailable.{" "}
@@ -165,7 +240,10 @@ export function PagePreview({
         ) : (
           <>
             {!ready && (
-              <p role="status" className="text-sm text-slate-500">
+              <p
+                role="status"
+                className="p-4 text-center text-sm text-slate-500"
+              >
                 Preparing preview…
               </p>
             )}
@@ -174,53 +252,16 @@ export function PagePreview({
               ref={canvas}
               role="img"
               aria-label={title + " page " + page}
-              className="block h-auto max-h-full w-auto max-w-full bg-white shadow-md ring-1 ring-slate-200"
+              className={
+                fitPage
+                  ? "mx-auto block h-auto max-h-full w-auto max-w-full bg-white shadow-sm"
+                  : "mx-auto block h-auto w-full bg-white shadow-sm"
+              }
               style={{ display: ready ? "block" : "none" }}
             />
           </>
         )}
       </div>
-      {doc && doc.numPages > 1 && (
-        <div className="flex shrink-0 items-center gap-2 text-sm">
-          <Button
-            size="sm"
-            type="button"
-            variant="outline"
-            disabled={page === 1}
-            onClick={() => setPage(page - 1)}
-          >
-            Previous
-          </Button>
-          <span aria-live="polite">
-            {page} / {doc.numPages}
-          </span>
-          <Button
-            size="sm"
-            type="button"
-            variant="outline"
-            disabled={page === doc.numPages}
-            onClick={() => setPage(page + 1)}
-          >
-            Next
-          </Button>
-        </div>
-      )}
     </div>
-  );
-
-  return (
-    <>
-      <div ref={host} className="h-full min-h-0 w-full" aria-label={title}>
-        {!expanded && sheet}
-      </div>
-      <dialog
-        ref={dialog}
-        aria-label={title}
-        onClose={() => setExpanded(false)}
-        className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-slate-100 p-3 text-slate-900"
-      >
-        {expanded && sheet}
-      </dialog>
-    </>
   );
 }

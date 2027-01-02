@@ -26,6 +26,7 @@ function IssuedQuotationPdfView({
   const { taxTypes } = useTaxConfig(companyId);
   const quotationLogo = useQuotationLogo(company?.logoUrl, Boolean(company?.logoUrl));
 
+  const [previewTools, setPreviewTools] = useState<HTMLDivElement | null>(null);
   const pdfCompany = useMemo(() => {
     if (!company) return undefined;
     return {
@@ -96,7 +97,8 @@ function IssuedQuotationPdfView({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex shrink-0" ref={setPreviewTools} />
             <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={onEdit}>
               <Pencil className="w-3.5 h-3.5" />
               Edit / Convert
@@ -104,14 +106,14 @@ function IssuedQuotationPdfView({
           </div>
         </div>
 
-        <div className="order-first sm:order-last min-h-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 pt-2 shadow-sm">
+        <div className="min-h-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 shadow-sm">
           {!pdfCompany || quotationLogo.isLoading ? (
             <div className="flex h-full items-center justify-center gap-2 text-sm text-slate-600">
               <Loader2 className="w-4 h-4 animate-spin" />
               Loading quotation PDF…
             </div>
           ) : (
-            <DocumentPreview fileName={fileName} title="Quotation preview">
+            <DocumentPreview toolbar={previewTools} fileName={fileName} title="Quotation preview">
               <InvoicePDF
                 invoice={pdfInvoice}
                 company={pdfCompany}

@@ -473,6 +473,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
   const [newCustomerTin, setNewCustomerTin] = useState("");
   const [newCustomerVatNumber, setNewCustomerVatNumber] = useState("");
   const [newCustomerAddress, setNewCustomerAddress] = useState("");
+  const [previewTools, setPreviewTools] = useState<HTMLDivElement | null>(null);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const quotationLogo = useQuotationLogo(company?.logoUrl, isQuotation && isPreviewOpen);
   const [open, setOpen] = useState(false);
@@ -2937,9 +2938,10 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
       </Dialog>
 
       <Dialog open={isPreviewOpen} onOpenChange={setIsPreviewOpen}>
-        <DialogContent className="max-w-4xl h-[90vh] flex flex-col">
-          <DialogHeader>
+        <DialogContent className="sm:max-w-4xl h-[90dvh] flex flex-col">
+          <DialogHeader className="flex-row flex-wrap items-center justify-between gap-1 space-y-0 pr-6">
             <DialogTitle>{isQuotation ? "Quotation Preview" : "Document Preview"}</DialogTitle>
+            <div className="flex shrink-0" ref={setPreviewTools} />
           </DialogHeader>
           <div className="flex min-h-0 flex-1 flex-col gap-3">
             <div className="min-h-0 flex-1 overflow-hidden rounded-md border border-slate-200 bg-slate-100">
@@ -2948,7 +2950,7 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                   Preparing quotation preview…
                 </div>
               ) : previewCompany ? (
-                <DocumentPreview fileName={`${isQuotation ? "Quotation" : "Invoice"}-${documentNumber || "Draft"}.pdf`} bounded title={isQuotation ? "Quotation preview" : "Invoice preview"}>
+                <DocumentPreview toolbar={previewTools} fileName={`${isQuotation ? "Quotation" : "Invoice"}-${documentNumber || "Draft"}.pdf`} bounded title={isQuotation ? "Quotation preview" : "Invoice preview"}>
                   <InvoicePDF
                     invoice={previewInvoice}
                     company={previewCompany}

@@ -183,6 +183,7 @@ export default function InvoiceDetailsPage() {
   const [isCreatingCN, setIsCreatingCN] = useState(false);
   const [isCreatingDN, setIsCreatingDN] = useState(false);
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>("");
+  const [previewTools, setPreviewTools] = useState<HTMLDivElement | null>(null);
   const [pdfBlobUrl, setPdfBlobUrl] = useState<string | null>(null);
   const [pdfGenerating, setPdfGenerating] = useState(false);
   const autoDownloadedRef = useRef(false);
@@ -892,6 +893,7 @@ export default function InvoiceDetailsPage() {
                     </DropdownMenu>
                     </>
                   )}
+                  <div className="flex shrink-0" ref={setPreviewTools} />
                   {(isQuotation || ["issued", "paid", "fiscalized"].includes(
                     invoice.status || "",
                   )) &&
@@ -1075,7 +1077,7 @@ export default function InvoiceDetailsPage() {
               {/* Document workspace */}
               <div className="min-h-0 flex-1 overflow-hidden bg-slate-100">
                 <div className="grid h-full grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px]">
-                  <div className="min-h-0 overflow-auto px-3 py-4 sm:px-6">
+                  <div className="min-h-0 min-w-0 overflow-hidden p-2 sm:p-3">
                     {canPreview ? (
                       pdfGenerating || !pdfBlobUrl ? (
                         <div className="flex h-full min-h-64 items-center justify-center gap-2 text-slate-400">
@@ -1083,7 +1085,7 @@ export default function InvoiceDetailsPage() {
                           Generating preview...
                         </div>
                       ) : (
-                        <PagePreview fileName={`${isCreditNote ? "CreditNote" : isQuotation ? "Quotation" : "Invoice"}-${invoice.invoiceNumber}.pdf`} url={pdfBlobUrl} title="Invoice preview" />
+                        <PagePreview toolbar={previewTools} fileName={`${isCreditNote ? "CreditNote" : isQuotation ? "Quotation" : "Invoice"}-${invoice.invoiceNumber}.pdf`} url={pdfBlobUrl} title="Invoice preview" />
                       )
                     ) : (
                       <div className="flex h-full min-h-64 items-center justify-center gap-2 text-slate-400">

@@ -128,6 +128,7 @@ export function InvoicePreviewPanel({
   const createDebitNote = useCreateDebitNote();
   const { toast } = useToast();
 
+  const [previewTools, setPreviewTools] = useState<HTMLDivElement | null>(null);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showEmailDialog, setShowEmailDialog] = useState(false);
   const [isSendingEmail, setIsSendingEmail] = useState(false);
@@ -276,6 +277,7 @@ export function InvoicePreviewPanel({
           />
         </div>
         <div className="flex items-center gap-1 shrink-0">
+          <div className="flex shrink-0" ref={setPreviewTools} />
           <Button
             variant="ghost"
             size="sm"
@@ -444,7 +446,7 @@ export function InvoicePreviewPanel({
 
       <div className="flex-1 bg-slate-100 overflow-hidden">
         {canPreview ? (
-          <DocumentPreview fileName={`${isCreditNote ? "CreditNote" : "Invoice"}-${invoice.invoiceNumber}.pdf`} bounded title="Invoice preview">
+          <DocumentPreview toolbar={previewTools} fileName={`${isCreditNote ? "CreditNote" : "Invoice"}-${invoice.invoiceNumber}.pdf`} bounded title="Invoice preview">
             <InvoicePDF
               invoice={invoice}
               company={company}

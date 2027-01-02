@@ -1,3 +1,4 @@
+import { bookCompany } from "../lib/active-books.js";
 import { Router } from "express";
 import { z } from "zod";
 import { and, eq, gte, inArray, lte, ne } from "drizzle-orm";
@@ -140,7 +141,7 @@ export function createBudgetsRouter(requireAuth: any, requireCompanyAccess: any)
       .innerJoin(journalEntries, eq(ledgerEntries.journalEntryId, journalEntries.id))
       .innerJoin(accounts, eq(ledgerEntries.accountId, accounts.id))
       .where(and(
-        eq(journalEntries.companyId, companyId),
+        bookCompany(journalEntries, companyId),
         inArray(journalEntries.status, ["POSTED", "REVERSED"]),
         gte(journalEntries.entryDate, start),
         lte(journalEntries.entryDate, end),

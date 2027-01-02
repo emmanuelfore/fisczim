@@ -1,3 +1,4 @@
+import { bookCompany } from "../lib/active-books.js";
 import { paidAtCutoff } from "./settlement-cutoff.js";
 import { createHash } from "node:crypto";
 import { and, eq, inArray, sql, lte } from "drizzle-orm";
@@ -109,7 +110,7 @@ export async function allocate(companyId:number,createdBy:string,input:unknown) 
     const [source] = await tx.select({
       available:sql<string>`coalesce(sum(case when ${ledgerEntries.type}='DEBIT' then ${ledgerEntries.baseAmount} else -${ledgerEntries.baseAmount} end),0)`
     }).from(ledgerEntries).innerJoin(journalEntries,eq(ledgerEntries.journalEntryId,journalEntries.id))
-      .where(and(eq(journalEntries.companyId,companyId),eq(ledgerEntries.accountId,rule.sourceAccountId),
+      .where(and(bookCompany(journalEntries, companyId),eq(ledgerEntries.accountId,rule.sourceAccountId),
         inArray(journalEntries.status,["POSTED","REVERSED"]),lte(journalEntries.entryDate,cutoff)));
     const total = cents(body.amount);
     if (total>cents(source.available)) throw new Error("Amount exceeds the source expense balance on the posting date");
@@ -142,7 +143,7 @@ export async function groupTrial(ids:number[], asOf:unknown, adjustments?:unknow
     balance:sql<string>`sum(case when ${ledgerEntries.type}='DEBIT' then ${ledgerEntries.baseAmount} else -${ledgerEntries.baseAmount} end)`})
     .from(journalEntries).innerJoin(ledgerEntries,eq(ledgerEntries.journalEntryId,journalEntries.id))
     .innerJoin(accounts,and(eq(accounts.id,ledgerEntries.accountId),eq(accounts.companyId,journalEntries.companyId)))
-    .where(and(inArray(journalEntries.companyId,ids),inArray(journalEntries.status,["POSTED","REVERSED"]),lte(journalEntries.entryDate,cutoff)))
+    .where(and(inArray(journalEntries.companyId,ids),sql`${journalEntries.id} not in (select source_id from accounting_book_history where source='journal_entries')`,inArray(journalEntries.status,["POSTED","REVERSED"]),lte(journalEntries.entryDate,cutoff)))
     .groupBy(accounts.code,accounts.name,accounts.type).orderBy(accounts.code);
   const balances = new Map(rows.map(r=>[r.code,{...r,balance:cents(r.balance),adjustment:0}]));
   if (balances.size!==rows.length) throw new Error("Align group account names and types before consolidation");
@@ -181,7 +182,7 @@ export async function revalue(companyId:number,createdBy:string,input:unknown) {
     for(const side of ["AR","AP"]) {
       const ar=side==="AR", table=ar?invoices:supplierInvoices;
       const rows=await tx.select({id:table.id,currency:table.currency,rate:table.exchangeRate,total:ar?invoices.total:supplierInvoices.totalAmount,
-        paid:paidAtCutoff(ar?"AR":"AP",cutoff),kind:table.transactionType}).from(table).where(and(eq(table.companyId,companyId),
+        paid:paidAtCutoff(ar?"AR":"AP",cutoff),kind:table.transactionType}).from(table).where(and(ar?bookCompany(invoices,companyId):eq(table.companyId,companyId),
           lte(ar?invoices.issueDate:supplierInvoices.date,cutoff),sql`upper(${table.currency}) <> ${currency}`,
           sql`lower(${table.status}) not in ('cancelled','canceled','void','voided','pending_approval','rejected','draft','quote')`,
           ar?inArray(invoices.transactionType,["FiscalInvoice","CreditNote","OpeningBalance","DebitNote"]):undefined)).orderBy(table.id).for("update");

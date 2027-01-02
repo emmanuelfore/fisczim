@@ -1,3 +1,4 @@
+import { bookCompany } from "./lib/active-books.js";
 import { normalizeCustomFields } from "../shared/invoice-custom-fields";
 import { paidAtCutoff } from "./lib/settlement-cutoff.js";
 import { documentRate } from "./lib/document-rate.js";
@@ -1168,7 +1169,7 @@ export class DatabaseStorage implements IStorage {
       ), 0)`
     })
     .from(customers)
-    .leftJoin(invoices, eq(customers.id, invoices.customerId))
+    .leftJoin(invoices, and(eq(customers.id, invoices.customerId), bookCompany(invoices, companyId)))
     .where(
       and(
         eq(customers.companyId, companyId),
@@ -1741,7 +1742,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getInvoices(companyId: number, branchId?: number): Promise<(Invoice & { customer?: Customer })[]> {
-    const filters: any[] = [eq(invoices.companyId, companyId)];
+    const filters: any[] = [bookCompany(invoices, companyId)];
     if (branchId) {
       filters.push(or(eq(invoices.branchId, branchId), isNull(invoices.branchId)));
     }
@@ -1787,7 +1788,7 @@ export class DatabaseStorage implements IStorage {
   ): Promise<{ data: (Invoice & { customer?: Customer; latestError?: { message: string, color: string }; relatedInvoiceNumber?: string | null; linkedDocuments?: Array<{ id: number; invoiceNumber: string; transactionType: string | null }> })[]; total: number; pages: number; stats: { fiscalizedCount: number; pendingCount: number; failedCount: number; issuedCount: number; draftCount: number; openCount: number } }> {
     const offset = (page - 1) * limit;
 
-    const filters: any[] = [eq(invoices.companyId, companyId)];
+    const filters: any[] = [bookCompany(invoices, companyId)];
 
     if (branchId) {
       filters.push(or(eq(invoices.branchId, branchId), isNull(invoices.branchId)));
@@ -4012,7 +4013,7 @@ export class DatabaseStorage implements IStorage {
 
   async getReportPartnershipSales(companyId: number, startDate: Date, endDate: Date, partnerId?: number) {
     const conditions = [
-      eq(invoices.companyId, companyId),
+      bookCompany(invoices, companyId),
       gte(invoices.issueDate, startDate),
       lte(invoices.issueDate, endDate),
       ne(invoices.status, "cancelled"),
@@ -4078,7 +4079,7 @@ export class DatabaseStorage implements IStorage {
         pending: sql<string>`coalesce(sum(${sign} * ${balance} / ${rate}) filter (where lower(coalesce(${invoices.status}, '')) <> 'paid'), 0)`,
         invoicesCount: sql<number>`(count(*) filter (where ${invoices.transactionType} is distinct from 'CreditNote'))::int`,
       }).from(invoices).where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         sql`lower(coalesce(${invoices.status}, '')) not in ('cancelled', 'canceled', 'void', 'voided', 'draft', 'quote', 'pending_approval', 'rejected')`,
       )),
       db.select({ count: count(customers.id) }).from(customers).where(eq(customers.companyId, companyId)),
@@ -4098,7 +4099,7 @@ export class DatabaseStorage implements IStorage {
     const companyInvoices = await db.select({
       status: invoices.status, issueDate: invoices.issueDate, total: invoices.total,
       exchangeRate: invoices.exchangeRate, transactionType: invoices.transactionType,
-    }).from(invoices).where(and(eq(invoices.companyId, companyId), gte(invoices.issueDate, cutoff)));
+    }).from(invoices).where(and(bookCompany(invoices, companyId), gte(invoices.issueDate, cutoff)));
 
     const dailyMap = new Map<string, number>();
 
@@ -4845,7 +4846,7 @@ export class DatabaseStorage implements IStorage {
     const yearInvoices = await db.select()
       .from(invoices)
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         eq(invoices.currency, currency),
         gte(invoices.issueDate, startOfYear),
         lte(invoices.issueDate, endOfYear),
@@ -4856,7 +4857,7 @@ export class DatabaseStorage implements IStorage {
     const yearPayments = await db.select()
       .from(payments)
       .where(and(
-        eq(payments.companyId, companyId),
+        bookCompany(payments, companyId),
         eq(payments.currency, currency),
         gte(payments.paymentDate, startOfYear),
         lte(payments.paymentDate, endOfYear)
@@ -4865,7 +4866,7 @@ export class DatabaseStorage implements IStorage {
     const yearExpenses = await db.select()
       .from(expenses)
       .where(and(
-        eq(expenses.companyId, companyId),
+        bookCompany(expenses, companyId),
         eq(expenses.currency, currency),
         gte(expenses.expenseDate, startOfYear),
         lte(expenses.expenseDate, endOfYear)
@@ -4971,7 +4972,7 @@ export class DatabaseStorage implements IStorage {
       .select({ id: invoices.id, currency: invoices.currency, exchangeRate: invoices.exchangeRate, total: invoices.total, paidAmount: invoices.paidAmount, transactionType: invoices.transactionType })
       .from(invoices)
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         eq(invoices.customerId, customerId),
         inArray(invoices.status, ["issued", "fiscalized", "sent", "pending", "partial", "partially_paid", "overdue"]),
       ));
@@ -5029,7 +5030,7 @@ export class DatabaseStorage implements IStorage {
 
     currency = (currency || customer.currency || "USD").trim().toUpperCase();
     // Fetch all invoices (and CNs) for this customer
-    let userInvoicesQuery = db.select().from(invoices).where(and(eq(invoices.customerId, customerId), eq(invoices.companyId, customer.companyId)));
+    let userInvoicesQuery = db.select().from(invoices).where(and(eq(invoices.customerId, customerId), bookCompany(invoices, customer.companyId)));
     const userInvoices = await userInvoicesQuery;
 
     // Fetch all payments for these invoices OR direct customer payments (preorders / lay-bys)
@@ -5039,7 +5040,7 @@ export class DatabaseStorage implements IStorage {
     if (invoiceIds.length > 0) {
       paymentConditions.push(inArray(payments.invoiceId, invoiceIds));
     }
-    userPayments = await db.select().from(payments).where(and(eq(payments.companyId, customer.companyId), or(...paymentConditions)));
+    userPayments = await db.select().from(payments).where(and(bookCompany(payments, customer.companyId), or(...paymentConditions)));
 
     userPayments = userPayments.filter(p => p.currency.toUpperCase() === currency);
 
@@ -5191,7 +5192,7 @@ export class DatabaseStorage implements IStorage {
       .from(payments)
       .leftJoin(invoices, eq(payments.invoiceId, invoices.id))
       .leftJoin(customers, eq(invoices.customerId, customers.id))
-      .where(eq(payments.companyId, companyId))
+      .where(bookCompany(payments, companyId))
       .orderBy(desc(payments.paymentDate));
 
     // Filter by date range in JS to avoid timezone/type casting issues
@@ -5774,10 +5775,10 @@ export class DatabaseStorage implements IStorage {
     }).from(invoices)
       .leftJoin(customers, eq(invoices.customerId, customers.id))
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         sql`lower(coalesce(${invoices.status}, '')) not in ('cancelled', 'canceled', 'void', 'voided', 'pending_approval', 'rejected', 'draft', 'quote')`,
         lte(invoices.issueDate, cutoff),
-        inArray(invoices.transactionType, ['FiscalInvoice', 'OpeningBalance', 'DebitNote', 'CreditNote'])
+        inArray(invoices.transactionType, ['FiscalInvoice', ...(companyId === 18 ? ['Invoice'] : []), 'OpeningBalance', 'DebitNote', 'CreditNote'])
       ));
     
     const rateOf = await this.reportRates(companyId);
@@ -5816,7 +5817,7 @@ export class DatabaseStorage implements IStorage {
     if (!customer) throw new Error("Customer not found");
 
     const documents = await db.select().from(invoices).where(and(
-      eq(invoices.companyId, companyId), eq(invoices.customerId, customerId),
+      bookCompany(invoices, companyId), eq(invoices.customerId, customerId),
       inArray(invoices.status, ["issued", "paid", "sent", "partial", "partially_paid", "overdue", "fiscalized"])
     )).orderBy(asc(invoices.dueDate));
     const currency = (requestedCurrency || customer.currency || "USD").toUpperCase();
@@ -5825,7 +5826,7 @@ export class DatabaseStorage implements IStorage {
     const unpaidInvoices = selected.filter(d => d.transactionType !== "CreditNote" && Number(d.total) > Number(d.paidAmount));
     const pastPayments = await db.select().from(payments)
       .innerJoin(invoices, eq(payments.invoiceId, invoices.id))
-      .where(and(eq(payments.companyId, companyId), eq(invoices.companyId, companyId),
+      .where(and(bookCompany(payments, companyId), bookCompany(invoices, companyId),
         eq(invoices.customerId, customerId), eq(payments.currency, currency)))
       .orderBy(desc(payments.paymentDate));
     const totalSales = this.roundMoney(selected.reduce((sum, inv) =>
@@ -5875,7 +5876,7 @@ export class DatabaseStorage implements IStorage {
     const cogsCode = await this.getSystemAccountCode(companyId, "cogsAccountCode");
 
     const conditions = [
-      eq(journalEntries.companyId, companyId),
+      bookCompany(journalEntries, companyId),
       inArray(journalEntries.status, ["POSTED", "REVERSED"]),
     ];
     if (startDate) conditions.push(gte(journalEntries.entryDate, startDate));
@@ -6122,7 +6123,7 @@ export class DatabaseStorage implements IStorage {
       .innerJoin(journalEntries, eq(ledgerEntries.journalEntryId, journalEntries.id))
       .innerJoin(accounts, eq(ledgerEntries.accountId, accounts.id))
       .where(and(
-        eq(journalEntries.companyId, companyId),
+        bookCompany(journalEntries, companyId),
         inArray(journalEntries.status, ["POSTED", "REVERSED"]),
         eq(accounts.code, currentYearEarningsCode),
         lte(journalEntries.entryDate, cutoffDate)
@@ -6165,7 +6166,7 @@ export class DatabaseStorage implements IStorage {
       .innerJoin(journalEntries, eq(ledgerEntries.journalEntryId, journalEntries.id))
       .innerJoin(accounts, eq(ledgerEntries.accountId, accounts.id))
       .where(and(
-        eq(journalEntries.companyId, companyId),
+        bookCompany(journalEntries, companyId),
         inArray(journalEntries.status, ["POSTED", "REVERSED"]),
         lte(journalEntries.entryDate, cutoffDate),
         inArray(accounts.type, ['REVENUE', 'EXPENSE'])
@@ -6278,7 +6279,7 @@ export class DatabaseStorage implements IStorage {
     .from(ledgerEntries)
     .innerJoin(journalEntries, eq(ledgerEntries.journalEntryId, journalEntries.id))
     .where(and(
-      eq(journalEntries.companyId, companyId),
+      bookCompany(journalEntries, companyId),
       eq(journalEntries.status, "POSTED"),
       eq(ledgerEntries.accountId, accountId),
       eq(ledgerEntries.isReconciled, false)
@@ -6316,7 +6317,7 @@ export class DatabaseStorage implements IStorage {
         })
         .from(ledgerEntries)
         .innerJoin(journalEntries, eq(ledgerEntries.journalEntryId, journalEntries.id))
-        .where(and(eq(ledgerEntries.id, ledgerEntryId), eq(journalEntries.companyId, companyId)))
+        .where(and(eq(ledgerEntries.id, ledgerEntryId), bookCompany(journalEntries, companyId)))
         .limit(1);
       const ledgerEntry = entries[0];
       if (!ledgerEntry) throw new Error("Ledger entry not found for this company");
@@ -6357,7 +6358,7 @@ export class DatabaseStorage implements IStorage {
         .where(and(
           eq(ledgerEntries.journalEntryId, journalEntries.id),
           eq(ledgerEntries.id, ledgerEntryId),
-          eq(journalEntries.companyId, companyId),
+          bookCompany(journalEntries, companyId),
           eq(ledgerEntries.isReconciled, false),
         ))
         .returning({ id: ledgerEntries.id });
@@ -6394,7 +6395,7 @@ export class DatabaseStorage implements IStorage {
         .from(ledgerEntries)
         .innerJoin(journalEntries, eq(ledgerEntries.journalEntryId, journalEntries.id))
         .where(and(
-          eq(journalEntries.companyId, statement.companyId),
+          bookCompany(journalEntries, statement.companyId),
           eq(journalEntries.status, "POSTED"),
           eq(ledgerEntries.accountId, statement.accountId),
           eq(ledgerEntries.currency, statement.currency),
@@ -6641,7 +6642,7 @@ export class DatabaseStorage implements IStorage {
       })
       .from(invoices)
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         gte(invoices.issueDate, startDate),
         lte(invoices.issueDate, endDate),
         ne(invoices.status, 'cancelled'),
@@ -6654,7 +6655,7 @@ export class DatabaseStorage implements IStorage {
       })
       .from(invoices)
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         eq(invoices.status, 'pending'),
         gte(invoices.issueDate, startDate),
         lte(invoices.issueDate, endDate)
@@ -6687,7 +6688,7 @@ export class DatabaseStorage implements IStorage {
       })
       .from(invoices)
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         ...(branchId ? [eq(invoices.branchId, branchId)] : []),
         gte(invoices.issueDate, startDate),
         lte(invoices.issueDate, endDate),
@@ -6730,7 +6731,7 @@ export class DatabaseStorage implements IStorage {
       })
       .from(invoices)
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         ...(branchId ? [eq(invoices.branchId, branchId)] : []),
         gte(invoices.issueDate, startDate),
         lte(invoices.issueDate, endDate),
@@ -6764,7 +6765,7 @@ export class DatabaseStorage implements IStorage {
 
   async getSalesReport(companyId: number, startDate: Date, endDate: Date, cashierId?: string, ownerGroup?: string): Promise<any[]> {
     const filters = [
-      eq(invoices.companyId, companyId),
+      bookCompany(invoices, companyId),
       gte(invoices.issueDate, startDate),
       lte(invoices.issueDate, endDate),
       ne(invoices.status, 'cancelled'),
@@ -6891,7 +6892,7 @@ export class DatabaseStorage implements IStorage {
       .innerJoin(invoices, eq(invoiceItems.invoiceId, invoices.id))
       .innerJoin(products, eq(invoiceItems.productId, products.id))
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         gte(invoices.issueDate, startDate),
         lte(invoices.issueDate, endDate),
         ne(invoices.status, 'cancelled'),
@@ -6935,7 +6936,7 @@ export class DatabaseStorage implements IStorage {
       .from(invoices)
       .leftJoin(users, eq(invoices.createdBy, users.id))
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         gte(invoices.issueDate, startDate),
         lte(invoices.issueDate, endDate),
         ne(invoices.status, 'cancelled'),
@@ -7015,7 +7016,7 @@ export class DatabaseStorage implements IStorage {
 
   async getProductPerformance(companyId: number, startDate: Date, endDate: Date, isPosOnly?: boolean): Promise<{ productId: number; productName: string; quantity: number; revenue: number }[]> {
     const conditions = [
-      eq(invoices.companyId, companyId),
+      bookCompany(invoices, companyId),
       gte(invoices.issueDate, startDate),
       lte(invoices.issueDate, endDate),
       ne(invoices.status, 'cancelled'),
@@ -7060,7 +7061,7 @@ export class DatabaseStorage implements IStorage {
     ownerGroup?: string
   ): Promise<any[]> {
     const conditions = [
-      eq(invoices.companyId, companyId),
+      bookCompany(invoices, companyId),
       eq(invoices.isPos, true),
       ne(invoices.status, "draft"), // open table tickets are not sales yet
       gte(invoices.issueDate, startDate),
@@ -7847,7 +7848,7 @@ export class DatabaseStorage implements IStorage {
 
   // Expenses
   async getExpenses(companyId: number): Promise<Expense[]> {
-    return await db.select().from(expenses).where(eq(expenses.companyId, companyId)).orderBy(desc(expenses.expenseDate));
+    return await db.select().from(expenses).where(bookCompany(expenses, companyId)).orderBy(desc(expenses.expenseDate));
   }
 
   async createExpense(data: InsertExpense & { companyId: number }, actor?: string): Promise<Expense> {
@@ -8226,7 +8227,7 @@ export class DatabaseStorage implements IStorage {
   async getFinancialSummary(companyId: number, dateFrom?: Date, dateTo?: Date, cashierId?: string, drillDown?: boolean) {
     // 1. Revenue (VAT-exclusive net sales: Invoices minus Credit Notes, converted to base currency)
     const invoiceFilters: any[] = [
-      eq(invoices.companyId, companyId),
+      bookCompany(invoices, companyId),
       sql`lower(${invoices.status}) not in ('cancelled', 'void', 'draft', 'quote')`,
     ];
     if (dateFrom) invoiceFilters.push(gte(invoices.issueDate, dateFrom));
@@ -8288,7 +8289,7 @@ export class DatabaseStorage implements IStorage {
     const cogs = this.roundMoney(salesTransactions.reduce((acc, curr) => acc + Number(curr.totalCost || 0), 0));
 
     // 3. Expenses
-    const expenseFilters = [eq(expenses.companyId, companyId)];
+    const expenseFilters = [bookCompany(expenses, companyId)];
     if (dateFrom) expenseFilters.push(gte(expenses.expenseDate, dateFrom));
     if (dateTo) expenseFilters.push(lte(expenses.expenseDate, throughEndOfDay(dateTo)));
 
@@ -8362,7 +8363,7 @@ export class DatabaseStorage implements IStorage {
       .from(invoices)
       .leftJoin(customers, eq(invoices.customerId, customers.id))
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         sql`lower(${invoices.status}) not in ('cancelled', 'void', 'draft', 'quote')`,
         ...(branchId ? [eq(invoices.branchId, branchId)] : []),
         gte(invoices.issueDate, start),
@@ -8401,7 +8402,7 @@ export class DatabaseStorage implements IStorage {
       .from(invoices)
       .leftJoin(customers, eq(invoices.customerId, customers.id))
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         sql`lower(${invoices.status}) not in ('cancelled', 'void', 'draft', 'quote')`,
         ...(branchId ? [eq(invoices.branchId, branchId)] : []),
         gte(invoices.issueDate, start),
@@ -8435,7 +8436,7 @@ export class DatabaseStorage implements IStorage {
       .from(invoiceItems)
       .innerJoin(invoices, eq(invoiceItems.invoiceId, invoices.id))
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         sql`lower(${invoices.status}) not in ('cancelled', 'void', 'draft', 'quote')`,
         ...(branchId ? [eq(invoices.branchId, branchId)] : []),
         gte(invoices.issueDate, start),
@@ -8471,7 +8472,7 @@ export class DatabaseStorage implements IStorage {
       .from(invoices)
       .leftJoin(customers, and(eq(invoices.customerId, customers.id), eq(customers.companyId, companyId)))
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         sql`lower(coalesce(${invoices.status}, '')) not in ('draft', 'quote', 'cancelled', 'void', 'voided', 'canceled', 'rejected', 'pending_approval')`,
         ...(branchId ? [eq(invoices.branchId, branchId)] : []),
         gte(invoices.issueDate, start),
@@ -8515,7 +8516,7 @@ export class DatabaseStorage implements IStorage {
       .from(invoices)
       .leftJoin(customers, and(eq(invoices.customerId, customers.id), eq(customers.companyId, companyId)))
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         ...(branchId ? [eq(invoices.branchId, branchId)] : []),
         gte(invoices.issueDate, start),
         lte(invoices.issueDate, end)
@@ -8548,7 +8549,7 @@ export class DatabaseStorage implements IStorage {
       .from(invoices)
       .leftJoin(customers, and(eq(invoices.customerId, customers.id), eq(customers.companyId, companyId)))
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         sql`lower(coalesce(${invoices.status}, '')) not in ('draft', 'quote', 'cancelled', 'void', 'voided', 'canceled', 'rejected', 'pending_approval')`,
         ...(branchId ? [eq(invoices.branchId, branchId)] : []),
         gte(invoices.issueDate, start),
@@ -8584,7 +8585,7 @@ export class DatabaseStorage implements IStorage {
       .from(invoices)
       .leftJoin(customers, and(eq(invoices.customerId, customers.id), eq(customers.companyId, companyId)))
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         sql`lower(coalesce(${invoices.status}, '')) not in ('draft', 'quote', 'cancelled', 'void', 'voided', 'canceled', 'rejected', 'pending_approval')`,
         ...(branchId ? [eq(invoices.branchId, branchId)] : []),
         gte(invoices.issueDate, start),
@@ -8617,7 +8618,7 @@ export class DatabaseStorage implements IStorage {
       .from(invoices)
       .leftJoin(customers, and(eq(invoices.customerId, customers.id), eq(customers.companyId, companyId)))
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         sql`lower(coalesce(${invoices.status}, '')) not in ('draft', 'quote', 'cancelled', 'void', 'voided', 'canceled', 'rejected', 'pending_approval')`,
         ...(branchId ? [eq(invoices.branchId, branchId)] : []),
         gte(invoices.issueDate, start),
@@ -8655,7 +8656,7 @@ export class DatabaseStorage implements IStorage {
       .leftJoin(invoices, eq(payments.invoiceId, invoices.id))
       .leftJoin(customers, eq(invoices.customerId, customers.id))
       .where(and(
-        eq(payments.companyId, companyId),
+        bookCompany(payments, companyId),
         ...(branchId ? [eq(payments.branchId, branchId)] : []),
         gte(payments.paymentDate, start),
         lte(payments.paymentDate, end)
@@ -8686,7 +8687,7 @@ export class DatabaseStorage implements IStorage {
       .leftJoin(customers, eq(invoices.customerId, customers.id))
       .innerJoin(invoiceItems, eq(invoiceItems.invoiceId, invoices.id))
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         ...(branchId ? [eq(invoices.branchId, branchId)] : []),
         gte(invoices.issueDate, start),
         lte(invoices.issueDate, end),
@@ -8728,7 +8729,7 @@ export class DatabaseStorage implements IStorage {
       .from(expenses)
       .leftJoin(suppliers, eq(expenses.supplierId, suppliers.id))
       .where(and(
-        eq(expenses.companyId, companyId),
+        bookCompany(expenses, companyId),
         ...(branchId ? [eq(expenses.branchId, branchId)] : []),
         gte(expenses.expenseDate, start),
         lte(expenses.expenseDate, end)
@@ -8752,7 +8753,7 @@ export class DatabaseStorage implements IStorage {
       .select()
       .from(expenses)
       .where(and(
-        eq(expenses.companyId, companyId),
+        bookCompany(expenses, companyId),
         ...(branchId ? [eq(expenses.branchId, branchId)] : []),
         gte(expenses.expenseDate, start),
         lte(expenses.expenseDate, end)
@@ -8879,7 +8880,7 @@ export class DatabaseStorage implements IStorage {
     const periodInvoices = await db.select()
       .from(invoices)
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         ...(branchId ? [eq(invoices.branchId, branchId)] : []),
         gte(invoices.issueDate, startDate),
         lte(invoices.issueDate, endDate),
@@ -9292,7 +9293,7 @@ export class DatabaseStorage implements IStorage {
       .leftJoin(products, eq(invoiceItems.productId, products.id))
       .leftJoin(users, eq(invoices.createdBy, users.id))
       .where(and(
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         gte(invoices.issueDate, start),
         lte(invoices.issueDate, end),
         ne(invoices.transactionType, "CreditNote"),
@@ -10072,7 +10073,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getJournalEntries(companyId: number, dateFrom?: Date, dateTo?: Date, branchId?: number): Promise<any[]> {
-    const filters: any[] = [eq(journalEntries.companyId, companyId)];
+    const filters: any[] = [bookCompany(journalEntries, companyId)];
     if (dateFrom) filters.push(gte(journalEntries.entryDate, dateFrom));
     if (dateTo) filters.push(lte(journalEntries.entryDate, throughEndOfDay(dateTo)));
     if (branchId) {
@@ -10351,7 +10352,7 @@ export class DatabaseStorage implements IStorage {
   async getLedgerEntries(companyId: number, accountId?: number, dateFrom?: Date, dateTo?: Date, branchId?: number, costCenterId?: number, scope?: "cashbook" | "credit-sales"): Promise<any[]> {
     const filters: any[] = [
       eq(accounts.companyId, companyId),
-      eq(journalEntries.companyId, companyId),
+      bookCompany(journalEntries, companyId),
       inArray(journalEntries.status, ["POSTED", "REVERSED"]),
     ];
     if (branchId) {
@@ -10399,7 +10400,7 @@ export class DatabaseStorage implements IStorage {
   async getTrialBalance(companyId: number, date?: Date, branchId?: number, costCenterId?: number): Promise<any[]> {
     const filters: any[] = [eq(accounts.companyId, companyId)];
     const entriesFilters: any[] = [
-      eq(journalEntries.companyId, companyId),
+      bookCompany(journalEntries, companyId),
       inArray(journalEntries.status, ["POSTED", "REVERSED"]),
     ];
     if (branchId) {

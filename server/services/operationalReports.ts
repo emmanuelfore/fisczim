@@ -1,3 +1,4 @@
+import { bookCompany } from "../lib/active-books.js";
 import { db } from "../db.js";
 import {
   invoices,
@@ -159,7 +160,7 @@ async function loadOperationalData(companyId: number, start: Date, end: Date) {
         .from(invoices)
         .where(
           and(
-            eq(invoices.companyId, companyId),
+            bookCompany(invoices, companyId),
             gte(invoices.issueDate, rangeStart),
             lte(invoices.issueDate, rangeEnd),
             ne(invoices.status, "draft"),
@@ -171,7 +172,7 @@ async function loadOperationalData(companyId: number, start: Date, end: Date) {
         .from(payments)
         .where(
           and(
-            eq(payments.companyId, companyId),
+            bookCompany(payments, companyId),
             gte(payments.paymentDate, rangeStart),
             lte(payments.paymentDate, rangeEnd),
           ),
@@ -181,7 +182,7 @@ async function loadOperationalData(companyId: number, start: Date, end: Date) {
         .from(expenses)
         .where(
           and(
-            eq(expenses.companyId, companyId),
+            bookCompany(expenses, companyId),
             gte(expenses.expenseDate, rangeStart),
             lte(expenses.expenseDate, rangeEnd),
           ),
@@ -240,7 +241,7 @@ async function loadOperationalData(companyId: number, start: Date, end: Date) {
         .leftJoin(products, eq(invoiceItems.productId, products.id))
         .where(
           and(
-            eq(invoices.companyId, companyId),
+            bookCompany(invoices, companyId),
             gte(invoices.issueDate, rangeStart),
             lte(invoices.issueDate, rangeEnd),
             ne(invoices.transactionType, "CreditNote"),

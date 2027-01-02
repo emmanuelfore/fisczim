@@ -21,18 +21,15 @@ const getToday = () =>
     new Date(),
   );
 const cash = sql`a.code in ('1000','1001')`;
-// FiscalStack Solutions excluded the 2 Jan 2027 expense #103 from this tracker only.
-const excludedJournal = 74893;
 const posted = sql`from journal_entries j join ledger_entries l on j.id=l.journal_entry_id
  join accounts a on a.id=l.account_id and a.company_id=j.company_id
  where j.company_id=${company} and j.status='POSTED' and l.currency='USD'
- and j.id <> ${excludedJournal} and j.reversal_of_journal_entry_id is distinct from ${excludedJournal}`;
+ and j.id not in (select source_id from accounting_book_history where company_id=${company} and source='journal_entries')`;
 const date = sql`(j.entry_date at time zone 'UTC' at time zone 'Africa/Harare')::date`;
 const movement = sql`case when l.type='DEBIT' then l.amount else -l.amount end`;
 // First day of the internal cash tracker. Historical GL reports retain all postings.
 const trackerStart = "2027-01-01";
-const balance =
-  () => sql`select coalesce(sum(${movement}),0) total ${posted}
+const balance = () => sql`select coalesce(sum(${movement}),0) total ${posted}
    and ${cash} and ${date}>=${trackerStart} and ${date}<=${getToday()}`;
 const savings = sql`select coalesce(sum(amount),0) total from business_plans where company_id=${company} and kind='reserve' and starts>=${trackerStart}`;
 function bounds(period: (typeof periods)[number], on: string) {
@@ -74,23 +71,18 @@ export function businessRoutes(
         await fn(req, res);
       } catch (e: any) {
         if (e.message === "Invalid reserve")
-          return res
-            .status(400)
-            .json({
-              message:
-                "Check money available and the amount already set aside.",
-            });
+          return res.status(400).json({
+            message: "Check money available and the amount already set aside.",
+          });
         if (e instanceof z.ZodError || e.message === "Invalid date")
           return res
             .status(400)
             .json({ message: "Check the date, amount and required fields." });
         console.error("Business workspace", e.code || e.cause?.code || e.name);
-        res
-          .status(500)
-          .json({
-            message:
-              "Unable to complete this request. Refresh and check the activity before retrying.",
-          });
+        res.status(500).json({
+          message:
+            "Unable to complete this request. Refresh and check the activity before retrying.",
+        });
       }
     };
   const manage = (req: any) =>
@@ -137,7 +129,7 @@ export function businessRoutes(
         db.execute(
           sql`${due} select count(*) n,coalesce(sum(due),0) due from outstanding where due>0 and issue_date>=${trackerStart}`,
         ),
-        db.execute(sql`select count(*) customers from (select customer_id,min(issue_date)::date first_sale from invoices where company_id=${company}
+        db.execute(sql`select count(*) customers from (select customer_id,min(issue_date)::date first_sale from invoices where company_id=${company} and id not in (select source_id from accounting_book_history where company_id=${company} and source='invoices')
       and currency='USD' and transaction_type in ('Invoice','FiscalInvoice') and status in ('issued','paid','partially_paid','partial','overdue') and customer_id is not null group by customer_id) c
       where first_sale>=${start} and first_sale<${end}`),
         manage(req),
@@ -168,7 +160,7 @@ export function businessRoutes(
 
   const due = sql`with outstanding as (select i.id,i.issue_date,i.invoice_number,coalesce(c.name,i.customer_name,'') customer,
  i.total-i.paid_amount-coalesce((select sum(abs(n.total)) from invoices n where n.company_id=i.company_id and n.related_invoice_id=i.id and n.transaction_type='CreditNote' and n.status in ('issued','paid')),0) due
- from invoices i left join customers c on c.id=i.customer_id and c.company_id=i.company_id where i.company_id=${company} and i.currency='USD' and i.transaction_type in ('FiscalInvoice','Invoice') and i.status in ('issued','partially_paid','partial','overdue'))`;
+ from invoices i left join customers c on c.id=i.customer_id and c.company_id=i.company_id where i.company_id=${company} and i.id not in (select source_id from accounting_book_history where company_id=${company} and source='invoices') and i.currency='USD' and i.transaction_type in ('FiscalInvoice','Invoice') and i.status in ('issued','partially_paid','partial','overdue'))`;
   router.get(
     "/invoices",
     wrap(async (req, res) => {
@@ -232,7 +224,7 @@ export function businessRoutes(
         (
           await db.execute(sql`with sales as (
    select i.id,case when i.transaction_type='CreditNote' then -1 else 1 end sign,i.total,u.name
-   from invoices i left join users u on i.created_by=u.id where i.company_id=${company} and i.currency='USD' and i.transaction_type in ('Invoice','FiscalInvoice','CreditNote')
+   from invoices i left join users u on i.created_by=u.id where i.company_id=${company} and i.id not in (select source_id from accounting_book_history where company_id=${company} and source='invoices') and i.currency='USD' and i.transaction_type in ('Invoice','FiscalInvoice','CreditNote')
    and i.status in ('issued','paid','partially_paid','partial','overdue') and i.issue_date>=${start} and i.issue_date<${end})
    select 'Invoice creator' as type,coalesce(name,'Unassigned') as name,sum(sign*abs(total)) amount from sales group by 2
    union all select 'Invoice lines',coalesce(t.description,'Other'),sum(s.sign*abs(t.line_total)) from sales s join invoice_items t on t.invoice_id=s.id group by 2 order by 3 desc`)
@@ -341,6 +333,52 @@ export function businessRoutes(
         .attachment("receipt." + String(row.mime).split("/")[1])
         .type(String(row.mime))
         .send(row.data);
+    }),
+  );
+  router.get(
+    "/history",
+    wrap(async (req, res) => {
+      if (
+        !(await manage(req)) ||
+        !(await access(req, res, company, "accounting.view"))
+      ) {
+        if (!res.headersSent) res.sendStatus(403);
+        return;
+      }
+      const view = z
+        .enum([
+          "invoices",
+          "journal_entries",
+          "payments",
+          "expenses",
+          "balances",
+        ])
+        .parse(req.query.view);
+      const page = z.coerce
+        .number()
+        .int()
+        .min(0)
+        .max(100000)
+        .parse(req.query.page || 0);
+      const q =
+        "%" +
+        z
+          .string()
+          .max(100)
+          .parse(req.query.q || "") +
+        "%";
+      const source = view === "balances" ? "journal_entries" : view;
+      const select = {
+        invoices: sql`select i.id,i.invoice_number label, i.issue_date dt,i.currency,i.total amount, concat_ws(' · ',i.transaction_type,i.status,case when i.synced_with_fdms then 'FDMS synced' end) detail from invoices i join history h on i.id=h.source_id and i.company_id=h.company_id`,
+        journal_entries: sql`select j.id,j.description label,j.entry_date dt,j.base_currency currency, (select sum(coalesce(base_amount,amount)) from ledger_entries where journal_entry_id=j.id and type='DEBIT') amount, concat_ws(' · ',j.reference_type,j.reference_id,j.status) detail from journal_entries j join history h on j.id=h.source_id and j.company_id=h.company_id`,
+        payments: sql`select p.id,coalesce(nullif(p.reference,''),'Payment #'||p.id) label,p.payment_date dt,p.currency,p.amount,p.payment_method detail from payments p join history h on p.id=h.source_id and p.company_id=h.company_id`,
+        expenses: sql`select e.id,e.description label,e.expense_date dt,e.currency,e.amount,e.category detail from expenses e join history h on e.id=h.source_id and e.company_id=h.company_id`,
+        balances: sql`select a.id,a.code||' · '||a.name label,null::timestamp dt,'USD' currency,sum(case when l.type='DEBIT' then 1 else -1 end * coalesce(l.base_amount,l.amount)) amount,'Debit less credit' detail from history h join journal_entries j on j.id=h.source_id and j.company_id=h.company_id join ledger_entries l on l.journal_entry_id=j.id join accounts a on l.account_id=a.id and a.company_id=h.company_id where j.status in ('POSTED','REVERSED') group by a.id`,
+      }[view];
+      const rows = await db.execute(
+        sql`with history as (select * from accounting_book_history where company_id=${company} and source=${source}),records as (${select}) select * from records where concat_ws(' ',id,label,detail) ilike ${q} order by dt desc,id desc limit 21 offset ${page * 20}`,
+      );
+      res.json(rows.rows);
     }),
   );
   return router;

@@ -1,3 +1,4 @@
+import { bookCompany } from "./lib/active-books.js";
 import { businessRoutes } from "./routes/business.js";
 import { isNotVatRegistered } from "./lib/vat-status.js";
 import * as accountingOps from "./lib/accounting-operations.js";
@@ -16190,7 +16191,7 @@ export async function registerRoutes(
           .from(payments)
           .leftJoin(invoices, eq(payments.invoiceId, invoices.id))
           .where(and(
-            eq(payments.companyId, companyId),
+            bookCompany(payments, companyId),
             or(eq(payments.customerId, customerId), eq(invoices.customerId, customerId)),
           )),
         db.select({ total: sql<number>`coalesce(sum(${paymentAllocations.amount}), 0)` })
@@ -16291,7 +16292,7 @@ export async function registerRoutes(
         .from(invoices)
         .leftJoin(users, eq(invoices.createdBy, users.id))
         .where(and(
-          eq(invoices.companyId, companyId),
+          bookCompany(invoices, companyId),
           eq(invoices.isPos, true),
           notInArray(invoices.status, ['cancelled', 'draft'])
         ));
@@ -17828,7 +17829,7 @@ export async function registerRoutes(
         branchScope ? inArray(column, branchScope) : undefined;
 
       const invoiceFilters: any[] = [
-        eq(invoices.companyId, companyId),
+        bookCompany(invoices, companyId),
         gte(invoices.issueDate, startDate),
         lte(invoices.issueDate, endDate),
         inArray(invoices.status, ["issued", "paid", "fiscalized"]),
@@ -17851,7 +17852,7 @@ export async function registerRoutes(
       });
 
       const paymentFilters: any[] = [
-        eq(payments.companyId, companyId),
+        bookCompany(payments, companyId),
         gte(payments.paymentDate, startDate),
         lte(payments.paymentDate, endDate),
       ];
@@ -17872,7 +17873,7 @@ export async function registerRoutes(
       });
 
       const expenseFilters: any[] = [
-        eq(expenses.companyId, companyId),
+        bookCompany(expenses, companyId),
         gte(expenses.expenseDate, startDate),
         lte(expenses.expenseDate, endDate),
       ];
@@ -18935,7 +18936,7 @@ export async function registerRoutes(
       let tb: any[];
       if (branchId) {
         const tbFilters: any[] = [
-          eq(journalEntries.companyId, companyId),
+          bookCompany(journalEntries, companyId),
           inArray(journalEntries.status, ["POSTED", "REVERSED"]),
           or(eq(ledgerEntries.branchId, branchId), eq(journalEntries.branchId, branchId)),
           lte(journalEntries.entryDate, throughEndOfDay(asOfDate)),
@@ -19109,7 +19110,7 @@ export async function registerRoutes(
       })
         .from(payments)
         .leftJoin(paymentAllocations, and(eq(paymentAllocations.paymentId, payments.id), isNull(paymentAllocations.reversedAt)))
-        .where(eq(payments.companyId, companyId))
+        .where(bookCompany(payments, companyId))
         .groupBy(payments.id, payments.amount);
 
       const unallocatedSupplierPayments = await db.select({
@@ -19589,7 +19590,7 @@ export async function registerRoutes(
       const costCenterId = await getCostCenterId(req, companyId);
 
       const filters: any[] = [
-        eq(journalEntries.companyId, companyId),
+        bookCompany(journalEntries, companyId),
         inArray(journalEntries.status, ["POSTED", "REVERSED"]),
         // Exclude automated year-end P&L closing sweeps so closed fiscal years show real P&L performance.
         sql`NOT (coalesce(${journalEntries.referenceType}, '') = 'SYSTEM' AND coalesce(${journalEntries.referenceId}, '') = 'YEC-SWEEP')`,
@@ -19712,7 +19713,7 @@ export async function registerRoutes(
 
       // Build filters for journal entries in the period
       const jeFilters: any[] = [
-        eq(journalEntries.companyId, companyId),
+        bookCompany(journalEntries, companyId),
         inArray(journalEntries.status, ["POSTED", "REVERSED"]),
       ];
       if (startDate) jeFilters.push(gte(journalEntries.entryDate, startDate));
@@ -20224,7 +20225,7 @@ export async function registerRoutes(
       const [priorSweep] = await db.select({ id: journalEntries.id })
         .from(journalEntries)
         .where(and(
-          eq(journalEntries.companyId, companyId),
+          bookCompany(journalEntries, companyId),
           eq(journalEntries.referenceType, "SYSTEM"),
           eq(journalEntries.referenceId, "YEC-SWEEP"),
           eq(journalEntries.entryDate, asOfDate),

@@ -1,7 +1,7 @@
+import { DocumentPreview } from "@/components/document-page-preview";
 import { useState, useMemo } from "react";
 import { useRoute, Link } from "wouter";
-import { PDFDownloadLink, PDFViewer } from "@react-pdf/renderer";
-import { ArrowLeft, Download, Loader2, Pencil } from "lucide-react";
+import { ArrowLeft, Loader2, Pencil } from "lucide-react";
 import CreateInvoicePage from "./create-invoice";
 import { Layout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
@@ -73,7 +73,7 @@ function IssuedQuotationPdfView({
 
   return (
     <Layout>
-      <div className="flex flex-col gap-4 h-[calc(100vh-110px)] min-h-[680px]">
+      <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div className="flex items-center gap-3 min-w-0">
             <Button asChild variant="ghost" size="sm" className="h-9 px-2.5 text-slate-600">
@@ -101,48 +101,24 @@ function IssuedQuotationPdfView({
               <Pencil className="w-3.5 h-3.5" />
               Edit / Convert
             </Button>
-            {pdfCompany && !quotationLogo.isLoading && (
-              <PDFDownloadLink
-                document={
-                  <InvoicePDF
-                    invoice={pdfInvoice}
-                    company={pdfCompany}
-                    customer={quotation.customer}
-                    taxTypes={taxTypes.data}
-                  />
-                }
-                fileName={fileName}
-              >
-                {({ loading }) => (
-                  <Button size="sm" className="h-9 gap-1.5" disabled={loading}>
-                    {loading ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5" />
-                    )}
-                    {loading ? "Generating..." : "Download PDF"}
-                  </Button>
-                )}
-              </PDFDownloadLink>
-            )}
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 shadow-sm">
+        <div className="order-first sm:order-last min-h-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 pt-2 shadow-sm">
           {!pdfCompany || quotationLogo.isLoading ? (
             <div className="flex h-full items-center justify-center gap-2 text-sm text-slate-600">
               <Loader2 className="w-4 h-4 animate-spin" />
               Loading quotation PDF…
             </div>
           ) : (
-            <PDFViewer width="100%" height="100%" showToolbar={true}>
+            <DocumentPreview fileName={fileName} title="Quotation preview">
               <InvoicePDF
                 invoice={pdfInvoice}
                 company={pdfCompany}
                 customer={quotation.customer}
                 taxTypes={taxTypes.data}
               />
-            </PDFViewer>
+            </DocumentPreview>
           )}
         </div>
       </div>

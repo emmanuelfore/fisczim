@@ -113,6 +113,7 @@
     "paynow": "^2.2.2",
     "pdf-lib": "^1.17.1",
     "pdf-to-printer": "^5.6.1",
+    "pdfjs-dist": "5.4.624",
     "pg": "^8.16.3",
     "postcss": "^8.4.47",
     "puppeteer-core": "^24.37.3",

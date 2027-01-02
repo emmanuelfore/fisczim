@@ -1,3 +1,4 @@
+import { PagePreview } from "@/components/document-page-preview";
 import { BankingSettings } from "@/components/settings/banking-settings";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
@@ -468,24 +469,9 @@ export default function InvoiceTemplateDesignerPage() {
 
         </aside>
 
-        <main className="w-full min-w-0 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:sticky lg:top-4 lg:flex-1">
-          <div className="max-h-[85dvh] overflow-y-auto rounded-lg" tabIndex={0} aria-label="Scroll invoice preview">
-            {/* Match the viewport to the A4 paper even in viewers that ignore FitH. */}
-            <div className="aspect-[210/297] w-full">
-              {previewLoading || !previewUrl ? (
-                <div className="flex h-full items-center justify-center gap-2 text-slate-500">
-                  <Loader2 className="h-5 w-5 animate-spin" /> Rendering exact PDF preview...
-                </div>
-              ) : (
-                <iframe
-                  src={`${previewUrl}#toolbar=0&navpanes=0&view=FitH`}
-                  title="Invoice template PDF preview"
-                  className="block h-full w-full border-0 bg-white"
-                />
-              )}
-            </div>
-          </div>
-        </main>
+        <div className="order-first w-full min-w-0 lg:sticky lg:top-4 lg:order-last lg:flex-1">
+          <PagePreview fileName="Invoice-template-sample.pdf" url={previewLoading ? null : previewUrl} title="Invoice template preview" />
+        </div>
       </div>
         </TabsContent>
       </Tabs>

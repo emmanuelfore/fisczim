@@ -1,3 +1,4 @@
+import { DocumentPreview } from "@/components/document-page-preview";
 import {BillingDates,BillingPageActions,BillingPagination,QuickChip,StatCard} from "@/components/billing-list";
 import { Layout } from "@/components/layout";
 import { cn } from "@/lib/utils";
@@ -93,7 +94,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useAuth } from "@/hooks/use-auth";
-import { PDFDownloadLink, PDFViewer } from "@react-pdf/renderer";
 import { InvoicePDF } from "@/components/invoices/pdf-document";
 import { useCompany } from "@/hooks/use-companies";
 import QRCode from "qrcode";
@@ -361,34 +361,6 @@ export function InvoicePreviewPanel({
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-                <PDFDownloadLink
-                  document={
-                    <InvoicePDF
-                      invoice={invoice}
-                      company={company}
-                      customer={invoice.customer}
-                      qrCodeUrl={qrCodeDataUrl}
-                      taxTypes={taxTypes.data}
-                    />
-                  }
-                  fileName={`${isCreditNote ? "CreditNote" : "Invoice"}-${invoice.invoiceNumber}.pdf`}
-                >
-                  {({ loading }) => (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-7 px-2 text-[11px] gap-1"
-                      disabled={loading}
-                    >
-                      {loading ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <Download className="w-3 h-3" />
-                      )}{" "}
-                      Download
-                    </Button>
-                  )}
-                </PDFDownloadLink>
               </>
             )}
           <DropdownMenu>
@@ -472,7 +444,7 @@ export function InvoicePreviewPanel({
 
       <div className="flex-1 bg-slate-100 overflow-hidden">
         {canPreview ? (
-          <PDFViewer width="100%" height="100%" style={{ border: "none" }}>
+          <DocumentPreview fileName={`${isCreditNote ? "CreditNote" : "Invoice"}-${invoice.invoiceNumber}.pdf`} bounded title="Invoice preview">
             <InvoicePDF
               invoice={invoice}
               company={company}
@@ -480,7 +452,7 @@ export function InvoicePreviewPanel({
               qrCodeUrl={qrCodeDataUrl}
               taxTypes={taxTypes.data}
             />
-          </PDFViewer>
+          </DocumentPreview>
         ) : qrUnavailable ? (
           <div className="flex flex-col items-center justify-center h-full gap-2 px-6 text-center text-slate-400">
             <p className="text-sm font-semibold text-slate-500">

@@ -1,3 +1,4 @@
+import { PagePreview } from "@/components/document-page-preview";
 import { Layout } from "@/components/layout";
 import { cn } from "@/lib/utils";
 import { currencyLabel, formatCurrencyAmount } from "@shared/currency";
@@ -33,7 +34,6 @@ import {
   Send,
   ShieldCheck,
   Loader2,
-  Download,
   Undo2,
   ClipboardList,
   MessageCircle,
@@ -53,7 +53,6 @@ import {
   AlertCircle,
   Car,
 } from "lucide-react";
-import { PDFDownloadLink } from "@react-pdf/renderer";
 import { InvoicePDF } from "@/components/invoices/pdf-document";
 import { useCompany } from "@/hooks/use-companies";
 import { createInvoicePdfPreview, createInvoiceQrDataUrl } from "@/lib/invoice-pdf-preview";
@@ -922,34 +921,6 @@ export default function InvoiceDetailsPage() {
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
-                        <PDFDownloadLink
-                          document={
-                            <InvoicePDF
-                              invoice={pdfInvoice}
-                              company={pdfCompany}
-                              customer={invoice.customer}
-                              qrCodeUrl={qrCodeDataUrl}
-                              taxTypes={taxTypes.data}
-                            />
-                          }
-                          fileName={`${isCreditNote ? "CreditNote" : isQuotation ? "Quotation" : "Invoice"}-${invoice.invoiceNumber}.pdf`}
-                        >
-                          {({ loading }) => (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-8 px-3 text-xs gap-1.5"
-                              disabled={loading}
-                            >
-                              {loading ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : (
-                                <Download className="w-3 h-3" />
-                              )}{" "}
-                              Download
-                            </Button>
-                          )}
-                        </PDFDownloadLink>
                       </>
                     )}
                   <DropdownMenu>
@@ -1103,7 +1074,7 @@ export default function InvoiceDetailsPage() {
 
               {/* Document workspace */}
               <div className="min-h-0 flex-1 overflow-hidden bg-slate-100">
-                <div className="grid h-full min-h-[760px] grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px]">
+                <div className="grid h-full grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px]">
                   <div className="min-h-0 overflow-auto px-3 py-4 sm:px-6">
                     {canPreview ? (
                       pdfGenerating || !pdfBlobUrl ? (
@@ -1112,16 +1083,7 @@ export default function InvoiceDetailsPage() {
                           Generating preview...
                         </div>
                       ) : (
-                        <div className="mx-auto h-[calc(100vh-190px)] min-h-[620px] max-h-[1150px] w-full max-w-[1020px] overflow-hidden rounded-sm bg-white shadow-[0_18px_45px_rgba(15,23,42,0.18)] ring-1 ring-slate-200">
-                          <iframe
-                            src={`${pdfBlobUrl}#toolbar=0&navpanes=0&view=Fit`}
-                            title="Invoice Preview"
-                            width="100%"
-                            height="100%"
-                            className="h-full w-full"
-                            style={{ border: "none", display: "block" }}
-                          />
-                        </div>
+                        <PagePreview fileName={`${isCreditNote ? "CreditNote" : isQuotation ? "Quotation" : "Invoice"}-${invoice.invoiceNumber}.pdf`} url={pdfBlobUrl} title="Invoice preview" />
                       )
                     ) : (
                       <div className="flex h-full min-h-64 items-center justify-center gap-2 text-slate-400">

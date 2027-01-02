@@ -1,3 +1,4 @@
+import { DocumentPreview } from "@/components/document-page-preview";
 import { InvoiceCustomFields } from "@/components/invoice-custom-fields";
 import { type CustomFieldValue } from "@shared/invoice-custom-fields";
 import { Layout } from "@/components/layout";
@@ -86,7 +87,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { PDFViewer, PDFDownloadLink } from "@react-pdf/renderer";
 import { InvoicePDF } from "@/components/invoices/pdf-document";
 import { Eye, Download } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -2948,14 +2948,14 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
                   Preparing quotation preview…
                 </div>
               ) : previewCompany ? (
-                <PDFViewer width="100%" height="100%">
+                <DocumentPreview fileName={`${isQuotation ? "Quotation" : "Invoice"}-${documentNumber || "Draft"}.pdf`} bounded title={isQuotation ? "Quotation preview" : "Invoice preview"}>
                   <InvoicePDF
                     invoice={previewInvoice}
                     company={previewCompany}
                     customer={selectedCustomer}
                     taxTypes={taxTypes.data}
                   />
-                </PDFViewer>
+                </DocumentPreview>
               ) : (
                 <div className="flex h-full items-center justify-center p-8 text-center">
                   <div>
@@ -2971,26 +2971,6 @@ export default function CreateInvoicePage({ quotation = false, quotationId }: { 
               )}
             </div>
             <div className="flex justify-end gap-2">
-              {previewCompany && !quotationLogo.isLoading && (
-                <PDFDownloadLink
-                  document={
-                    <InvoicePDF
-                      invoice={previewInvoice}
-                      company={previewCompany}
-                      customer={selectedCustomer}
-                      taxTypes={taxTypes.data}
-                    />
-                  }
-                  fileName={isQuotation ? `Quotation-${documentNumber || "Draft"}.pdf` : `Document-${Date.now()}.pdf`}
-                >
-                  {({ loading }) => (
-                    <Button className="gap-2" disabled={loading}>
-                      <Download className="h-4 w-4" />
-                      {loading ? "Generating..." : "Download PDF"}
-                    </Button>
-                  )}
-                </PDFDownloadLink>
-              )}
               <Button variant="outline" onClick={() => setIsPreviewOpen(false)}>
                 Close
               </Button>

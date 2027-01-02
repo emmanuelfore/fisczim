@@ -176,7 +176,7 @@ const HRSetup = lazy(() => import("@/pages/hr/setup"));
 const HrRunReport = lazy(() => import("@/pages/hr/run-report"));
 const HRPayrollReportsHub = lazy(() => import("@/pages/hr/direct-reports"));
 const HRPayrollReportBuilder = lazy(() => import("@/pages/hr/report-builder"));
-import { isHrOnly } from "@/lib/product-scope";
+import { isHrOnly, isFocusedProduct } from "@/lib/product-scope";
 const HRZimraReports = lazy(() => import("@/pages/hr/zimra-reports"));
 const HRStatutoryRemittances = lazy(() => import("@/pages/hr/remittances"));
 const HRSop = lazy(() => import("@/pages/hr/sop"));
@@ -459,6 +459,11 @@ function AuthRedirect() {
   return <Redirect to={getCompanyHomeRoute(companies, user)} />;
 }
 
+function DashboardHome() {
+  const { activeCompany } = useActiveCompany();
+  return !isFocusedProduct && activeCompany?.id === 18 ? <Business /> : <Dashboard />;
+}
+
 function Router() {
   const { user, isLoading: rawAuthLoading } = useAuth();
   const [location] = useLocation();
@@ -480,9 +485,10 @@ function Router() {
 
       <Route path="/onboarding" component={OnboardingRoute} />
 
-      <Route path="/business">{() => <ProtectedRoute component={Business} />}</Route>
+      <Route path="/business">{() => <Redirect to="/dashboard" replace />}</Route>
+      <Route path="/standard-dashboard">{() => <ProtectedRoute component={Dashboard} />}</Route>
       <Route path="/dashboard">
-        {() => <ProtectedRoute component={Dashboard} />}
+        {() => <ProtectedRoute component={DashboardHome} />}
       </Route>
       <Route path="/invoices">
         {() => <ProtectedRoute component={InvoicesPage} />}

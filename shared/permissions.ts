@@ -508,6 +508,7 @@ export const NAV_PERMISSION_MAP: Record<string, PermissionKey | PermissionKey[]>
   // ─── Dashboard ───────────────────────────────────────────────────────────────
   "/dashboard": "nav.dashboard",
   "/business": "nav.dashboard",
+  "/standard-dashboard": "nav.dashboard",
 
   // ─── Sales / POS ─────────────────────────────────────────────────────────────
   "/pos": "nav.pos",

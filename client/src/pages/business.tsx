@@ -136,103 +136,8 @@ export default function Business() {
     </Layout>
   );
 }
-function PriorBooks() {
-  const [view, setView] = useState("invoices"),
-    [page, N] = useState(0),
-    [search, S] = useState("");
-  const q = useSearch(search);
-  const list = useRead<
-    {
-      id: number;
-      label: string;
-      dt: string | null;
-      amount: string;
-      currency: string;
-      detail: string;
-    }[]
-  >("/history?view=" + view + "&page=" + page + "&q=" + encodeURIComponent(q));
-  return (
-    <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">
-        Read only · Excluded from the opening balances on 1 January 2027. The 2
-        January expense is also retained here. Invoice amounts are original
-        document totals.
-      </p>
-      <select
-        className={field}
-        aria-label="Historical records"
-        value={view}
-        onChange={(e) => {
-          setView(e.target.value);
-          N(0);
-          S("");
-        }}
-      >
-        <option value="invoices">Invoices and fiscal documents</option>
-        <option value="balances">Ledger balances</option>
-        <option value="journal_entries">Journals</option>
-        <option value="payments">Payments</option>
-        <option value="expenses">Expenses</option>
-      </select>
-      <input
-        aria-label="Search history"
-        type="search"
-        placeholder="Search history"
-        value={search}
-        className={field}
-        maxLength={100}
-        onChange={(e) => {
-          S(e.target.value);
-          N(0);
-        }}
-      />
-      {list.isError ? (
-        <button onClick={() => list.refetch()}>
-          History unavailable. Retry
-        </button>
-      ) : !list.data ? (
-        "Loading…"
-      ) : !list.data.length ? (
-        "No matching records."
-      ) : (
-        list.data.slice(0, 20).map((row) => (
-          <div className="pt-2 border-t" key={row.id}>
-            <div className="flex items-start justify-between gap-2">
-              <strong className="min-w-0">{row.label || "#" + row.id}</strong>
-              <span>
-                {row.currency}{" "}
-                {Number(row.amount).toLocaleString("en-US", {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
-              </span>
-            </div>
-            <small className="text-muted-foreground">
-              {row.dt && short(row.dt.slice(0, 10)) + " · "}
-              {row.detail}
-            </small>
-          </div>
-        ))
-      )}
-      <div className="flex items-center justify-between">
-        <button className={btn} disabled={!page} onClick={() => N(page - 1)}>
-          Previous
-        </button>
-        {page + 1}
-        <button
-          className={btn}
-          disabled={(list.data?.length || 0) <= 20}
-          onClick={() => N(page + 1)}
-        >
-          Next
-        </button>
-      </div>
-    </div>
-  );
-}
 function OverviewPage() {
   const [direction, filterDirection] = useState("all");
-  const [historyOpen, showHistory] = useState(false);
   const { can } = usePermissions();
   const { toast } = useToast();
   const [tab, T] = useState("Home"),
@@ -749,18 +654,6 @@ function OverviewPage() {
               </button>
             )}
             {sales.isLoading && "Loading sales…"}
-            {d.canManage && can("accounting.view") && (
-              <div>
-                <button
-                  aria-expanded={historyOpen}
-                  className={btn + " w-full mb-2"}
-                  onClick={() => showHistory(!historyOpen)}
-                >
-                  {historyOpen ? "Close historical books" : "Historical books"}
-                </button>
-                {historyOpen && <PriorBooks />}
-              </div>
-            )}
           </section>
           {Array.from(new Set(report.map((g) => g.type))).map((type) => (
             <section className={box} key={type}>

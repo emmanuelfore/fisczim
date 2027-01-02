@@ -119,7 +119,7 @@ type NavItem = {
 import { useActiveCompany } from "@/hooks/use-active-company";
 import { usePermissions, usePendingApprovalsCount } from "@/hooks/use-permissions";
 import { usePayrollNotifications, usePendingPayrollRuns } from "@/hooks/use-payroll-notifications";
-import { isHrOnly } from "@/lib/product-scope";
+import { isHrOnly, isFocusedProduct } from "@/lib/product-scope";
 
 function filterNavItems(items: NavItem[], canAccessPath: (href: string) => boolean): NavItem[] {
   return items
@@ -322,7 +322,7 @@ function WorkspaceShell({
   };
   const posNavItems: NavItem[] = [
     { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard" },
-    ...(activeCompanyId === 18 && !isHrOnly ? [{icon:LayoutDashboard,label:"Business overview",href:"/business"}] : []),
+    ...(activeCompanyId === 18 && !isFocusedProduct ? [{icon:LayoutDashboard,label:"Standard dashboard",href:"/standard-dashboard"}] : []),
     {
       icon: MonitorCheck,
       label: "Sales",
@@ -479,7 +479,7 @@ function WorkspaceShell({
 
   const restaurantNavItems: NavItem[] = [
     { icon: LayoutDashboard, label: "Dashboard", href: "/dashboard" },
-    ...(activeCompanyId === 18 && !isHrOnly ? [{icon:LayoutDashboard,label:"Business overview",href:"/business"}] : []),
+    ...(activeCompanyId === 18 && !isFocusedProduct ? [{icon:LayoutDashboard,label:"Standard dashboard",href:"/standard-dashboard"}] : []),
     { icon: MonitorCheck, label: "Restaurant POS", href: "/pos" },
     ...(restaurantModuleVisible
       ? [{
@@ -640,7 +640,8 @@ function WorkspaceShell({
     location.startsWith(route),
   );
   const pageMeta = useMemo(() => {
-    if (location === "/business") return {title:"Business overview", subtitle:"FiscalStack Solutions · USD"};
+    if (location === "/dashboard" && activeCompanyId === 18 && !isFocusedProduct) return {title:"Business overview", subtitle:"FiscalStack Solutions · USD"};
+    if (location === "/standard-dashboard") return {title:"Standard dashboard", subtitle:"Sales, invoices and fiscal status."};
     if (location.startsWith("/dashboard"))
       return {
         title: "Dashboard",
@@ -1293,7 +1294,7 @@ function WorkspaceShell({
       title: "Dashboard",
       subtitle: "Review business performance, alerts, and daily activity.",
     };
-  }, [location, search, pendingApprovalCount]);
+  }, [location, search, pendingApprovalCount, activeCompanyId]);
   const pageTitle = headerTitle ? t(headerTitle) : t(pageMeta.title);
   const pageSubtitle =
     headerSubtitle !== undefined ? t(headerSubtitle) : t(pageMeta.subtitle);

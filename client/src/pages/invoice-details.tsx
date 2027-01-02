@@ -1075,9 +1075,9 @@ export default function InvoiceDetailsPage() {
                 )}
 
               {/* Document workspace */}
-              <div className="min-h-0 flex-1 overflow-hidden bg-slate-100">
-                <div className="grid h-full grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px]">
-                  <div className="min-h-0 min-w-0 overflow-hidden p-2 sm:p-3">
+              <div className="flex-1 bg-slate-100">
+                <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px]">
+                  <div className="min-w-0 p-2 sm:p-3">
                     {canPreview ? (
                       pdfGenerating || !pdfBlobUrl ? (
                         <div className="flex h-full min-h-64 items-center justify-center gap-2 text-slate-400">

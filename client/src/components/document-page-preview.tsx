@@ -53,6 +53,8 @@ export function PagePreview({
   useLayoutEffect(() => {
     viewport.current?.scrollTo(0, 0);
   }, [fitPage, url]);
+  // In a document page the canvas sets the height. Only dialogs need an inner scroll area.
+  const naturalHeight = !bounded && !fitPage;
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
@@ -61,14 +63,11 @@ export function PagePreview({
   const [ready, setReady] = useState(false);
   useLayoutEffect(() => {
     const el = host.current;
-    if (!el || bounded) return;
+    if (!el || bounded || !fitPage) return;
     const fit = () => {
       const top = Math.max(0, el.getBoundingClientRect().top);
       el.style.height =
-        Math.max(
-          fitPage ? 100 : Math.min(360, window.innerHeight * 0.65),
-          Math.floor(window.innerHeight - top - 12),
-        ) + "px";
+        Math.max(100, Math.floor(window.innerHeight - top - 12)) + "px";
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -76,6 +75,7 @@ export function PagePreview({
     observer.observe(document.body);
     window.addEventListener("resize", fit);
     return () => {
+      el.style.removeProperty("height");
       observer.disconnect();
       window.removeEventListener("resize", fit);
     };
@@ -208,7 +208,9 @@ export function PagePreview({
   return (
     <div
       ref={host}
-      className="flex h-full min-h-0 w-full flex-col"
+      className={
+        naturalHeight ? "w-full" : "flex h-full min-h-0 w-full flex-col"
+      }
       aria-label={title}
     >
       {toolbar ? (
@@ -221,7 +223,9 @@ export function PagePreview({
         tabIndex={0}
         role="region"
         aria-label="PDF page"
-        className="min-h-0 w-full flex-1 overflow-auto"
+        className={
+          naturalHeight ? "w-full" : "min-h-0 w-full flex-1 overflow-auto"
+        }
       >
         {error ? (
           <p role="alert">

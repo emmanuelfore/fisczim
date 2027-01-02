@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { and, sql, eq, gt, lt } from 'drizzle-orm';
 import { db } from '../db.js';
 import { storage } from '../storage.js';
+import { refreshPlatformCustomers } from '../lib/platform-customers.js';
 import { decodeToken, generateTokens, verifyAccessToken, verifyRefreshToken, TokenPayload } from '../lib/jwt.js';
 import { refreshTokens as refreshTokensTable } from '../../shared/schema.js';
 import rateLimit from 'express-rate-limit';
@@ -182,6 +183,7 @@ router.post('/register', authLimiter, async (req: Request, res: Response) => {
       username,
       passwordChanged: true,
     });
+    refreshPlatformCustomers();
 
     // Generate tokens
     const payload: TokenPayload = {

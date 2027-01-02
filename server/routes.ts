@@ -236,6 +236,7 @@ import { isQuotationDocument } from "@shared/quotation-document";
 import { allocateOrderDiscount, linesWithOrderDiscount } from "@shared/order-discount";
 import { currentVatRate, standardVatRate } from "@shared/vat-rate";
 import { NON_OPERATIONAL, isNonOperational, statusOnReturn } from "@shared/client-status";
+import { refreshPlatformCustomers } from "./lib/platform-customers.js";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -2950,6 +2951,7 @@ export async function registerRoutes(
     try {
       const input = api.companies.create.input.parse(req.body);
       const company = await storage.createCompany(input, (req as any).user?.id);
+      refreshPlatformCustomers();
 
       // Seed default data (Tax Types, Products, Customer, Draft Invoices)
       // We don't await this to keep response fast, but logging errors inside
@@ -3100,6 +3102,7 @@ export async function registerRoutes(
         safeData.emailSettings = keepHiddenEmailSecrets(safeData.emailSettings, (await storage.getCompany(companyId))?.emailSettings);
       }
       const updated = await storage.updateCompany(companyId, safeData);
+      refreshPlatformCustomers();
       res.json(withoutSecrets(updated, access));
     } catch (err: any) {
       console.error("Update Company Error:", err);
@@ -16575,6 +16578,7 @@ export async function registerRoutes(
       if (operational === isNonOperational(company)) {
         const subscriptionStatus = operational ? statusOnReturn(company.subscriptionEndDate) : NON_OPERATIONAL;
         await storage.updateCompany(companyId, { subscriptionStatus });
+        refreshPlatformCustomers();
         await logAction(companyId, req.user!.id, "UPDATE_COMPANY_SETTINGS", "Company", String(companyId), {
           action: operational ? "marked_operational" : "marked_non_operational",
           from: company.subscriptionStatus,

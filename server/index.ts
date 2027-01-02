@@ -9,6 +9,7 @@ import { setupSwagger } from "./swagger.js";
 import { startRecurringInvoiceWorker, startFiscalDayClosingWorker } from "./jobs.js";
 import { startFiscalizationWorker } from "./workers/fiscalization_worker.js";
 import { initializeScheduler } from "./scheduler.js";
+import { startPlatformCustomerWorker } from "./lib/platform-customers.js";
 import { seedGlobalPayrollDefaults } from "./lib/payroll-seeding.js";
 
 import cors from "cors";
@@ -375,6 +376,7 @@ async function initializeApp() {
     startFiscalDayClosingWorker();
     startFiscalizationWorker();
     initializeScheduler();
+    startPlatformCustomerWorker();
   } else {
     log("background fiscal workers are disabled in development");
   }

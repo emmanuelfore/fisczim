@@ -476,6 +476,21 @@ export const customers = pgTable("customers", {
   };
 });
 
+// Which platform company or person each customer of the platform owner stands for
+// (server/lib/platform-customers.ts). A row without a customer means: leave this one out.
+export const platformCustomerLinks = pgTable("platform_customer_links", {
+  id: serial("id").primaryKey(),
+  sourceCompanyId: integer("source_company_id").references(() => companies.id, { onDelete: "cascade" }).unique(),
+  sourceUserId: uuid("source_user_id").references(() => users.id, { onDelete: "cascade" }).unique(),
+  customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
+  /** The sender's details as last seen, so a value the owner typed over is recognised and kept. */
+  synced: jsonb("synced").$type<Record<string, string>>().notNull().default({}),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => ({
+  customerIdIdx: index("platform_customer_links_customer_id_idx").on(table.customerId),
+}));
+
 export const customersRelations = relations(customers, ({ one, many }) => ({
   company: one(companies, { fields: [customers.companyId], references: [companies.id] }),
   invoices: many(invoices),

@@ -131,7 +131,7 @@ export function ManagerOverride({
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-[400px] p-0 overflow-hidden border-none rounded-[2rem] shadow-2xl">
-        <div className="bg-slate-900 p-8 text-white text-center">
+        <div className="bg-fs-navy p-8 text-white text-center">
           <div className="w-16 h-16 bg-white/10 rounded-full flex items-center justify-center mx-auto mb-4 backdrop-blur-sm">
             <Lock className="h-8 w-8 text-white" />
           </div>
@@ -150,7 +150,7 @@ export function ManagerOverride({
                   className={cn(
                     "w-4 h-4 rounded-full border-2 transition-all",
                     pin.length > i
-                      ? "bg-slate-900 border-slate-900 scale-110"
+                      ? "bg-fs-navy border-slate-900 scale-110"
                       : "border-slate-200",
                   )}
                 />
@@ -180,7 +180,7 @@ export function ManagerOverride({
           </div>
 
           <Button
-            className="w-full h-14 rounded-xl bg-slate-900 hover:bg-black text-white font-black uppercase tracking-widest shadow-xl disabled:opacity-50"
+            className="w-full h-14 rounded-xl bg-fs-cobalt hover:bg-fs-hover text-white font-black uppercase tracking-widest shadow-xl disabled:opacity-50"
             onClick={handleVerify}
             disabled={pin.length < 4 || isLoading}
           >

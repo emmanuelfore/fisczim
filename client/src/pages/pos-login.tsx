@@ -155,7 +155,7 @@ export default function PosLoginPage() {
       )}
       <div className="flex-1 flex items-center justify-center relative overflow-hidden p-6">
         <div className="pointer-events-none absolute top-0 right-0 w-[560px] h-[560px] bg-fs-cobalt/10 rounded-full blur-[120px] -translate-y-1/2 translate-x-1/3" />
-        <div className="pointer-events-none absolute bottom-0 left-0 w-[480px] h-[480px] bg-blue-500/10 rounded-full blur-[110px] translate-y-1/2 -translate-x-1/3" />
+        <div className="pointer-events-none absolute bottom-0 left-0 w-[480px] h-[480px] bg-fs-cobalt/10 rounded-full blur-[110px] translate-y-1/2 -translate-x-1/3" />
         <FestiveScene />
         <FestiveLights />
 

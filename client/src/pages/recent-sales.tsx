@@ -186,7 +186,7 @@ export default function RecentSalesPage() {
             <Button
               onClick={handleExportCsv}
               disabled={!sales || sales.length === 0}
-              className="bg-slate-900 hover:bg-slate-800 text-white h-12 px-6 rounded-2xl font-black shadow-lg shadow-slate-200 flex items-center gap-2"
+              className="bg-fs-cobalt hover:bg-fs-hover text-white h-12 px-6 rounded-2xl font-black shadow-lg shadow-slate-200 flex items-center gap-2"
             >
               <DownloadCloud className="w-5 h-5" />
               Export CSV
@@ -196,11 +196,11 @@ export default function RecentSalesPage() {
 
         {/* KPI Summary Cards */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-          <Card className="border-none shadow-sm bg-indigo-600 text-white rounded-[2rem]">
+          <Card className="border-none shadow-sm bg-fs-cobalt text-white rounded-[2rem]">
             <CardContent className="p-6">
               <div className="flex justify-between items-start">
                 <div>
-                  <p className="text-indigo-100 text-[10px] font-black uppercase tracking-widest mb-1">
+                  <p className="text-fs-tint text-[10px] font-black uppercase tracking-widest mb-1">
                     Total Revenue
                   </p>
                   <h3 className="text-3xl font-black">
@@ -210,7 +210,7 @@ export default function RecentSalesPage() {
                     })}
                   </h3>
                 </div>
-                <TrendingUp className="w-8 h-8 text-indigo-300 opacity-50" />
+                <TrendingUp className="w-8 h-8 text-fs-outline opacity-50" />
               </div>
             </CardContent>
           </Card>
@@ -221,7 +221,7 @@ export default function RecentSalesPage() {
                   <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest mb-1">
                     Transactions
                   </p>
-                  <h3 className="text-3xl font-black text-slate-900">
+                  <h3 className="text-3xl font-black text-fs-navy">
                     {totalTxns}
                   </h3>
                 </div>
@@ -439,7 +439,7 @@ export default function RecentSalesPage() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center group-hover:bg-indigo-600 transition-colors">
+                        <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center group-hover:bg-fs-cobalt transition-colors">
                           <History className="w-4 h-4 text-slate-400 group-hover:text-white transition-colors" />
                         </div>
                         <span className="font-mono text-xs font-black text-slate-600">
@@ -454,7 +454,7 @@ export default function RecentSalesPage() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        <div className="w-6 h-6 rounded-full bg-indigo-50 border border-indigo-100 flex items-center justify-center text-[10px] font-black text-indigo-500">
+                        <div className="w-6 h-6 rounded-full bg-fs-tint border border-fs-outline flex items-center justify-center text-[10px] font-black text-fs-cobalt">
                           {s.cashierName?.[0]?.toUpperCase() || "S"}
                         </div>
                         <span className="text-[11px] font-black text-slate-600 tracking-tight">
@@ -485,7 +485,7 @@ export default function RecentSalesPage() {
                       )}
                     >
                       <div className="flex flex-col items-end">
-                        <span className="text-base font-black text-slate-900 leading-none">
+                        <span className="text-base font-black text-fs-navy leading-none">
                           $
                           {Number(s.total).toLocaleString(undefined, {
                             minimumFractionDigits: 2,

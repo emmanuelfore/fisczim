@@ -102,7 +102,7 @@ export function PharmacySelector({ product, open, onClose, onSelect }: Props) {
       <DialogContent className="max-w-2xl rounded-[2.5rem] p-8">
         <DialogHeader>
           <div className="flex items-center gap-4 mb-2">
-            <div className="p-3 bg-indigo-100 text-indigo-700 rounded-2xl">
+            <div className="p-3 bg-fs-tint text-fs-hover rounded-2xl">
               {product.isPrescriptionOnly ? (
                 <Pill className="w-6 h-6" />
               ) : (
@@ -110,7 +110,7 @@ export function PharmacySelector({ product, open, onClose, onSelect }: Props) {
               )}
             </div>
             <div className="text-left">
-              <DialogTitle className="text-2xl font-black text-slate-900">
+              <DialogTitle className="text-2xl font-black text-fs-navy">
                 {product.name}
               </DialogTitle>
               <DialogDescription className="text-slate-500 font-bold uppercase tracking-widest text-[10px]">
@@ -138,7 +138,7 @@ export function PharmacySelector({ product, open, onClose, onSelect }: Props) {
                     >
                       <CardContent className="p-3 flex justify-between items-center">
                         <div>
-                          <p className="font-black  text-slate-900">{v.name}</p>
+                          <p className="font-black  text-fs-navy">{v.name}</p>
                           <p className="text-[10px] text-slate-400 font-bold uppercase">
                             ${v.price}
                           </p>
@@ -188,7 +188,7 @@ export function PharmacySelector({ product, open, onClose, onSelect }: Props) {
                       >
                         <CardContent className="p-3">
                           <div className="flex justify-between items-start mb-1">
-                            <p className="font-black  text-slate-900">
+                            <p className="font-black  text-fs-navy">
                               #{b.batchNumber}
                             </p>
                             <Badge

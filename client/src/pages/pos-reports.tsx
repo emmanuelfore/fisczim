@@ -562,31 +562,31 @@ export default function PosReportsPage() {
 
         {/* Stats Grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Card className="bg-emerald-500 text-white border-none shadow-md">
+          <Card className="bg-fs-navy text-white border-none shadow-md">
             <CardContent className="p-6">
               <div className="flex justify-between items-start">
                 <div>
-                  <p className="text-emerald-100 font-medium mb-1">
+                  <p className="text-fs-tint font-medium mb-1">
                     Total Revenue
                   </p>
                   <h3 className="text-3xl font-black">
                     ${totalRevenue.toFixed(2)}
                   </h3>
                 </div>
-                <TrendingUp className="w-8 h-8 text-emerald-200/50" />
+                <TrendingUp className="w-8 h-8 text-fs-outline/80" />
               </div>
             </CardContent>
           </Card>
-          <Card className="bg-blue-500 text-white border-none shadow-md">
+          <Card className="bg-fs-cobalt text-white border-none shadow-md">
             <CardContent className="p-6">
               <div className="flex justify-between items-start">
                 <div>
-                  <p className="text-blue-100 font-medium mb-1">
+                  <p className="text-fs-tint font-medium mb-1">
                     Total Transactions
                   </p>
                   <h3 className="text-3xl font-black">{totalTxns}</h3>
                 </div>
-                <ListOrdered className="w-8 h-8 text-blue-200/50" />
+                <ListOrdered className="w-8 h-8 text-fs-tint/50" />
               </div>
             </CardContent>
           </Card>
@@ -629,7 +629,7 @@ export default function PosReportsPage() {
               <Card className="lg:col-span-2 border-none shadow-sm">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
-                    <TrendingUp className="w-5 h-5 text-indigo-500" />
+                    <TrendingUp className="w-5 h-5 text-fs-cobalt" />
                     Revenue Trends
                   </CardTitle>
                   <CardDescription>
@@ -657,12 +657,12 @@ export default function PosReportsPage() {
                           >
                             <stop
                               offset="5%"
-                              stopColor="#6366f1"
+                              stopColor="rgb(var(--fs-cobalt))"
                               stopOpacity={0.1}
                             />
                             <stop
                               offset="95%"
-                              stopColor="#6366f1"
+                              stopColor="rgb(var(--fs-cobalt))"
                               stopOpacity={0}
                             />
                           </linearGradient>
@@ -702,7 +702,7 @@ export default function PosReportsPage() {
                         <Area
                           type="monotone"
                           dataKey="total"
-                          stroke="#6366f1"
+                          stroke="rgb(var(--fs-cobalt))"
                           strokeWidth={3}
                           fillOpacity={1}
                           fill="url(#colorRevenuePos)"
@@ -739,7 +739,7 @@ export default function PosReportsPage() {
                               {stats.count} txns
                             </span>
                           </div>
-                          <span className="font-mono font-bold text-slate-900">
+                          <span className="font-mono font-bold text-fs-navy">
                             ${stats.total.toFixed(2)}
                           </span>
                         </div>
@@ -852,9 +852,9 @@ export default function PosReportsPage() {
                                   key={`cell-${index}`}
                                   fill={
                                     [
-                                      "#6366f1",
-                                      "#8b5cf6",
-                                      "#ec4899",
+                                      "rgb(var(--fs-cobalt))",
+                                      "rgb(var(--fs-navy))",
+                                      "rgb(var(--fs-highlight))",
                                       "#f59e0b",
                                       "#10b981",
                                     ][index % 5]
@@ -914,7 +914,7 @@ export default function PosReportsPage() {
             <Card className="border-none shadow-sm overflow-hidden">
               <div className="p-6 border-b border-slate-100 flex items-center justify-between">
                 <div>
-                  <h3 className="text-xl font-black text-slate-900">
+                  <h3 className="text-xl font-black text-fs-navy">
                     Daily Sales Summary
                   </h3>
                   <p className=" text-slate-500 font-medium">
@@ -993,7 +993,7 @@ export default function PosReportsPage() {
                             )}
                           </div>
                         </TableCell>
-                        <TableCell className="text-right font-black text-slate-900">
+                        <TableCell className="text-right font-black text-fs-navy">
                           $
                           {group.total.toLocaleString(undefined, {
                             minimumFractionDigits: 2,
@@ -1173,7 +1173,7 @@ export default function PosReportsPage() {
                                       </TableCell>
                                       <TableCell>
                                         <div className="flex items-center gap-2">
-                                          <div className="w-6 h-6 rounded-full bg-indigo-100 flex items-center justify-center text-[10px] font-bold text-indigo-600">
+                                          <div className="w-6 h-6 rounded-full bg-fs-tint flex items-center justify-center text-[10px] font-bold text-fs-cobalt">
                                             {sale.cashierName?.[0]?.toUpperCase() ||
                                               "S"}
                                           </div>
@@ -1205,7 +1205,7 @@ export default function PosReportsPage() {
                                       </TableCell>
                                       <TableCell className="text-right">
                                         <div className="flex flex-col items-end">
-                                          <span className=" font-black text-slate-900">
+                                          <span className=" font-black text-fs-navy">
                                             $
                                             {Number(sale.total).toLocaleString(
                                               undefined,
@@ -1317,7 +1317,7 @@ export default function PosReportsPage() {
                               label: "Pending",
                               icon: Clock,
                               className:
-                                "bg-blue-50 text-blue-700 border-blue-200",
+                                "bg-fs-tint text-fs-hover border-fs-outline",
                             },
                           };
 
@@ -1391,7 +1391,7 @@ export default function PosReportsPage() {
                                   Reconcile
                                 </Button>
                               ) : (
-                                <span className="text-[10px] text-blue-500 font-medium italic">
+                                <span className="text-[10px] text-fs-cobalt font-medium italic">
                                   Shift Open
                                 </span>
                               )}
@@ -1443,7 +1443,7 @@ export default function PosReportsPage() {
                   <span className="text-xs text-slate-500 uppercase font-black">
                     Expected Cash
                   </span>
-                  <span className="text-2xl font-black text-slate-900">
+                  <span className="text-2xl font-black text-fs-navy">
                     ${Number(reconciliationShift?.expectedCash).toFixed(2)}
                   </span>
                 </div>

@@ -39,9 +39,9 @@ export function SyncQueueModal({ isOpen, onClose, triggerSync, syncStatus, isOnl
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-[600px] bg-slate-50 border-slate-200 shadow-2xl rounded-[2rem]">
         <DialogHeader className="pb-4 border-b border-slate-200">
-          <DialogTitle className="text-xl font-black text-slate-900 flex items-center gap-3 tracking-tight">
-            <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center">
-              <CloudUpload className="h-5 w-5 text-blue-600" />
+          <DialogTitle className="text-xl font-black text-fs-navy flex items-center gap-3 tracking-tight">
+            <div className="w-10 h-10 rounded-full bg-fs-tint flex items-center justify-center">
+              <CloudUpload className="h-5 w-5 text-fs-cobalt" />
             </div>
             Offline Sync Queue
           </DialogTitle>
@@ -69,10 +69,10 @@ export function SyncQueueModal({ isOpen, onClose, triggerSync, syncStatus, isOnl
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between mb-1">
-                    <h3 className="font-bold text-slate-900 truncate">
+                    <h3 className="font-bold text-fs-navy truncate">
                       {sale.payload.isPos ? 'POS Receipt' : 'Invoice'}
                     </h3>
-                    <span className="text-sm font-black text-slate-900">
+                    <span className="text-sm font-black text-fs-navy">
                       ${Number(sale.payload.total).toFixed(2)}
                     </span>
                   </div>
@@ -116,7 +116,7 @@ export function SyncQueueModal({ isOpen, onClose, triggerSync, syncStatus, isOnl
               onClose();
             }}
             disabled={!isOnline || pendingSales.length === 0 || syncStatus === "syncing"}
-            className="bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-lg shadow-blue-500/20"
+            className="bg-fs-cobalt hover:bg-fs-hover text-white rounded-xl shadow-lg shadow-fs-cobalt/20"
           >
             {syncStatus === "syncing" ? (
               <RefreshCw className="h-4 w-4 mr-2 animate-spin" />

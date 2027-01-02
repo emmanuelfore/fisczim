@@ -92,7 +92,7 @@ function SaleItems({ tx }: { tx: any }) {
               <TableCell className="py-2 text-xs text-right text-slate-500">
                 ${Number(item.unitPrice).toFixed(2)}
               </TableCell>
-              <TableCell className="py-2 text-xs text-right font-black text-slate-900 pr-0">
+              <TableCell className="py-2 text-xs text-right font-black text-fs-navy pr-0">
                 ${Number(item.lineTotal).toFixed(2)}
               </TableCell>
             </TableRow>
@@ -286,7 +286,7 @@ export default function MySalesPage() {
                       <TableCell className=" font-bold text-slate-700">
                         {tx.customerName || "Walk-in Guest"}
                       </TableCell>
-                      <TableCell className="text-right font-black text-slate-900">
+                      <TableCell className="text-right font-black text-fs-navy">
                         ${Number(tx.total).toFixed(2)}
                       </TableCell>
                       <TableCell>
@@ -315,7 +315,7 @@ export default function MySalesPage() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 text-slate-400 transition-colors"
+                          className="h-8 w-8 rounded-lg hover:bg-fs-tint hover:text-fs-cobalt text-slate-400 transition-colors"
                           onClick={(e) => {
                             e.stopPropagation();
                             setReprintTx(tx);

@@ -88,7 +88,7 @@ function SaleItems({ tx }: { tx: any }) {
               <span>
                 {item.quantity} x {invoice.currency || "USD"} {Number(item.unitPrice).toFixed(2)}
               </span>
-              <span className="ml-2 font-black text-slate-900">
+              <span className="ml-2 font-black text-fs-navy">
                 {invoice.currency || "USD"} {Number(item.lineTotal).toFixed(2)}
               </span>
             </div>
@@ -426,7 +426,7 @@ export function MySalesModal({
                         <TableCell className=" font-bold text-slate-700">
                           {tx.customerName || "Walk-in Guest"}
                         </TableCell>
-                        <TableCell className="text-right font-black text-slate-900">
+                        <TableCell className="text-right font-black text-fs-navy">
                           {tx.currency || "USD"} {Number(tx.total).toFixed(2)}
                         </TableCell>
                         <TableCell className="text-center">
@@ -452,7 +452,7 @@ export function MySalesModal({
                             <Button
                               variant="outline"
                               size="sm"
-                              className="h-8 rounded-lg bg-white border-slate-200 hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-100 text-slate-600 transition-all font-bold text-[10px] uppercase tracking-tight gap-1.5"
+                              className="h-8 rounded-lg bg-white border-slate-200 hover:bg-fs-tint hover:text-fs-cobalt hover:border-fs-outline text-slate-600 transition-all font-bold text-[10px] uppercase tracking-tight gap-1.5"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 handleReprint(tx);

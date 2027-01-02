@@ -3634,7 +3634,7 @@ export default function POSPage() {
               "h-7 md:h-10 font-black text-[10px]  rounded-lg transition-all active:scale-95",
               btn === "DEL"
                 ? "text-red-500 hover:bg-red-50"
-                : "bg-white shadow-sm border border-slate-200/50 text-slate-700 hover:bg-slate-50",
+                : "bg-white shadow-sm border border-fs-outline text-fs-navy hover:bg-fs-tint hover:text-fs-cobalt",
             )}
             onClick={() => {
               if (btn === "DEL") onChange(value.slice(0, -1));
@@ -3656,7 +3656,7 @@ export default function POSPage() {
         {/* Premium Cart Header */}
         <div className="pt-6 pb-3 px-6 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white z-10 sticky top-0">
           <div className="flex flex-col">
-            <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+            <h3 className="text-base font-black text-fs-navy flex items-center gap-2">
               Current Order
             </h3>
             <p className="text-[11px] uppercase tracking-widest text-slate-400 font-black">
@@ -3772,7 +3772,7 @@ export default function POSPage() {
                             {item.name}
                           </h4>
                           <button
-                            className="text-[11px] font-black text-slate-900 shrink-0 hover:text-primary transition-colors hover:underline"
+                            className="text-[11px] font-black text-fs-navy shrink-0 hover:text-primary transition-colors hover:underline"
                             title="Click to set target total"
                             onClick={() => {
                               if (cartProduct?.serialTrackingEnabled) return;
@@ -3980,10 +3980,10 @@ export default function POSPage() {
                 Total
               </span>
               <div className="text-right">
-                <p className="text-xl font-black text-slate-900 tracking-tight leading-none">
+                <p className="text-xl font-black text-fs-cobalt tracking-tight leading-none">
                   {fmt(total)}
                 </p>
-                <p className="text-[9px] font-bold text-emerald-600 mt-0.5 uppercase tracking-widest">
+                <p className="text-[9px] font-bold text-fs-hover mt-0.5 uppercase tracking-widest">
                   {currencyInfo.symbol} {selectedCurrencyCode}
                 </p>
               </div>
@@ -4017,7 +4017,7 @@ export default function POSPage() {
               </Button>
             )}
             <Button
-              className="h-12 gap-2 font-black uppercase tracking-widest text-[10px] bg-primary hover:bg-primary/90 text-white transition-all rounded-xl shadow-lg shadow-primary/20 active:scale-95 group"
+              className="h-12 gap-2 font-black uppercase tracking-widest text-[10px] bg-fs-cobalt hover:bg-fs-hover text-white transition-all rounded-xl shadow-lg shadow-primary/20 active:scale-95 group"
               disabled={cart.length === 0 || isProcessing}
               onClick={handleCheckout}
             >
@@ -4032,7 +4032,7 @@ export default function POSPage() {
 
   return (
     <PosLayout>
-      <div className="flex flex-col h-screen overflow-hidden bg-[var(--platform-page,rgba(248,250,252,0.5))] print:hidden">
+      <div className="flex flex-col h-screen overflow-hidden bg-fs-canvas print:hidden">
         <SyncQueueModal 
           isOpen={isSyncQueueModalOpen} 
           onClose={() => setIsSyncQueueModalOpen(false)} 
@@ -4168,19 +4168,19 @@ export default function POSPage() {
         )}
 
         {/* High-End Command Center Header */}
-        <div className={cn("bg-white/80 border-b border-slate-200/40 px-3 md:px-6 py-1.5 md:py-2 pt-10 md:pt-2 shrink-0 backdrop-blur-xl sticky top-0 z-30 shadow-[0_1px_3px_0_rgba(0,0,0,0.02)] transition-all overflow-hidden", isFestive && "md:pt-7")}>
+        <div className={cn("bg-white border-b border-fs-outline px-3 md:px-6 py-1.5 md:py-2 pt-10 md:pt-2 shrink-0 backdrop-blur-xl sticky top-0 z-30 shadow-[0_1px_3px_0_rgba(0,0,0,0.02)] transition-all overflow-hidden", isFestive && "md:pt-7")}>
           <FestiveLights size="sm" />
           <div className="flex flex-col md:flex-row gap-1 md:gap-4 items-stretch md:items-center max-w-full overflow-hidden">
             <div className="flex gap-2 items-center">
               {/* Brand & Context - Hyper Compact on Mobile */}
               <div className="flex items-center justify-between md:justify-start gap-2 md:gap-4 shrink-0 flex-1 md:flex-none">
                 <div className="flex items-center gap-2 md:gap-3">
-                  <div className="relative w-8 h-8 md:w-10 md:h-10 bg-slate-900 rounded-xl md:rounded-xl flex items-center justify-center shadow-lg shrink-0">
+                  <div className="relative w-8 h-8 md:w-10 md:h-10 bg-fs-cobalt rounded-xl md:rounded-xl flex items-center justify-center shadow-lg shrink-0">
                     <Package className="h-4 w-4 md:h-5 md:w-5 text-white" />
                     <FestiveHolly className="absolute -right-2 -top-1" />
                   </div>
                   <div className="flex flex-col">
-                    <h1 className="text-xs  font-black text-slate-900 leading-none truncate max-w-[80px] md:max-w-[120px] lg:max-w-[160px]">
+                    <h1 className="text-xs  font-black text-fs-navy leading-none truncate max-w-[80px] md:max-w-[120px] lg:max-w-[160px]">
                       {(resolvedCompany?.name || "POS")
                         .split(" ")
                         .slice(0, 2)
@@ -4208,7 +4208,7 @@ export default function POSPage() {
 
                       {/* 🚀 Background Print Queue Status */}
                       {pendingPrintQueue.length > 0 && (
-                        <div className="flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7px] md:text-[8px] font-black uppercase tracking-wider bg-blue-50 text-blue-600 border border-blue-100/50 animate-pulse shadow-[0_0_10px_rgba(59,130,246,0.1)]">
+                        <div className="flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[7px] md:text-[8px] font-black uppercase tracking-wider bg-fs-tint text-fs-cobalt border border-fs-outline/50 animate-pulse shadow-[0_0_10px_rgba(59,130,246,0.1)]">
                           <Loader2 className="h-2.5 w-2.5 animate-spin" />
                           {pendingPrintQueue.length} Printing
                         </div>
@@ -4219,8 +4219,8 @@ export default function POSPage() {
 
                 {/* Mobile Total Indicator */}
                 {activeView === "products" && (
-                  <div className="md:hidden flex items-center gap-2 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-100 shrink-0">
-                    <span className="text-[10px] font-black text-emerald-700">
+                  <div className="md:hidden flex items-center gap-2 bg-fs-tint px-2 py-1 rounded-lg border border-fs-outline shrink-0">
+                    <span className="text-[10px] font-black text-fs-cobalt">
                       {fmt(total)}
                     </span>
                   </div>
@@ -4258,7 +4258,7 @@ export default function POSPage() {
               <div className="md:hidden flex items-center gap-2">
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <div className="h-8 w-8 rounded-xl bg-slate-900 flex items-center justify-center text-white cursor-pointer hover:bg-slate-800 transition-all shadow-lg group relative">
+                    <div className="h-8 w-8 rounded-xl bg-fs-navy flex items-center justify-center text-white cursor-pointer hover:bg-slate-800 transition-all shadow-lg group relative">
                       <SettingsIcon className="h-4 w-4 opacity-70 group-hover:rotate-90 transition-transform" />
                       {/* Shift Status Indicator Dot */}
                       <div
@@ -4277,7 +4277,7 @@ export default function POSPage() {
                       <span className="text-[10px] uppercase tracking-widest text-slate-400 font-black">
                         Terminal Info
                       </span>
-                      <span className=" font-black text-slate-900">
+                      <span className=" font-black text-fs-navy">
                         {company?.name || "Premium POS"}
                       </span>
                       <div className="flex items-center justify-between">
@@ -4384,7 +4384,7 @@ export default function POSPage() {
                       <>
                         <DropdownMenuSeparator className="bg-slate-50" />
                         <DropdownMenuItem
-                          className="p-3 rounded-xl focus:bg-blue-50 cursor-pointer"
+                          className="p-3 rounded-xl focus:bg-fs-tint cursor-pointer"
                           onClick={() => {
                             setCashDropType("DROP");
                             setCashDropAmount("");
@@ -4392,7 +4392,7 @@ export default function POSPage() {
                             setIsCashDropOpen(true);
                           }}
                         >
-                          <ArrowDownToLine className="h-4 w-4 mr-3 text-blue-500" />
+                          <ArrowDownToLine className="h-4 w-4 mr-3 text-fs-cobalt" />
                           <div className="flex flex-col">
                             <span className=" font-bold text-slate-700">Cash Drop</span>
                             <span className="text-[10px] text-slate-400">Remove excess cash from drawer</span>
@@ -4418,10 +4418,10 @@ export default function POSPage() {
 
                     <DropdownMenuSeparator className="bg-slate-50" />
                     <DropdownMenuItem
-                      className="p-3 rounded-xl focus:bg-blue-50 cursor-pointer"
+                      className="p-3 rounded-xl focus:bg-fs-tint cursor-pointer"
                       onClick={handleReprintLast}
                     >
-                      <Printer className="h-4 w-4 mr-3 text-blue-500" />
+                      <Printer className="h-4 w-4 mr-3 text-fs-cobalt" />
                       <div className="flex flex-col">
                         <span className=" font-bold">Reprint Last Receipt</span>
                         <span className="text-[10px] text-slate-400">
@@ -4445,7 +4445,7 @@ export default function POSPage() {
                       </div>
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      className="p-3 rounded-xl focus:bg-purple-50 cursor-pointer"
+                      className="p-3 rounded-xl focus:bg-fs-tint cursor-pointer"
                       onClick={() => {
                         if (isCashier && (company?.posSettings as any)?.requireOverrideForReports) {
                           setPendingOverride({ type: "VIEW_REPORT", data: "x" });
@@ -4454,7 +4454,7 @@ export default function POSPage() {
                         }
                       }}
                     >
-                      <LayoutGrid className="h-4 w-4 mr-3 text-purple-500" />
+                      <LayoutGrid className="h-4 w-4 mr-3 text-fs-cobalt" />
                       <div className="flex flex-col">
                         <span className=" font-bold flex items-center">X-Report {isCashier && (company?.posSettings as any)?.requireOverrideForReports && <Pin className="h-2.5 w-2.5 opacity-50 ml-2" />}</span>
                         <span className="text-[10px] text-slate-400">
@@ -4603,7 +4603,7 @@ export default function POSPage() {
                       className={cn(
                         "px-2 py-1 rounded-md text-[9px] font-black transition-all",
                         selectedCurrencyCode === cur.code
-                          ? "bg-white text-primary shadow-sm border border-slate-100"
+                          ? "bg-fs-cobalt text-white shadow-sm border border-fs-cobalt"
                           : "text-slate-400 hover:text-slate-600",
                       )}
                     >
@@ -4621,7 +4621,7 @@ export default function POSPage() {
                   className={cn(
                     "p-1.5 rounded-md transition-all flex items-center justify-center",
                     productViewMode === "grid"
-                      ? "bg-white text-primary shadow-sm border border-slate-100"
+                      ? "bg-fs-cobalt text-white shadow-sm border border-fs-cobalt"
                       : "text-slate-400 hover:text-slate-600",
                   )}
                 >
@@ -4633,7 +4633,7 @@ export default function POSPage() {
                   className={cn(
                     "p-1.5 rounded-md transition-all flex items-center justify-center",
                     productViewMode === "list"
-                      ? "bg-white text-primary shadow-sm border border-slate-100"
+                      ? "bg-fs-cobalt text-white shadow-sm border border-fs-cobalt"
                       : "text-slate-400 hover:text-slate-600",
                   )}
                 >
@@ -4669,7 +4669,7 @@ export default function POSPage() {
                   >
                     <div className="p-6 pb-2 border-b border-slate-100">
                       <SheetHeader className="text-left">
-                        <SheetTitle className="text-lg font-black text-slate-900">
+                        <SheetTitle className="text-lg font-black text-fs-navy">
                           Filter Categories
                         </SheetTitle>
                       </SheetHeader>
@@ -4798,7 +4798,7 @@ export default function POSPage() {
 
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <div className="h-9 w-9 rounded-md bg-slate-900 flex items-center justify-center text-white cursor-pointer hover:bg-slate-800 transition-all shadow-lg group relative shrink-0">
+                    <div className="h-9 w-9 rounded-md bg-fs-navy flex items-center justify-center text-white cursor-pointer hover:bg-slate-800 transition-all shadow-lg group relative shrink-0">
                       <SettingsIcon className="h-4 w-4 opacity-70 group-hover:rotate-90 transition-transform" />
                     </div>
                   </DropdownMenuTrigger>
@@ -4810,7 +4810,7 @@ export default function POSPage() {
                       <span className="text-[10px] uppercase tracking-widest text-slate-400 font-black">
                         Terminal Info
                       </span>
-                      <span className=" font-black text-slate-900">
+                      <span className=" font-black text-fs-navy">
                         {company?.name || "Premium POS"}
                       </span>
                       <span className="text-[10px] font-bold text-slate-400">
@@ -4907,7 +4907,7 @@ export default function POSPage() {
                       <>
                         <DropdownMenuSeparator className="bg-slate-50" />
                         <DropdownMenuItem
-                          className="p-3 rounded-xl focus:bg-blue-50 cursor-pointer"
+                          className="p-3 rounded-xl focus:bg-fs-tint cursor-pointer"
                           onClick={() => {
                             setCashDropType("DROP");
                             setCashDropAmount("");
@@ -4915,7 +4915,7 @@ export default function POSPage() {
                             setIsCashDropOpen(true);
                           }}
                         >
-                          <ArrowDownToLine className="h-4 w-4 mr-3 text-blue-500" />
+                          <ArrowDownToLine className="h-4 w-4 mr-3 text-fs-cobalt" />
                           <div className="flex flex-col">
                             <span className=" font-bold text-slate-700">Cash Drop</span>
                             <span className="text-[10px] text-slate-400">Remove excess cash from drawer</span>
@@ -4957,10 +4957,10 @@ export default function POSPage() {
                     </DropdownMenuItem>
                     <DropdownMenuSeparator className="bg-slate-50" />
                     <DropdownMenuItem
-                      className="p-3 rounded-xl focus:bg-blue-50 cursor-pointer"
+                      className="p-3 rounded-xl focus:bg-fs-tint cursor-pointer"
                       onClick={handleReprintLast}
                     >
-                      <Printer className="h-4 w-4 mr-3 text-blue-500" />
+                      <Printer className="h-4 w-4 mr-3 text-fs-cobalt" />
                       <div className="flex flex-col">
                         <span className=" font-bold">Reprint Last Receipt</span>
                         <span className="text-[10px] text-slate-400">
@@ -4984,7 +4984,7 @@ export default function POSPage() {
                       </div>
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      className="p-3 rounded-xl focus:bg-purple-50 cursor-pointer"
+                      className="p-3 rounded-xl focus:bg-fs-tint cursor-pointer"
                       onClick={() => {
                         if (isCashier && (company?.posSettings as any)?.requireOverrideForReports) {
                           setPendingOverride({ type: "VIEW_REPORT", data: "x" });
@@ -4993,7 +4993,7 @@ export default function POSPage() {
                         }
                       }}
                     >
-                      <LayoutGrid className="h-4 w-4 mr-3 text-purple-500" />
+                      <LayoutGrid className="h-4 w-4 mr-3 text-fs-cobalt" />
                       <div className="flex flex-col">
                         <span className=" font-bold flex items-center">X-Report {isCashier && (company?.posSettings as any)?.requireOverrideForReports && <Pin className="h-2.5 w-2.5 opacity-50 ml-2" />}</span>
                         <span className="text-[10px] text-slate-400">
@@ -5021,13 +5021,13 @@ export default function POSPage() {
                 </DropdownMenu>
 
                 {/* Persistent Total Indicator for Scannability */}
-                <div className="h-11 px-5 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center gap-3 shadow-sm ml-2">
-                  <Calculator className="h-4 w-4 text-emerald-600" />
+                <div className="h-11 px-5 rounded-2xl bg-fs-tint border border-fs-outline flex items-center gap-3 shadow-sm ml-2">
+                  <Calculator className="h-4 w-4 text-fs-cobalt" />
                   <div className="flex flex-col">
-                    <span className="text-[10px] font-black uppercase tracking-widest text-emerald-600/60 leading-none">
+                    <span className="text-[10px] font-black uppercase tracking-widest text-fs-hover leading-none">
                       Total
                     </span>
-                    <span className="text-base font-black text-emerald-700 leading-none mt-1">
+                    <span className="text-base font-black text-fs-cobalt leading-none mt-1">
                       {fmt(total)}
                     </span>
                   </div>
@@ -5056,7 +5056,7 @@ export default function POSPage() {
                        <Users className="w-10 h-10 text-slate-400" />
                     </div>
                     <div>
-                      <h2 className="text-2xl font-black text-slate-900 tracking-tight">Party Size</h2>
+                      <h2 className="text-2xl font-black text-fs-navy tracking-tight">Party Size</h2>
                       <p className="text-sm text-slate-500 font-bold mt-1 uppercase tracking-widest">Table • {pendingTableSelection?.tableName}</p>
                     </div>
                     <div className="flex items-center justify-center gap-6 mt-4 mb-2">
@@ -5065,7 +5065,7 @@ export default function POSPage() {
                        <Button variant="outline" className="w-14 h-14 rounded-2xl bg-slate-50 shadow-sm border-slate-200 hover:bg-slate-100 hover:border-slate-300" onClick={() => setCoversCount(coversCount + 1)}><Plus className="w-6 h-6 text-slate-600" /></Button>
                     </div>
                     <Button 
-                      className="mt-2 h-14 rounded-2xl font-black tracking-widest uppercase bg-primary hover:bg-primary/90 text-white shadow-xl shadow-primary/20 transition-all active:scale-95"
+                      className="mt-2 h-14 rounded-2xl font-black tracking-widest uppercase bg-fs-cobalt hover:bg-fs-hover text-white shadow-xl shadow-primary/20 transition-all active:scale-95"
                       onClick={() => {
                         setSelectedTableId(pendingTableSelection?.id);
                         setIsCoversDialogOpen(false);
@@ -5113,7 +5113,7 @@ export default function POSPage() {
                     "rounded-md whitespace-nowrap h-7 md:h-8 px-2 md:px-3 text-[9px] md:text-[10px] font-black transition-all border uppercase tracking-tighter",
                     selectedCategory === cat
                       ? "bg-primary text-white shadow-sm border-primary"
-                      : "bg-white text-slate-500 border-slate-100/40 hover:bg-slate-50 hover:text-slate-700 hover:border-slate-200",
+                      : "bg-white text-fs-navy border-fs-outline hover:bg-fs-tint hover:text-fs-cobalt hover:border-fs-highlight",
                   )}
                   size="sm"
                 >
@@ -5207,21 +5207,11 @@ export default function POSPage() {
                     )}
                   >
                     {(pagedProducts as any[]).map((product) => {
-                      const hash = product.name
-                        .split("")
-                        .reduce(
-                          (acc: number, char: string) =>
-                            char.charCodeAt(0) + ((acc << 5) - acc),
-                          0,
-                        );
-                      const hue = Math.abs(hash % 360);
-                      const bgColor = `hsl(${hue}, 70%, 95%)`;
-                      const iconColor = `hsl(${hue}, 60%, 60%)`;
                       return (
                         <div
                           key={product.id}
                           className={cn(
-                            "bg-white p-1.5 rounded-xl border border-slate-100/80 shadow-sm flex active:scale-95 transition-all relative overflow-hidden group",
+                            "bg-white p-1.5 rounded-xl border border-fs-outline active:border-fs-cobalt shadow-sm flex active:scale-95 transition-all relative overflow-hidden group",
                             productViewMode === "grid" ? "flex-col gap-1" : "flex-row items-center justify-between gap-3 h-14"
                           )}
                           onClick={() => addToCart(product)}
@@ -5234,7 +5224,7 @@ export default function POSPage() {
                             style={{
                               backgroundColor: product.imageUrl
                                 ? "#f8fafc"
-                                : bgColor,
+                                : "rgb(var(--fs-tint))",
                             }}
                           >
                             {product.imageUrl ? (
@@ -5246,7 +5236,7 @@ export default function POSPage() {
                             ) : (
                               <Package
                                 className="h-4 w-4"
-                                style={{ color: iconColor }}
+                                style={{ color: "rgb(var(--fs-cobalt))" }}
                               />
                             )}
                             {product.isTracked &&
@@ -5266,7 +5256,7 @@ export default function POSPage() {
                                 </div>
                               )}
                             {product.isTracked && product.hasRecipe && (
-                              <div className="absolute top-0.5 right-0.5 bg-indigo-500 text-[5px] font-black h-2.5 px-1 rounded-sm flex items-center text-white uppercase">
+                              <div className="absolute top-0.5 right-0.5 bg-fs-cobalt text-[5px] font-black h-2.5 px-1 rounded-sm flex items-center text-white uppercase">
                                 SRC
                               </div>
                             )}
@@ -5276,7 +5266,7 @@ export default function POSPage() {
                               {product.name}
                             </h4>
                             <div className="flex items-center justify-between">
-                              <span className={cn("font-black text-slate-900", productViewMode === "grid" ? "text-[9px]" : "text-xs")}>
+                              <span className={cn("font-black text-fs-navy", productViewMode === "grid" ? "text-[9px]" : "text-xs")}>
                                 {fmt(product.price)}
                               </span>
                             </div>
@@ -5297,20 +5287,10 @@ export default function POSPage() {
                     }
                   >
                     {(pagedProducts as any[]).map((product) => {
-                      const hash = product.name
-                        .split("")
-                        .reduce(
-                          (acc: number, char: string) =>
-                            char.charCodeAt(0) + ((acc << 5) - acc),
-                          0,
-                        );
-                      const hue = Math.abs(hash % 360);
-                      const bgColor = `hsl(${hue}, 70%, 95%)`;
-                      const iconColor = `hsl(${hue}, 60%, 60%)`;
                       return (
                         <Card
                           key={product.id}
-                          className={cn("cursor-pointer group relative overflow-hidden flex border border-slate-100 bg-white rounded-xl transition-all duration-200 hover:shadow-lg shadow-sm", productViewMode === "grid" ? "flex-col" : "flex-row h-20 items-center")}
+                          className={cn("cursor-pointer group relative overflow-hidden flex border border-fs-outline hover:border-fs-highlight bg-white rounded-xl transition-all duration-200 hover:shadow-lg shadow-sm", productViewMode === "grid" ? "flex-col" : "flex-row h-20 items-center")}
                           onClick={() => addToCart(product)}
                         >
                           <CardContent className={cn("p-0 flex w-full", productViewMode === "grid" ? "flex-col h-full" : "flex-row items-center h-full")}>
@@ -5319,7 +5299,7 @@ export default function POSPage() {
                               style={{
                                 backgroundColor: product.imageUrl
                                   ? "#f8fafc"
-                                  : bgColor,
+                                  : "rgb(var(--fs-tint))",
                               }}
                             >
                               {product.imageUrl ? (
@@ -5332,7 +5312,7 @@ export default function POSPage() {
                                 <div className="w-full h-full flex items-center justify-center">
                                   <Package
                                     className="h-6 w-6 md:h-8 md:w-8"
-                                    style={{ color: iconColor }}
+                                    style={{ color: "rgb(var(--fs-cobalt))" }}
                                   />
                                 </div>
                               )}
@@ -5353,7 +5333,7 @@ export default function POSPage() {
                                   </Badge>
                                 )}
                               {product.isTracked && product.hasRecipe && (
-                                <Badge className="absolute top-2 right-2 bg-indigo-500 text-[8px] font-black h-4 px-1 border-none">
+                                <Badge className="absolute top-2 right-2 bg-fs-cobalt text-[8px] font-black h-4 px-1 border-none">
                                   SRC
                                 </Badge>
                               )}
@@ -5386,7 +5366,7 @@ export default function POSPage() {
                                 {product.name}
                               </h4>
                               <div className={cn("flex items-center", productViewMode === "grid" ? "justify-between mt-auto" : "gap-4")}>
-                                <p className={cn("font-black text-slate-900", productViewMode === "grid" ? "text-xs" : "text-sm")}>
+                                <p className={cn("font-black text-fs-navy", productViewMode === "grid" ? "text-xs" : "text-sm")}>
                                   {fmt(product.price)}
                                 </p>
                                 {product.isTracked && (
@@ -5394,7 +5374,7 @@ export default function POSPage() {
                                     className={cn(
                                       "text-[8px] md:text-[9px] font-bold",
                                       product.hasRecipe
-                                        ? "text-indigo-500"
+                                        ? "text-fs-cobalt"
                                         : Number(product.stockLevel) <=
                                             Number(product.lowStockThreshold)
                                           ? "text-red-500"
@@ -5501,7 +5481,7 @@ export default function POSPage() {
                       Total Due
                     </span>
                     <div className="flex items-center justify-center gap-2">
-                      <h2 className="text-2xl sm:text-3xl font-black text-slate-900 leading-none tracking-tight">
+                      <h2 className="text-2xl sm:text-3xl font-black text-fs-navy leading-none tracking-tight">
                         {fmt(total)}
                       </h2>
                       <Badge
@@ -5536,7 +5516,7 @@ export default function POSPage() {
                             }
                           }
                         }}
-                        className="h-10 sm:h-12 pl-8 pr-8 text-2xl sm:text-3xl font-black bg-transparent border-none text-slate-900 text-center shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 placeholder:text-slate-100"
+                        className="h-10 sm:h-12 pl-8 pr-8 text-2xl sm:text-3xl font-black bg-transparent border-none text-fs-navy text-center shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 placeholder:text-slate-100"
                       />
                       {paidAmount && (
                         <button
@@ -5605,8 +5585,8 @@ export default function POSPage() {
                           className={cn(
                             "h-9 sm:h-10 px-4 sm:px-6 rounded-xl sm:rounded-2xl flex items-center gap-2 sm:gap-3 font-black uppercase text-[9px] sm:text-[10px] transition-all border-none shrink-0 shadow-sm",
                             paymentMethod === method.id
-                              ? "bg-slate-900 text-white shadow-lg scale-100"
-                              : "bg-slate-50 text-slate-400 hover:bg-slate-100",
+                              ? "bg-fs-cobalt hover:bg-fs-hover text-white shadow-lg scale-100"
+                              : "bg-fs-field text-fs-navy hover:bg-fs-tint",
                           )}
                           onClick={() => setPaymentMethod(method.id as any)}
                         >
@@ -5672,7 +5652,7 @@ export default function POSPage() {
                             {splitPayments.map((p, i) => (
                               <div key={i} className="flex justify-between items-center bg-white px-4 py-2 rounded-xl text-xs font-black border border-slate-100 shadow-sm animate-in fade-in slide-in-from-bottom-2">
                                 <span className="text-slate-500 uppercase tracking-widest text-[9px]">{p.method}</span>
-                                <span className="text-slate-900 text-sm">{currencyInfo.symbol || selectedCurrencyCode} {p.amount.toFixed(2)}</span>
+                                <span className="text-fs-navy text-sm">{currencyInfo.symbol || selectedCurrencyCode} {p.amount.toFixed(2)}</span>
                                 <button
                                   onClick={() => setSplitPayments(splitPayments.filter((_, idx) => idx !== i))}
                                   className="text-slate-300 hover:text-red-500 transition-colors p-1"
@@ -5690,20 +5670,20 @@ export default function POSPage() {
                   {/* Results & Finish Block */}
                   <div className="space-y-2 sm:space-y-4">
                     {paymentMethod === "CREDIT" || paymentMethod === "LAYBY" ? (
-                      <div className="flex items-center justify-between px-4 sm:px-6 py-2 sm:py-3 bg-blue-50 rounded-2xl sm:rounded-3xl border border-blue-100 animate-in zoom-in-95">
+                      <div className="flex items-center justify-between px-4 sm:px-6 py-2 sm:py-3 bg-fs-tint rounded-2xl sm:rounded-3xl border border-fs-outline animate-in zoom-in-95">
                         <div className="flex flex-col">
-                          <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-widest text-blue-600">
+                          <span className="text-[9px] sm:text-[10px] font-black uppercase tracking-widest text-fs-cobalt">
                             {paymentMethod === "LAYBY"
                               ? "Lay-by Deposit"
                               : "Accounts Receivable"}
                           </span>
-                          <span className="text-[10px] sm:text-xs font-medium text-blue-500">
+                          <span className="text-[10px] sm:text-xs font-medium text-fs-cobalt">
                             {paymentMethod === "LAYBY"
                               ? "Stock is reserved until final payment"
                               : "Invoice will stay open until paid"}
                           </span>
                         </div>
-                        <FileText className="h-5 w-5 sm:h-6 w-6 text-blue-600 opacity-40" />
+                        <FileText className="h-5 w-5 sm:h-6 w-6 text-fs-cobalt opacity-40" />
                       </div>
                     ) : (
                       (parseFloat(paidAmount || "0") > 0 ||
@@ -5752,7 +5732,7 @@ export default function POSPage() {
                             !paidAmount &&
                             splitPayments.length === 0)
                         }
-                        className="flex-1 h-10 sm:h-12 rounded-2xl sm:rounded-3xl bg-slate-900 hover:bg-black text-white font-black uppercase tracking-[0.1em] sm:tracking-[0.2em] shadow-xl transition-all active:scale-[0.98] group"
+                        className="flex-1 h-10 sm:h-12 rounded-2xl sm:rounded-3xl bg-fs-cobalt hover:bg-fs-hover text-white font-black uppercase tracking-[0.1em] sm:tracking-[0.2em] shadow-xl transition-all active:scale-[0.98] group"
                         onClick={processOrder}
                       >
                         {isProcessing ? (
@@ -5784,7 +5764,7 @@ export default function POSPage() {
                   Your transaction has been processed successfully.
                 </DialogDescription>
               </DialogHeader>
-              <div className="bg-slate-900 p-8 text-white">
+              <div className="bg-fs-navy p-8 text-white">
                 <h3 className="text-xl font-black flex items-center gap-3">
                   <History className="h-6 w-6 text-primary" />
                   Held Transactions
@@ -5810,7 +5790,7 @@ export default function POSPage() {
                       className="flex items-center justify-between p-5 bg-white border border-slate-100 rounded-2xl hover:border-primary/30 transition-all group shadow-sm"
                     >
                       <div>
-                        <p className="font-black text-slate-900">
+                        <p className="font-black text-fs-navy">
                           {hold.holdName}
                         </p>
                         <div className="flex items-center gap-3 mt-1">
@@ -5828,7 +5808,7 @@ export default function POSPage() {
                       <Button
                         size="sm"
                         onClick={() => resumeHold(hold)}
-                        className="h-10 px-5 gap-2 rounded-xl bg-slate-900 hover:bg-black text-white font-black text-xs"
+                        className="h-10 px-5 gap-2 rounded-xl bg-fs-cobalt hover:bg-fs-hover text-white font-black text-xs"
                       >
                         <Play className="h-3 w-3 text-primary" /> Resume
                       </Button>
@@ -5851,7 +5831,7 @@ export default function POSPage() {
               {/* Header */}
               <div className={cn(
                 "p-7 text-white",
-                cashDropType === "DROP" ? "bg-blue-600" : "bg-amber-500"
+                cashDropType === "DROP" ? "bg-fs-cobalt" : "bg-amber-500"
               )}>
                 <div className="flex items-center gap-3 mb-2">
                   {cashDropType === "DROP" ? (
@@ -5877,7 +5857,7 @@ export default function POSPage() {
                     className={cn(
                       "flex-1 py-2.5 text-xs font-black uppercase tracking-widest transition-all",
                       cashDropType === "DROP"
-                        ? "bg-blue-600 text-white"
+                        ? "bg-fs-cobalt text-white"
                         : "bg-white text-slate-400 hover:bg-slate-50"
                     )}
                     onClick={() => setCashDropType("DROP")}
@@ -5964,7 +5944,7 @@ export default function POSPage() {
               <div
                 className={cn(
                   "p-8 text-white",
-                  shiftModalType === "OPEN" ? "bg-emerald-600" : "bg-red-600",
+                  shiftModalType === "OPEN" ? "bg-fs-cobalt" : "bg-red-600",
                 )}
               >
                 <h3 className="text-xl font-black flex items-center gap-3">
@@ -6007,7 +5987,7 @@ export default function POSPage() {
                   className={cn(
                     "w-full h-14 rounded-xl font-black uppercase tracking-widest shadow-xl transition-all active:scale-95 text-white",
                     shiftModalType === "OPEN"
-                      ? "bg-emerald-600 hover:bg-emerald-700"
+                      ? "bg-fs-cobalt hover:bg-fs-hover"
                       : "bg-red-600 hover:bg-red-700",
                   )}
                   onClick={
@@ -6087,7 +6067,7 @@ export default function POSPage() {
                       {qtyDialog.mode === "qty" ? (
                         <p className=" font-bold text-slate-600">
                           Line Total ={" "}
-                          <span className="text-slate-900 font-black">
+                          <span className="text-fs-navy font-black">
                             $
                             {(
                               parseFloat(qtyDialogInput) * qtyDialog.unitPrice -
@@ -6098,7 +6078,7 @@ export default function POSPage() {
                       ) : (
                         <p className=" font-bold text-slate-600">
                           Qty ={" "}
-                          <span className="text-slate-900 font-black">
+                          <span className="text-fs-navy font-black">
                             {(
                               (parseFloat(qtyDialogInput) +
                                 qtyDialog.discountAmount) /
@@ -6174,7 +6154,7 @@ export default function POSPage() {
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="p-6 bg-slate-900 text-white flex items-center justify-between">
+              <div className="p-6 bg-fs-navy text-white flex items-center justify-between">
                 <div>
                   <h3 className="text-xl font-black flex items-center gap-3">
                     <SettingsIcon className="h-6 w-6 text-primary" />
@@ -6269,7 +6249,7 @@ export default function POSPage() {
 
                   <Button
                     variant="outline"
-                    className="w-full h-12 rounded-2xl border-indigo-100 text-fs-cobalt font-black text-xs uppercase tracking-widest hover:bg-indigo-50 flex items-center justify-center gap-2"
+                    className="w-full h-12 rounded-2xl border-fs-outline text-fs-cobalt font-black text-xs uppercase tracking-widest hover:bg-fs-tint flex items-center justify-center gap-2"
                     onClick={async () => {
                       console.clear();
                       console.log(
@@ -6306,8 +6286,8 @@ export default function POSPage() {
                 </div>
 
                 <div className="space-y-4">
-                  <div className="p-4 bg-indigo-50/50 rounded-3xl border border-indigo-100 space-y-3">
-                    <Label className="text-[10px] font-black text-indigo-700 uppercase tracking-widest block">
+                  <div className="p-4 bg-fs-tint/50 rounded-3xl border border-fs-outline space-y-3">
+                    <Label className="text-[10px] font-black text-fs-hover uppercase tracking-widest block">
                       ESC/POS Settings
                     </Label>
 
@@ -6378,10 +6358,10 @@ export default function POSPage() {
                     </div>
 
                     <div>
-                      <label className="text-[8px] font-black uppercase tracking-widest text-indigo-400 block mb-1 px-1">
+                      <label className="text-[8px] font-black uppercase tracking-widest text-fs-cobalt block mb-1 px-1">
                         Paper Width
                       </label>
-                      <div className="flex gap-1 p-1 bg-white rounded-xl border border-indigo-100">
+                      <div className="flex gap-1 p-1 bg-white rounded-xl border border-fs-outline">
                         {[
                           { w: 32, label: "32ch · 58mm" },
                           { w: 42, label: "42ch · 80mm" },
@@ -6399,7 +6379,7 @@ export default function POSPage() {
                               "flex-1 h-7 rounded-lg text-[8px] font-black transition-all",
                               posSettings.printerWidth === w
                                 ? "bg-fs-cobalt text-white"
-                                : "text-indigo-300 hover:bg-indigo-50",
+                                : "text-fs-hover hover:bg-fs-tint",
                             )}
                           >
                             {label}
@@ -6409,7 +6389,7 @@ export default function POSPage() {
                     </div>
                   </div>
 
-                  <div className="p-4 bg-slate-900 rounded-3xl space-y-3">
+                  <div className="p-4 bg-fs-navy rounded-3xl space-y-3">
                     <div className="flex items-center justify-between">
                       <label className="text-[9px] font-black uppercase tracking-widest text-slate-500">
                         Target Printer
@@ -6457,7 +6437,7 @@ export default function POSPage() {
                       <SelectTrigger className="h-10 text-[10px] font-black bg-white/5 border-white/10 text-white rounded-xl focus:ring-0 outline-none">
                         <SelectValue placeholder="System Default" />
                       </SelectTrigger>
-                      <SelectContent className="rounded-2xl border-slate-800 bg-slate-900 text-white">
+                      <SelectContent className="rounded-2xl border-slate-800 bg-fs-navy text-white">
                         <SelectItem
                           value="default"
                           className="text-[10px] font-black"
@@ -6491,7 +6471,7 @@ export default function POSPage() {
                       <SelectTrigger className="h-10 text-[10px] font-black bg-white/5 border-white/10 text-white rounded-xl focus:ring-0 outline-none">
                         <SelectValue placeholder="Disabled" />
                       </SelectTrigger>
-                      <SelectContent className="rounded-2xl border-slate-800 bg-slate-900 text-white">
+                      <SelectContent className="rounded-2xl border-slate-800 bg-fs-navy text-white">
                         <SelectItem
                           value="disabled"
                           className="text-[10px] font-black"
@@ -6514,7 +6494,7 @@ export default function POSPage() {
               </div>
               <div className="p-6 bg-slate-50 border-t border-slate-100">
                 <Button
-                  className="w-full h-12 rounded-[1.5rem] bg-slate-900 hover:bg-black text-white font-black uppercase tracking-widest shadow-xl transition-all active:scale-95"
+                  className="w-full h-12 rounded-[1.5rem] bg-fs-cobalt hover:bg-fs-hover text-white font-black uppercase tracking-widest shadow-xl transition-all active:scale-95"
                   onClick={() => setIsSettingsOpen(false)}
                 >
                   Update Configuration
@@ -6593,7 +6573,7 @@ export default function POSPage() {
                 <div className="flex flex-col gap-3 w-full print:hidden">
                   {posSettings.printingEnabled && (
                     <Button
-                      className="h-16 rounded-2xl bg-slate-900 hover:bg-black text-white font-black uppercase tracking-widest shadow-xl flex items-center justify-center gap-3"
+                      className="h-16 rounded-2xl bg-fs-cobalt hover:bg-fs-hover text-white font-black uppercase tracking-widest shadow-xl flex items-center justify-center gap-3"
                       onClick={() => handleSilentPrint()}
                     >
                       <Printer className="h-5 w-5" />
@@ -6702,7 +6682,7 @@ export default function POSPage() {
                   Review and reprint a specific transaction receipt.
                 </DialogDescription>
               </DialogHeader>
-              <div className="bg-slate-900 p-6 text-white relative">
+              <div className="bg-fs-navy p-6 text-white relative">
                 <button
                   onClick={() => setReprintInvoice(null)}
                   className="absolute top-4 right-4 h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-all"
@@ -6745,7 +6725,7 @@ export default function POSPage() {
                   </div>
                 </div>
                 <Button
-                  className="w-full h-12 rounded-xl bg-slate-900 hover:bg-black text-white font-black uppercase tracking-widest"
+                  className="w-full h-12 rounded-xl bg-fs-cobalt hover:bg-fs-hover text-white font-black uppercase tracking-widest"
                   onClick={() => {
                     handleSilentPrint(reprintInvoice, {
                       elementId: "reprint-receipt-48",
@@ -6781,7 +6761,7 @@ export default function POSPage() {
                   reprinting.
                 </DialogDescription>
               </DialogHeader>
-              <div className="bg-slate-900 p-6 text-white relative shrink-0">
+              <div className="bg-fs-navy p-6 text-white relative shrink-0">
                 <button
                   onClick={() => setIsReprintOpen(false)}
                   className="absolute top-4 right-4 h-8 w-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-all"
@@ -7149,7 +7129,7 @@ export default function POSPage() {
                   reconciliation.
                 </DialogDescription>
               </DialogHeader>
-              <div className="bg-purple-600 p-6 text-white relative shrink-0">
+              <div className="bg-fs-cobalt p-6 text-white relative shrink-0">
                 <button
                   onClick={() => setIsReportOpen(false)}
                   className="absolute top-4 right-4 h-8 w-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center transition-all"
@@ -7161,7 +7141,7 @@ export default function POSPage() {
                     <h3 className="text-xl font-black">
                       {reportType === "x" ? "X-Report" : "Z-Report"}
                     </h3>
-                    <p className="text-purple-200 text-xs mt-1">
+                    <p className="text-fs-tint text-xs mt-1">
                       {reportType === "x"
                         ? "Current day summary"
                         : canViewZReport
@@ -7194,7 +7174,7 @@ export default function POSPage() {
                         PDF
                       </Button>
                     )}
-                    <div className="flex bg-purple-700/50 p-1 rounded-xl">
+                    <div className="flex bg-fs-hover/50 p-1 rounded-xl">
                       {(["x", "z"] as const).map((t) => (
                         <button
                           key={t}
@@ -7202,8 +7182,8 @@ export default function POSPage() {
                           className={cn(
                             "px-3 py-1.5 rounded-lg text-xs font-black uppercase tracking-widest transition-all",
                             reportType === t
-                              ? "bg-white text-purple-600"
-                              : "text-purple-200",
+                              ? "bg-white text-fs-cobalt"
+                              : "text-fs-tint",
                             t === "z" && !canViewZReport && "text-amber-200",
                           )}
                         >
@@ -7217,7 +7197,7 @@ export default function POSPage() {
               <div className="flex-1 overflow-y-auto p-6 bg-white space-y-4">
                 {reportLoading && (
                   <div className="flex items-center justify-center py-12">
-                    <Loader2 className="h-8 w-8 animate-spin text-purple-500" />
+                    <Loader2 className="h-8 w-8 animate-spin text-fs-cobalt" />
                   </div>
                 )}
                 {reportData?.error && (
@@ -7238,31 +7218,31 @@ export default function POSPage() {
                         </p>
                         {reportData.currencies?.length > 0 ? (
                           reportData.currencies.map((c: any) => (
-                            <p key={c.code} className="text-xl font-black text-slate-900">
+                            <p key={c.code} className="text-xl font-black text-fs-navy">
                               {c.code} {Number(c.total).toFixed(2)}
                             </p>
                           ))
                         ) : (
-                          <p className="text-xl font-black text-slate-900">0.00</p>
+                          <p className="text-xl font-black text-fs-navy">0.00</p>
                         )}
                       </div>
                       <div className="bg-slate-50 rounded-2xl p-4">
                         <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
                           Items Sold
                         </p>
-                        <p className="text-xl font-black text-slate-900">
+                        <p className="text-xl font-black text-fs-navy">
                           {reportData.summary.productsSold}
                         </p>
                       </div>
                     </div>
 
                     {/* Currency Breakdown */}
-                    <div className="border border-purple-100 rounded-2xl overflow-hidden mt-4">
-                      <div className="bg-purple-600 px-4 py-2 flex items-center justify-between">
+                    <div className="border border-fs-outline rounded-2xl overflow-hidden mt-4">
+                      <div className="bg-fs-cobalt px-4 py-2 flex items-center justify-between">
                         <span className="text-xs font-black text-white uppercase tracking-widest">
                           Revenue by Currency
                         </span>
-                        <span className="text-xs font-black text-purple-200">
+                        <span className="text-xs font-black text-fs-tint">
                           {reportData.summary.invoiceCount} invoices
                         </span>
                       </div>
@@ -7308,7 +7288,7 @@ export default function POSPage() {
                               <span className="text-xs font-black text-slate-400">
                                 {cashier.count} sales
                               </span>
-                              <span className=" font-black text-slate-900">
+                              <span className=" font-black text-fs-navy">
                                 {cashier.currency || POS_DEFAULT_CURRENCY} {Number(cashier.total).toFixed(2)}
                               </span>
                             </div>
@@ -7391,7 +7371,7 @@ export default function POSPage() {
                                   Qty: {item.quantity}
                                 </span>
                               </div>
-                              <span className=" font-black text-slate-900">
+                              <span className=" font-black text-fs-navy">
                                 {item.currency || POS_DEFAULT_CURRENCY} {Number(item.total).toFixed(2)}
                               </span>
                             </div>
@@ -7532,7 +7512,7 @@ export default function POSPage() {
                 </div>
 
                 <Button
-                  className="w-full h-14 rounded-2xl bg-slate-900 hover:bg-black text-white font-black uppercase tracking-widest mt-4 shadow-xl"
+                  className="w-full h-14 rounded-2xl bg-fs-cobalt hover:bg-fs-hover text-white font-black uppercase tracking-widest mt-4 shadow-xl"
                   disabled={isCreatingCustomer || !newCustomer.name}
                   onClick={handleQuickAddCustomer}
                 >
@@ -7553,7 +7533,7 @@ export default function POSPage() {
               if (!open) setSimulationData(null);
             }}
           >
-            <DialogContent className="sm:max-w-[400px] rounded-[3rem] border-none shadow-2xl p-0 overflow-hidden outline-none bg-slate-900">
+            <DialogContent className="sm:max-w-[400px] rounded-[3rem] border-none shadow-2xl p-0 overflow-hidden outline-none bg-fs-navy">
               <DialogHeader className="p-6 text-white text-center pb-2">
                 <div className="mx-auto w-12 h-12 rounded-2xl bg-primary/20 flex items-center justify-center mb-3">
                   <Printer className="h-6 w-6 text-primary" />

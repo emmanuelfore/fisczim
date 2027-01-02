@@ -230,13 +230,14 @@ import {
   resolveSupplierBillMatch,
 } from "./lib/supplier-bill-match.js";
 import { threeWayMatchStatus } from "./lib/three-way-match.js";
-import { baseCurrencyOf } from "@shared/currency";
+import { baseCurrencyOf, isLotiFiscalAccount } from "@shared/currency";
 import { resolveProductScope } from "@shared/product-scope";
 import { isQuotationDocument } from "@shared/quotation-document";
 import { allocateOrderDiscount, linesWithOrderDiscount } from "@shared/order-discount";
 import { currentVatRate, standardVatRate } from "@shared/vat-rate";
 import { NON_OPERATIONAL, isNonOperational, statusOnReturn } from "@shared/client-status";
 import { refreshPlatformCustomers } from "./lib/platform-customers.js";
+import { OFFLINE_RECEIPT_FIELDS, asCreatedAt, isPhoneSaleNumber, offlineNumbersStillNext, queuedSaleTime, salesOfShift, shiftForQueuedSale } from "./lib/queued-sales.js";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -330,7 +331,8 @@ export async function registerRoutes(
     quantity: Number(item.quantity || 0).toFixed(4),
     unitPrice: Number(item.unitPrice || 0).toFixed(4),
     discountAmount: Number(item.discountAmount || 0).toFixed(4),
-    taxRate: Number(item.taxRate || 0).toFixed(4),
+    // A text line of an old sale may carry 15% in one copy and today's 15.5% in the other.
+    taxRate: (!item.productId && Number(item.taxRate) === 15 ? 15.5 : Number(item.taxRate || 0)).toFixed(4),
     lineTotal: Number(item.lineTotal || 0).toFixed(4),
     taxTypeId: item.taxTypeId ?? null,
     batchId: item.batchId ?? null,
@@ -482,7 +484,9 @@ export async function registerRoutes(
    * what the till charged, and no stock moves. Only a product that no longer exists anywhere
    * counts: one that belongs to another company is still refused.
    */
-  const detachDeletedProducts = async (companyId: number, items: any[]) => {
+  const detachDeletedProducts = async (company: any, input: any) => {
+    const companyId = Number(company.id);
+    const items: any[] = input.items;
     const idsOf = (field: string) => Array.from(new Set(items.map((item) => Number(item?.[field])).filter((id) => Number.isInteger(id) && id > 0)));
     const productIds = idsOf("productId");
     if (!productIds.length) return [];
@@ -495,10 +499,16 @@ export async function registerRoutes(
       ? (await db.select({ id: taxTypes.id }).from(taxTypes)
           .where(and(or(eq(taxTypes.companyId, companyId), isNull(taxTypes.companyId)), inArray(taxTypes.id, taxIds)))).map((row) => Number(row.id))
       : []);
+    const companyTaxes = await storage.getTaxTypes(companyId);
     return gone.map((item) => {
       const line = { productId: Number(item.productId), description: String(item.description) };
       item.productId = null;
-      if (!ownTaxIds.has(Number(item.taxTypeId))) item.taxTypeId = null;
+      if (!ownTaxIds.has(Number(item.taxTypeId))) {
+        item.taxTypeId = null;
+        // The till may still have charged at the old VAT rate. Only an inclusive price stays
+        // what the customer paid when the rate is brought up to date.
+        if (input.taxInclusive ?? company.taxInclusive) item.taxRate = String(currentVatRate(company, item.taxRate, companyTaxes));
+      }
       return line;
     });
   };
@@ -4611,6 +4621,8 @@ export async function registerRoutes(
         companyId,
         branchId,
         userId: (req.user as any).id,
+        // The database's own clock runs in local time, unlike the time a shift is closed.
+        startTime: new Date(),
         status: "open"
       });
       const shift = await storage.createPosShift(data);
@@ -13474,6 +13486,8 @@ export async function registerRoutes(
       // pos.sell plus an active/recovered/auto-opened server shift. Otherwise
       // the sale falls through the normal invoice-issue approval gate.
       const posRequested = !!input.isPos;
+      // A sale that waited on the till belongs to the day it was made.
+      const soldAt = posRequested && ticketId === undefined ? queuedSaleTime(req.body, !!idempotencyKey) : null;
       let activeShift: any = null;
       let canSell = false;
       let posContextReason = "";
@@ -13485,7 +13499,9 @@ export async function registerRoutes(
           if (!canSell) {
             posContextReason = "missing pos.sell permission";
           } else {
-            activeShift = await storage.getActivePosShift(companyId, userId, requestBranchId || undefined);
+            activeShift = soldAt
+              ? await shiftForQueuedSale(companyId, userId, soldAt, requestBranchId)
+              : await storage.getActivePosShift(companyId, userId, requestBranchId || undefined);
             const saleDate = input.issueDate instanceof Date
               ? input.issueDate
               : new Date(input.issueDate || Date.now());
@@ -13557,7 +13573,7 @@ export async function registerRoutes(
       // compared. Approval thresholds use the pre-discount gross total.
       // Keep the checkout rate for POS receipts that may have been signed offline.
       const deletedProductLines = effectiveIsPos && input.status !== "draft"
-        ? await detachDeletedProducts(companyId, input.items as any[])
+        ? await detachDeletedProducts(company, input)
         : [];
       const posAmountsInInvoiceCurrency: boolean = effectiveIsPos && req.body.posAmountsInInvoiceCurrency === true;
       const capturedRate = Number(input.exchangeRate);
@@ -13617,7 +13633,7 @@ export async function registerRoutes(
 
       // The phone app replays its queue without a key, but each sale keeps the number and
       // exact time it was given at checkout, which identify it just as well.
-      const identifiesSale = !!idempotencyKey || /^POS-\d{13}$/.test(String(input.invoiceNumber || ""));
+      const identifiesSale = !!idempotencyKey || isPhoneSaleNumber(input.invoiceNumber);
       const duplicatePosInvoice = isTableTicket || ticketId !== undefined ? null : await findDuplicatePosInvoice(input, companyId, userId, activeShift?.id, requestBranchId, identifiesSale);
       const answerDuplicate = (original: any) => {
         markPerf("duplicate_replay_detected");
@@ -13735,6 +13751,16 @@ export async function registerRoutes(
         }
       }
 
+      // The till numbered this receipt itself. If other receipts took those numbers while it
+      // waited, it was never recorded with ZIMRA and needs fresh ones.
+      if (soldAt && effectiveIsPos && input.isFiscalized !== false && (input as any).fiscalSignature && !isLotiFiscalAccount(company as any)) {
+        const fiscalBranch = requestBranchId ? await storage.getBranch(requestBranchId) : null;
+        const fiscalState = getFiscalStateCarrier(await storage.getCompany(companyId) as any, fiscalBranch as any);
+        if (!offlineNumbersStillNext(input, fiscalState)) {
+          for (const field of OFFLINE_RECEIPT_FIELDS) delete (input as any)[field];
+        }
+      }
+
       let replayed: any = null;
       let invoice: any = await transactionWithRetry(async (tx) => {
         if (effectiveIsPos && !isTableTicket && ticketId === undefined) {
@@ -13751,6 +13777,7 @@ export async function registerRoutes(
           companyId,
           createdBy: userId,
           shiftId: activeShift?.id || undefined,
+          ...(soldAt && effectiveIsPos ? { createdAt: asCreatedAt(soldAt), alreadySold: true } : {}),
           branchId: requestBranchId,
           partnerId: input.partnerId ?? undefined,
           revenueSharePercent: input.revenueSharePercent != null ? String(input.revenueSharePercent) : undefined,
@@ -13803,6 +13830,9 @@ export async function registerRoutes(
         return inv;
       });
       if (replayed) return answerDuplicate(replayed);
+      if (soldAt && effectiveIsPos && Date.now() - soldAt.getTime() > 5 * 60 * 1000) {
+        await logAction(companyId, userId, "POS_QUEUED_SALE_RECORDED", "invoice", String(invoice.id), { soldAt: soldAt.toISOString(), shiftId: activeShift.id });
+      }
       if (deletedProductLines.length) {
         await logAction(companyId, userId, "POS_SALE_WITH_DELETED_PRODUCT", "invoice", String(invoice.id), { lines: deletedProductLines });
       }
@@ -17490,13 +17520,7 @@ export async function registerRoutes(
         const sinceDate = lastDrop ? new Date(lastDrop.createdAt!) : new Date(shift.startTime);
 
         const shiftInvoices = await db.query.invoices.findMany({
-          where: and(
-            eq(invoices.companyId, companyId),
-            eq(invoices.createdBy, shift.userId),
-            eq(invoices.isPos, true),
-            gte(invoices.createdAt, sinceDate),
-            notInArray(invoices.status, ['cancelled', 'draft'])
-          )
+          where: and(salesOfShift(shift), lastDrop ? gte(invoices.createdAt, sinceDate) : undefined)
         });
 
         const cashSales = shiftInvoices.reduce((sum, inv) => {
@@ -17560,20 +17584,7 @@ export async function registerRoutes(
 
       // Calculate sales for each shift
       const shiftsWithSales = await Promise.all(shifts.map(async (shift) => {
-        // Get all invoices created during this shift
-        const shiftStart = new Date(shift.startTime);
-        const shiftEnd = shift.endTime ? new Date(shift.endTime) : new Date();
-
-        const shiftInvoices = await db.query.invoices.findMany({
-          where: and(
-            eq(invoices.companyId, companyId),
-            eq(invoices.createdBy, shift.userId),
-            eq(invoices.isPos, true),
-            gte(invoices.createdAt, shiftStart),
-            lte(invoices.createdAt, shiftEnd),
-            notInArray(invoices.status, ['cancelled', 'draft'])
-          )
-        });
+        const shiftInvoices = await db.query.invoices.findMany({ where: salesOfShift(shift) });
 
         // Get shift transactions (drops and payouts)
         const shiftTransactions = await db.query.posShiftTransactions.findMany({
@@ -17696,19 +17707,7 @@ export async function registerRoutes(
       }
 
       // Calculate expected cash (same logic as reports endpoint)
-      const shiftStart = new Date(shift.startTime);
-      const shiftEnd = shift.endTime ? new Date(shift.endTime) : new Date();
-
-      const shiftInvoices = await db.query.invoices.findMany({
-        where: and(
-          eq(invoices.companyId, companyId),
-          eq(invoices.createdBy, shift.userId),
-          eq(invoices.isPos, true),
-          gte(invoices.createdAt, shiftStart),
-          lte(invoices.createdAt, shiftEnd),
-          notInArray(invoices.status, ['cancelled', 'draft'])
-        )
-      });
+      const shiftInvoices = await db.query.invoices.findMany({ where: salesOfShift(shift) });
 
       const shiftTransactions = await getShiftTransactions(shiftId, companyId);
 

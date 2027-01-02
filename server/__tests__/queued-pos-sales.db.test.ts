@@ -11,6 +11,9 @@ import { createServer, type Server } from "http";
 import type { AddressInfo } from "net";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
+const fiscalise = vi.hoisted(() => vi.fn());
+vi.mock("../lib/fiscalization.js", async (original) => ({ ...(await original<any>()), processInvoiceFiscalization: fiscalise }));
+
 const testUrl = process.env.TEST_DATABASE_URL || "";
 const target = testUrl ? new URL(testUrl) : null;
 const enabled = !!target && ["localhost", "127.0.0.1"].includes(target.hostname) && /qa|test/i.test(target.pathname);
@@ -62,13 +65,12 @@ describe.skipIf(!enabled)("queued till sales", () => {
   const salesAt = (issueDate: string) => db.select().from(schema.invoices)
     .where(and(eq(schema.invoices.companyId, company.id), eq(schema.invoices.issueDate, new Date(issueDate))));
 
-  let minute = 0;
+  let sold = 0;
   const line = (product: { id: number; name: string }, extra: any = {}) => ({
     productId: product.id, description: product.name, quantity: "1", unitPrice: "10", discountAmount: "0", taxRate: "15.5", lineTotal: "10.00", taxTypeId: null, ...extra,
   });
   /** As the phone app queues it: a shift id made from the clock, and no key when it is sent again. */
-  const phoneSale = (items: any[], extra: any = {}) => {
-    const when = Date.now() - 3_600_000 * ++minute;
+  const phoneSale = (items: any[], extra: any = {}, when = Date.now() - 20_000 * ++sold) => {
     return {
       customerId: customer.id, subtotal: "8.66", taxAmount: "1.34", total: "10.00", currency: "USD", exchangeRate: "1", paymentMethod: "CASH",
       status: "issued", notes: "POS Transaction (Mobile)", discountAmount: "0.00", taxInclusive: true, transactionType: "Invoice", isFiscalized: false,
@@ -108,10 +110,128 @@ describe.skipIf(!enabled)("queued till sales", () => {
 
   afterAll(async () => { await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve())); });
 
+  const DAY = 86_400_000;
+  const reportOf = async (shiftId: number) => {
+    const res = await call(owner, "GET", `/api/pos/reports/shifts?companyId=${company.id}`);
+    expect(res.status).toBe(200);
+    return res.body.find((shift: any) => shift.id === shiftId);
+  };
+  const addShift = async (start: number, end: number, actualCash = "0") => {
+    const [shift] = await db.insert(schema.posShifts).values({
+      companyId: company.id, userId: cashier, startTime: new Date(start), endTime: new Date(end), openingBalance: "0", status: "closed", actualCash,
+    }).returning();
+    return shift;
+  };
+  const noonDaysAgo = (days: number) => Math.floor(Date.now() / DAY) * DAY - days * DAY + 10 * 3_600_000;
+
+  test("yesterday's sale counts on yesterday's shift and leaves today's till alone", async () => {
+    const noon = noonDaysAgo(1);
+    const yesterday = await addShift(noon - 4 * 3_600_000, noon + 4 * 3_600_000, "10");
+    const today = await currentShift();
+    const before = await reportOf(today.id);
+    const summaryBefore = (await call(cashier, "GET", `/api/pos/shifts/${today.id}/summary`)).body;
+    expect((await reportOf(yesterday.id)).cashVariance).toBe(10);
+
+    const res = await send(phoneSale([line(tea)], {}, noon));
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body.shiftId).toBe(yesterday.id);
+    expect(await reportOf(yesterday.id)).toMatchObject({ totalSales: 10, cashSales: 10, expectedCash: 10, cashVariance: 0 });
+    expect(await reportOf(today.id)).toMatchObject({ totalSales: before.totalSales, expectedCash: before.expectedCash });
+    expect((await call(cashier, "GET", `/api/pos/shifts/${today.id}/summary`)).body.totalSales).toBe(summaryBefore.totalSales);
+
+    const receipts = (await call(cashier, "GET", `/api/pos/last-receipt?companyId=${company.id}`)).body;
+    expect(receipts.map((receipt: any) => receipt.id)).not.toContain(res.body.id);
+  });
+
+  test("a day without a shift gets one closed shift for all its late sales", async () => {
+    const noon = noonDaysAgo(9);
+    const results = await Promise.all([0, 1, 2].map((i) => send(phoneSale([line(tea)], {}, noon + i * 60_000))));
+    expect(results.map((r) => r.status)).toEqual([201, 201, 201]);
+    const shifts = new Set(results.map((r) => r.body.shiftId));
+    expect(shifts.size).toBe(1);
+    expect(shifts.has((await currentShift()).id)).toBe(false);
+    expect(await reportOf([...shifts][0])).toMatchObject({ status: "closed", totalSales: 30 });
+  });
+
+  test("the desktop till's queue is booked by its checkout time too", async () => {
+    const noon = noonDaysAgo(6);
+    const key = `pos-${company.id}-${noon}-abcd1234`;
+    const sale = { ...phoneSale([line(tea)], {}, noon), invoiceNumber: undefined, shiftId: undefined, idempotencyKey: key, isOfflineSync: true };
+    const res = await send(sale, { "Idempotency-Key": key });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body.shiftId).not.toBe((await currentShift()).id);
+  });
+
+  test("a shift report counts a sale made just before closing", async () => {
+    const shift = await currentShift();
+    const before = (await reportOf(shift.id)).totalSales;
+    const sale = phoneSale([line(tea)]);
+    expect((await send(sale, { "Idempotency-Key": crypto.randomUUID() })).body.shiftId).toBe(shift.id);
+    await call(cashier, "POST", `/api/pos/shifts/${shift.id}/close`, { closingBalance: "0" });
+    expect((await reportOf(shift.id)).totalSales).toBe(before + 10);
+    await call(cashier, "POST", "/api/pos/shifts/open", { companyId: company.id, openingBalance: "0" });
+  });
+
+  test("a queued sale goes through without stock; a new one is still refused", async () => {
+    const empty = await addProduct(owner, company.id, "Scarce");
+    const many = [line(empty, { quantity: "150", lineTotal: "1500.00" })];
+    const fresh = await send(phoneSale(many), { "Idempotency-Key": crypto.randomUUID() });
+    expect(fresh.status).toBe(409);
+    expect((await send(phoneSale(many))).status).toBe(201);
+    expect(await stockOf(empty.id)).toBe(-50);
+  });
+
+  describe("fiscalisation of queued sales", () => {
+    const signed = (extra: any = {}) => ({
+      isFiscalized: true, fiscalSignature: "SIGNED", receiptDeviceSignature: "HASH", verificationCode: "CODE", qrCodeData: "QR", receiptGlobalNo: 41,
+      receiptCounter: 7, fiscalDayNo: 3, offlinePreviousHash: "PREVIOUS", offlineDate: "2026-12-30T10:00:00", ...extra,
+    });
+    const stored = async (id: number) => (await db.select().from(schema.invoices).where(eq(schema.invoices.id, id)))[0];
+    beforeAll(async () => {
+      fiscalise.mockImplementation(async (id: number) => storage.getInvoice(id));
+      await storage.updateCompany(company.id, {
+        fdmsDeviceId: "1", zimraPrivateKey: "KEY", zimraCertificate: "CERT", fiscalDayOpen: true, currentFiscalDayNo: 3,
+        lastReceiptGlobalNo: 40, dailyReceiptCount: 6, lastFiscalHash: "PREVIOUS",
+      } as any);
+    });
+
+    test("a receipt that is still next keeps its printed numbers", async () => {
+      fiscalise.mockClear();
+      const res = await send(phoneSale([line(tea)], signed()));
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      expect(fiscalise).toHaveBeenCalledTimes(1);
+      expect(await stored(res.body.id)).toMatchObject({ fiscalSignature: "SIGNED", receiptGlobalNo: 41, receiptCounter: 7 });
+    });
+
+    test.each([["a used number", { receiptGlobalNo: 30 }], ["a skipped number", { receiptGlobalNo: 55 }], ["another day's count", { receiptCounter: 90 }], ["another previous receipt", { offlinePreviousHash: "OTHER" }]])(
+      "a receipt with %s is sent for fresh numbers", async (_name, extra) => {
+        fiscalise.mockClear();
+        const res = await send(phoneSale([line(tea)], signed(extra)));
+        expect(res.status, JSON.stringify(res.body)).toBe(201);
+        expect(fiscalise).toHaveBeenCalledTimes(1);
+        expect(await stored(res.body.id)).toMatchObject({ fiscalSignature: null, receiptGlobalNo: null, receiptCounter: null, qrCodeData: null, offlineDate: null });
+      });
+
+    test("a sale made with fiscalisation off is not sent", async () => {
+      fiscalise.mockClear();
+      const res = await send(phoneSale([line(tea)], { isFiscalized: false }));
+      expect(res.status).toBe(201);
+      expect(fiscalise).not.toHaveBeenCalled();
+      const jobs = await db.select().from(schema.fiscalizationJobs).where(eq(schema.fiscalizationJobs.invoiceId, res.body.id));
+      expect(jobs).toHaveLength(0);
+    });
+
+    test("a sale sent at checkout is left as it was", async () => {
+      const sale = phoneSale([line(tea)], signed({ receiptGlobalNo: 55 }));
+      const res = await send(sale, { "Idempotency-Key": crypto.randomUUID() });
+      expect(await stored(res.body.id)).toMatchObject({ fiscalSignature: "SIGNED", receiptGlobalNo: 55 });
+    });
+  });
+
   test.each([["a clock time", 1_794_231_812_635], ["a queue name", "offline-shift-1"], ["another number", 2_147_483_647]])(
     "a shift id that is %s is replaced by the cashier's own shift", async (_name, shiftId) => {
       const before = await stockOf(tea.id);
-      const res = await send(phoneSale([line(tea)], { shiftId }));
+      const res = await send(phoneSale([line(tea)], { shiftId }, Date.now()));
       expect(res.status, JSON.stringify(res.body)).toBe(201);
       expect(res.body).toMatchObject({ isPos: true, status: "paid", total: "10.00", shiftId: (await currentShift()).id });
       expect(await stockOf(tea.id)).toBe(before - 1);

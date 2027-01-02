@@ -2172,6 +2172,9 @@ export class DatabaseStorage implements IStorage {
       }
       // Request-only flags; not columns on the invoices table.
       const requestedFiscal = invoiceData.isFiscalized !== false;
+      // The goods of a sale that waited on the till have left already, whatever stock says now.
+      const alreadySold = invoiceData.alreadySold === true;
+      delete invoiceData.alreadySold;
       delete invoiceData.isFiscalized;
       delete invoiceData.revenueAccountCode;
       delete invoiceData.agencyDisbursements;
@@ -2336,7 +2339,7 @@ export class DatabaseStorage implements IStorage {
         .from(companies)
         .where(eq(companies.id, invoiceData.companyId))
         .limit(1);
-      const allowNegativeStock = inventoryPolicy?.allowNegativeStock ?? false;
+      const allowNegativeStock = alreadySold || (inventoryPolicy?.allowNegativeStock ?? false);
 
       const assertListStockAvailable = async (productId: number, quantity: number, productName: string) => {
         const [stock] = await tx
@@ -2485,7 +2488,7 @@ export class DatabaseStorage implements IStorage {
               if (item.batchId) {
                 const [batch] = await tx.select().from(productBatches).where(eq(productBatches.id, item.batchId));
                 if (!batch) throw new Error(`Batch not found for product ${product.name}`);
-                if (new Date(batch.expiryDate) <= new Date() || batch.isExpired) {
+                if (!alreadySold && (new Date(batch.expiryDate) <= new Date() || batch.isExpired)) {
                   throw new Error(`Cannot sell expired batch ${batch.batchNumber} for product ${product.name}`);
                 }
               } else {

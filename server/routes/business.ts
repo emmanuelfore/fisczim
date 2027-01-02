@@ -21,17 +21,19 @@ const getToday = () =>
     new Date(),
   );
 const cash = sql`a.code in ('1000','1001')`;
+// FiscalStack Solutions excluded the 2 Jan 2027 expense #103 from this tracker only.
+const excludedJournal = 74893;
 const posted = sql`from journal_entries j join ledger_entries l on j.id=l.journal_entry_id
  join accounts a on a.id=l.account_id and a.company_id=j.company_id
- where j.company_id=${company} and j.status='POSTED' and l.currency='USD'`;
+ where j.company_id=${company} and j.status='POSTED' and l.currency='USD'
+ and j.id <> ${excludedJournal} and j.reversal_of_journal_entry_id is distinct from ${excludedJournal}`;
 const date = sql`(j.entry_date at time zone 'UTC' at time zone 'Africa/Harare')::date`;
 const movement = sql`case when l.type='DEBIT' then l.amount else -l.amount end`;
 // First day of the internal cash tracker. Historical GL reports retain all postings.
 const trackerStart = "2027-01-01";
 const balance =
-  () => sql`select coalesce(sum(${movement}),0) total from journal_entries j join ledger_entries l on j.id=l.journal_entry_id
- join accounts a on a.id=l.account_id and a.company_id=j.company_id
- where j.company_id=${company} and j.status='POSTED' and l.currency='USD' and ${cash} and ${date}>=${trackerStart} and ${date}<=${getToday()}`;
+  () => sql`select coalesce(sum(${movement}),0) total ${posted}
+   and ${cash} and ${date}>=${trackerStart} and ${date}<=${getToday()}`;
 const savings = sql`select coalesce(sum(amount),0) total from business_plans where company_id=${company} and kind='reserve' and starts>=${trackerStart}`;
 function bounds(period: (typeof periods)[number], on: string) {
   const start = new Date(on + "T00:00:00Z");

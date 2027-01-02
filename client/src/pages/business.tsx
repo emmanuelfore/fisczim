@@ -1,3 +1,4 @@
+import "./business.css";
 import { useState, useEffect } from "react";
 import { Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -13,6 +14,13 @@ import { useActiveCompany } from "@/hooks/use-active-company";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useToast } from "@/hooks/use-toast";
 import {
+  Wallet,
+  LayoutGrid,
+  ArrowLeftRight,
+  Target,
+  ChartColumn,
+  ChevronDown,
+  ReceiptText,
   ArrowDownLeft,
   ArrowUpRight,
   FilePlus2,
@@ -84,7 +92,7 @@ const short = (day: string) =>
     year: "numeric",
     timeZone: "UTC",
   });
-const box = "min-w-0 rounded-2xl border bg-card p-3 sm:p-5 space-y-3";
+const box = "biz-card space-y-3";
 const btn =
   "inline-flex min-h-11 items-center justify-center gap-1 rounded-xl px-2 text-sm font-semibold border hover:bg-muted disabled:opacity-45";
 const primary =
@@ -313,323 +321,424 @@ function OverviewPage() {
       ),
       "business-" + period + "-" + d.start + ".csv",
     );
+  const actions = (
+    <div className="biz-actions">
+      {(receive || other) && (
+        <button onClick={() => M(receive ? "payment" : "other")}>
+          <span className="biz-green">
+            <ArrowDownLeft />
+          </span>
+          Money in
+        </button>
+      )}
+      {can("expenses.create") && (
+        <button onClick={() => M("expense")}>
+          <span className="biz-red">
+            <ArrowUpRight />
+          </span>
+          Money out
+        </button>
+      )}
+      {can("nav.invoices") && (
+        <Link href="/invoices/new">
+          <span className="biz-blue">
+            <FilePlus2 />
+          </span>
+          New invoice
+        </Link>
+      )}
+      {d.canManage && (
+        <button onClick={() => M("reserve")}>
+          <span className="biz-violet">
+            <PiggyBank />
+          </span>
+          Savings
+        </button>
+      )}
+    </div>
+  );
   return (
-    <main
+    <div
       id="business"
-      className="mx-auto max-w-5xl min-w-0 space-y-4 pb-12 text-sm tabular-nums [overflow-wrap:anywhere]"
+      className="mx-auto max-w-[1150px] min-w-0 space-y-4 pb-12 text-sm tabular-nums [overflow-wrap:anywhere]"
     >
-      <nav
-        aria-label="Business"
-        className="sticky top-0 z-10 flex rounded-xl bg-muted p-1"
-      >
-        {["Home", "Transactions", "Targets", "Reports"].map((t) => (
-          <button
-            key={t}
-            aria-current={t === tab ? "page" : undefined}
-            onClick={() => navigate(t)}
-            className={
-              "min-h-11 grow px-0.5 text-xs sm:text-sm font-semibold rounded-lg " +
-              (tab === t
-                ? "bg-card shadow-sm text-foreground"
-                : "text-muted-foreground")
-            }
-          >
-            {t}
-          </button>
-        ))}
+      <div className="flex items-center justify-between gap-2 lg:hidden">
+        <h1 className="text-[22px] leading-tight font-bold tracking-tight">
+          Business overview
+        </h1>
+        <span className="text-[12px] font-semibold text-slate-500">
+          {short(d.today)}
+        </span>
+      </div>
+      <nav aria-label="Business" className="biz-nav">
+        {["Home", "Transactions", "Targets", "Reports"].map((t, i) => {
+          const Icon = [LayoutGrid, ArrowLeftRight, Target, ChartColumn][i];
+          return (
+            <button
+              key={t}
+              aria-current={t === tab ? "page" : undefined}
+              onClick={() => navigate(t)}
+            >
+              <Icon size={17} aria-hidden="true" />
+              {t}
+            </button>
+          );
+        })}
       </nav>
       {home && (
         <>
-          <section className="rounded-2xl bg-gradient-to-br from-fs-navy to-fs-cobalt p-4 sm:p-6 text-white">
-            <div className="flex items-center justify-between">
-              <h1 className="font-semibold">Money available · USD</h1>
-              <button className="p-3" aria-label="Refresh" onClick={refresh}>
-                <RefreshCw size={17} />
-              </button>
-            </div>
-            <p className="text-3xl sm:text-4xl font-bold tracking-tight">
-              {money(available)}
-            </p>
-            <div className="mt-5 grid grid-cols-2 gap-3 border-t border-white/20 pt-3">
-              <div>
-                Net cash
-                <strong className="block text-lg">{money(d.total)}</strong>
-              </div>
-              <div>
-                Set aside
-                <strong className="block text-lg">{money(d.reserved)}</strong>
-              </div>
-            </div>
-            <p className="mt-2 text-xs text-white/85">
-              Tracking from $0.00 on 1 Jan 2027 · As of {short(d.today)}
-            </p>
-          </section>
-          <div className="grid grid-cols-2 gap-2 md:flex md:[&>*]:flex-1">
-            {(receive || other) && (
-              <button
-                className={
-                  primary + " flex items-center justify-center gap-1 text-sm"
-                }
-                onClick={() => M(receive ? "payment" : "other")}
+          <div className="biz-intro">
+            <section className="biz-wallet" aria-label="Current cash balance">
+              <svg
+                aria-hidden="true"
+                className="biz-waves"
+                viewBox="0 0 430 210"
+                preserveAspectRatio="none"
               >
-                <ArrowDownLeft size={17} />
-                Money in
-              </button>
-            )}
-            {can("expenses.create") && (
-              <button className={btn} onClick={() => M("expense")}>
-                <ArrowUpRight size={17} />
-                Money out
-              </button>
-            )}
-            {can("nav.invoices") && (
-              <Link className={btn} href="/invoices/new">
-                <FilePlus2 size={16} />
-                New invoice
-              </Link>
-            )}
-            {d.canManage && (
-              <button className={btn} onClick={() => M("reserve")}>
-                <PiggyBank size={17} />
-                Savings
-              </button>
-            )}
+                {Array.from({ length: 26 }, (_, i) => (
+                  <path
+                    key={i}
+                    fill="none"
+                    d={`M 90 ${238 + i * 5} C 245 ${80 + i * 6}, 280 ${230 - i * 9}, 333 ${72 - i * 4} S 432 ${32 + i * 4}, 474 ${-44 + i * 4}`}
+                    stroke="white"
+                    strokeWidth=".85"
+                    opacity={0.095 + i * 0.008}
+                  />
+                ))}
+              </svg>
+              <div className="relative flex items-center gap-2 font-medium">
+                <Wallet size={18} />
+                Money available<span className="biz-unit">USD</span>
+                <button
+                  aria-label="Refresh"
+                  className="ml-auto -mr-2 -my-2.5 grid h-11 w-11 place-items-center rounded-full hover:bg-white/10"
+                  onClick={refresh}
+                >
+                  <RefreshCw
+                    size={16}
+                    className={overview.isFetching ? "animate-spin" : ""}
+                  />
+                </button>
+              </div>
+              <div className="relative mt-2 mb-4 text-[clamp(1.875rem,8.5vw,2.65rem)] font-bold leading-tight tracking-tight">
+                {money(available)}
+              </div>
+              <dl className="relative grid grid-cols-2 gap-2 border-t border-white/20 pt-3">
+                <div>
+                  <dt>Net cash</dt>
+                  <dd>{money(d.total)}</dd>
+                </div>
+                <div className="border-l border-white/20 pl-4">
+                  <dt>Set aside</dt>
+                  <dd>{money(d.reserved)}</dd>
+                </div>
+              </dl>
+            </section>
+            {actions}
           </div>
           {receive && +d.open.n > 0 && (
             <button
-              className={btn + " w-full justify-between px-3"}
+              className={btn + " w-full justify-between px-4 bg-white"}
               onClick={() => M("payment")}
             >
-              <span>{d.open.n} unpaid since Jan 2027</span>
+              <span>
+                {d.open.n} unpaid {+d.open.n === 1 ? "invoice" : "invoices"}
+              </span>
               <span>{money(d.open.due)} →</span>
             </button>
           )}
         </>
       )}
-      <section className="space-y-2">
-        <div className="grid grid-cols-4 gap-1">
-          {["day", "week", "month", "year"].map((v) => (
+      {tab === "Transactions" && actions}
+      <section className="biz-period" aria-label="Reporting period">
+        <div className="biz-dates">
+          <div className="flex items-center gap-1">
             <button
-              key={v}
-              aria-pressed={v === period}
+              aria-label="Previous period"
               onClick={() => {
-                P(v);
+                D(dayBefore(d.start));
+                N(0);
+              }}
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <button
+              title={"Return to current " + period}
+              onClick={() => {
                 D("");
                 N(0);
               }}
-              className={
-                btn +
-                " capitalize " +
-                (period === v ? "bg-fs-tint text-fs-navy border-fs-cobalt" : "")
-              }
+              className="font-bold"
             >
-              {v}
+              <span>
+                {period === "month"
+                  ? new Date(d.start).toLocaleDateString("en-GB", {
+                      month: "long",
+                      year: "numeric",
+                      timeZone: "UTC",
+                    })
+                  : period === "year"
+                    ? d.start.slice(0, 4)
+                    : dates}
+                {on && (d.today < d.start || d.today >= d.end) && (
+                  <small className="block text-fs-cobalt">
+                    Back to current {period}
+                  </small>
+                )}
+              </span>
             </button>
-          ))}
-        </div>
-        <div className="flex items-center justify-between text-center">
-          <button
-            aria-label="Previous period"
-            className="p-3"
-            onClick={() => {
-              D(dayBefore(d.start));
-              N(0);
-            }}
-          >
-            <ChevronLeft size={18} />
-          </button>
-          <button
-            className="min-h-11 font-medium text-xs sm:text-sm"
-            onClick={() => {
-              D("");
-              N(0);
-            }}
-          >
-            {dates}
-            {on && (
-              <small className="block text-fs-cobalt">
-                Back to current {period}
-              </small>
-            )}
-          </button>
-          <button
-            aria-label="Next period"
-            className="p-3"
-            onClick={() => {
-              D(d.end);
-              N(0);
-            }}
-          >
-            <ChevronRight size={18} />
-          </button>
-        </div>
-      </section>
-      {home && (
-        <div className="grid gap-2 sm:grid-cols-3">
-          {["received", "spent", "net"].map((k) => (
-            <div
-              key={k}
-              className="flex items-center justify-between gap-2 rounded-xl border bg-card p-3 sm:block"
-            >
-              <span className="text-muted-foreground">{labels[k]}</span>
-              <strong
-                className={
-                  "block text-base " +
-                  (k === "received" ? "text-emerald-700" : "")
-                }
-              >
-                {money(d.stats[k])}
-              </strong>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {(tab === "Targets" || (home && goals.length > 0)) && (
-        <section className={box}>
-          <div className="flex items-center justify-between">
-            <h2 className="font-bold text-base">Targets</h2>
-            {home ? (
-              <button className={btn} onClick={() => navigate("Targets")}>
-                Manage →
-              </button>
-            ) : (
-              d.canManage && (
-                <button className={btn} onClick={() => M("target")}>
-                  Set target
-                </button>
-              )
-            )}
-          </div>
-          {!goals.length && <p>No targets for this {period}.</p>}
-          {goals.map(({ metric: k, amount }) => {
-            const percent = Math.round((+d.stats[k] / +amount) * 100);
-            return (
-              <div key={k}>
-                <div className="flex justify-between gap-2">
-                  <b>{labels[k]}</b>
-                  <span>
-                    {percent}%{k === "expenses" ? " used" : ""}
-                  </span>
-                </div>
-                <div className="my-2 h-2 rounded-full overflow-hidden bg-muted">
-                  <div
-                    className={
-                      "h-full rounded-full " +
-                      (k === "expenses" && percent > 100
-                        ? "bg-red-500"
-                        : "bg-fs-cobalt")
-                    }
-                    style={{ width: Math.max(0, Math.min(100, percent)) + "%" }}
-                  />
-                </div>
-                {fmt(k, d.stats[k])} / {fmt(k, amount)}
-              </div>
-            );
-          })}
-        </section>
-      )}
-      {(tab === "Transactions" || home) && (
-        <section className={box}>
-          <div className="flex items-center justify-between gap-1">
-            <h2 className="text-base font-bold">
-              {home ? "Recent activity" : "Transactions"}
-            </h2>
-            {home && (
-              <button className={btn} onClick={() => navigate("Transactions")}>
-                View all →
-              </button>
-            )}
-          </div>
-          {!home && (
-            <input
-              className={field}
-              type="search"
-              aria-label="Search transactions"
-              placeholder="Search descriptions"
-              value={search}
-              maxLength={100}
-              onChange={(e) => {
-                S(e.target.value);
+            <button
+              aria-label="Next period"
+              onClick={() => {
+                D(d.end);
                 N(0);
               }}
-            />
-          )}
-          {activity.isError ? (
-            <button onClick={() => activity.refetch()}>
-              Couldn’t load activity. Retry
+            >
+              <ChevronRight size={18} />
             </button>
-          ) : !activity.data ? (
-            "Loading…"
-          ) : !activity.data.length ? (
-            "No matching transactions."
-          ) : (
-            activity.data.slice(0, home ? 5 : 20).map((a) => (
-              <div key={a.id} className="border-t pt-3">
-                <div className="flex items-start justify-between gap-2">
-                  <b className="min-w-0">{a.label || "Cash movement"}</b>
-                  <strong
-                    className={
-                      a.kind === "reserve"
-                        ? "text-fs-cobalt"
-                        : +a.amount > 0
-                          ? "text-emerald-700"
-                          : ""
-                    }
-                  >
-                    {money(a.amount)}
-                  </strong>
+          </div>
+          <label className="relative">
+            <select
+              aria-label="Period length"
+              className="appearance-none cursor-pointer"
+              value={period}
+              onChange={(e) => {
+                P(e.target.value);
+                D("");
+                N(0);
+              }}
+            >
+              {["day", "week", "month", "year"].map((v) => (
+                <option key={v} value={v}>
+                  {v[0].toUpperCase() + v.slice(1)}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              size={15}
+              className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2"
+            />
+          </label>
+        </div>
+        {home && (
+          <div className="biz-flow">
+            {["received", "spent", "net"].map((k, i) => {
+              const Icon = [ArrowDownLeft, ArrowUpRight, ArrowLeftRight][i];
+              return (
+                <div key={k}>
+                  <span>
+                    <Icon size={16} aria-hidden="true" />
+                    {i === 2 ? "Net flow" : labels[k]}
+                  </span>
+                  <strong>{money(d.stats[k])}</strong>
                 </div>
-                <span className="text-xs text-muted-foreground">
-                  {short(a.recorded)} · {a.name || "System"}
-                  {a.kind === "reserve" ? " · Savings only" : ""}
-                </span>
-                {a.file?.startsWith(root + "/evidence/") && (
-                  <button
-                    className={btn}
-                    onClick={async () => {
-                      try {
-                        const b = await (
-                          await apiRequest("GET", a.file!)
-                        ).blob();
-                        download(b, "receipt." + b.type.split("/")[1]);
-                      } catch {
-                        toast({ title: "Receipt restricted or unavailable" });
-                      }
-                    }}
-                  >
-                    Receipt
+              );
+            })}
+          </div>
+        )}
+      </section>
+      <div className={home ? "biz-lower" : "contents"}>
+        {(tab === "Targets" || home) && (
+          <section className={box}>
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold text-base">Targets</h2>
+              {home ? (
+                <button
+                  className="biz-link"
+                  onClick={() => navigate("Targets")}
+                >
+                  View all →
+                </button>
+              ) : (
+                d.canManage && (
+                  <button className={btn} onClick={() => M("target")}>
+                    Set target
                   </button>
+                )
+              )}
+            </div>
+            {!goals.length && (
+              <div className="biz-empty">
+                <Target />
+                <b>No targets this {period}</b>
+                {d.canManage ? (
+                  <button className="biz-link" onClick={() => M("target")}>
+                    + Set a target
+                  </button>
+                ) : (
+                  <span>Progress will appear here when a target is set.</span>
                 )}
               </div>
-            ))
-          )}
-          {!home && (
-            <div className="flex items-center justify-between">
-              <button
-                className={btn}
-                disabled={!page}
-                onClick={() => N(page - 1)}
-              >
-                Previous
-              </button>
-              {page + 1}
-              <button
-                className={btn}
-                disabled={(activity.data?.length || 0) <= 20}
-                onClick={() => N(page + 1)}
-              >
-                Next
-              </button>
+            )}
+            {goals.map(({ metric: k, amount }) => {
+              const percent = Math.round((+d.stats[k] / +amount) * 100);
+              return (
+                <div key={k}>
+                  <div className="flex justify-between gap-2">
+                    <b>{labels[k]}</b>
+                    <span>
+                      {percent}%{k === "expenses" ? " used" : ""}
+                    </span>
+                  </div>
+                  <div className="my-2 h-2 rounded-full overflow-hidden bg-muted">
+                    <div
+                      className={
+                        "h-full rounded-full " +
+                        (k === "expenses" && percent > 100
+                          ? "bg-red-500"
+                          : "bg-fs-cobalt")
+                      }
+                      style={{
+                        width: Math.max(0, Math.min(100, percent)) + "%",
+                      }}
+                    />
+                  </div>
+                  {fmt(k, d.stats[k])} / {fmt(k, amount)}
+                </div>
+              );
+            })}
+          </section>
+        )}
+        {(tab === "Transactions" || home) && (
+          <section className={box + " biz-activity"}>
+            <div className="flex items-center justify-between gap-1">
+              <h2 className="text-base font-bold">
+                {home ? "Recent activity" : "Transactions"}
+              </h2>
+              {home && (
+                <button
+                  className="biz-link"
+                  onClick={() => navigate("Transactions")}
+                >
+                  View all →
+                </button>
+              )}
             </div>
-          )}
-        </section>
-      )}
+            {!home && (
+              <input
+                className={field}
+                type="search"
+                aria-label="Search transactions"
+                placeholder="Search descriptions"
+                value={search}
+                maxLength={100}
+                onChange={(e) => {
+                  S(e.target.value);
+                  N(0);
+                }}
+              />
+            )}
+            {activity.isError ? (
+              <button onClick={() => activity.refetch()}>
+                Couldn’t load activity. Retry
+              </button>
+            ) : !activity.data ? (
+              "Loading…"
+            ) : !activity.data.length ? (
+              <div className="biz-empty">
+                <ReceiptText />
+                <b>{search ? "No matches" : "No activity this " + period}</b>
+                {search ? (
+                  <button onClick={() => S("")} className="biz-link">
+                    Clear search
+                  </button>
+                ) : (
+                  <span>Cash movements and savings will appear here.</span>
+                )}
+              </div>
+            ) : (
+              activity.data.slice(0, home ? 5 : 20).map((a) => (
+                <div
+                  key={a.id}
+                  className="flex items-start gap-3 border-t pt-3"
+                >
+                  <span
+                    className={
+                      "biz-marker " +
+                      (a.kind === "reserve"
+                        ? "biz-violet"
+                        : +a.amount > 0
+                          ? "biz-green"
+                          : "biz-red")
+                    }
+                  >
+                    {a.kind === "reserve" ? (
+                      <PiggyBank size={18} />
+                    ) : +a.amount > 0 ? (
+                      <ArrowDownLeft size={18} />
+                    ) : (
+                      <ArrowUpRight size={18} />
+                    )}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <b className="min-w-0">{a.label || "Cash movement"}</b>
+                      <strong
+                        className={
+                          a.kind === "reserve"
+                            ? "text-fs-cobalt"
+                            : +a.amount > 0
+                              ? "text-emerald-700"
+                              : ""
+                        }
+                      >
+                        {money(a.amount)}
+                      </strong>
+                    </div>
+                    <span className="text-xs text-muted-foreground">
+                      {short(a.recorded)} · {a.name || "System"}
+                      {a.kind === "reserve" ? " · Savings only" : ""}
+                    </span>
+                    {a.file?.startsWith(root + "/evidence/") && (
+                      <button
+                        className={btn}
+                        onClick={async () => {
+                          try {
+                            const b = await (
+                              await apiRequest("GET", a.file!)
+                            ).blob();
+                            download(b, "receipt." + b.type.split("/")[1]);
+                          } catch {
+                            toast({
+                              title: "Receipt restricted or unavailable",
+                            });
+                          }
+                        }}
+                      >
+                        Receipt
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+            {!home && (page > 0 || (activity.data?.length || 0) > 20) && (
+              <div className="flex items-center justify-between">
+                <button
+                  className={btn}
+                  disabled={!page}
+                  onClick={() => N(page - 1)}
+                >
+                  Previous
+                </button>
+                {page + 1}
+                <button
+                  className={btn}
+                  disabled={(activity.data?.length || 0) <= 20}
+                  onClick={() => N(page + 1)}
+                >
+                  Next
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+      </div>
       {reports && (
         <>
           <section className={box}>
             <div className="flex items-center justify-between">
-              <h2 className="font-bold">USD reports</h2>
+              <h2 className="font-bold">Financial reports · USD</h2>
               <button
                 onClick={exportCsv}
                 className={btn}
@@ -639,11 +748,14 @@ function OverviewPage() {
                 CSV
               </button>
             </div>
-            <p>
+            <details className="text-sm text-slate-600">
+              <summary className="cursor-pointer font-semibold py-2">
+                How these figures are calculated
+              </summary>
               Money in and out follow cash postings. Revenue and expenses follow
               the ledger. Invoice totals include credits. Line amounts may
               differ due to tax and discounts.
-            </p>
+            </details>
             {sales.isError && (
               <button onClick={() => sales.refetch()}>
                 Sales unavailable. Retry
@@ -701,7 +813,7 @@ function OverviewPage() {
           close={() => M(undefined)}
         />
       )}
-    </main>
+    </div>
   );
 }
 function Entry({
@@ -874,7 +986,7 @@ function Entry({
         if (!v && !save.isPending) close();
       }}
     >
-      <DialogContent className="w-[calc(100%-1rem)] max-w-md max-h-[94dvh] overflow-y-auto p-4 gap-3">
+      <DialogContent className="w-[calc(100%-1rem)] max-w-md max-h-[94dvh] overflow-y-auto rounded-2xl sm:rounded-2xl p-5 gap-3">
         <DialogTitle>{modes[action]}</DialogTitle>
         <DialogDescription>
           {target

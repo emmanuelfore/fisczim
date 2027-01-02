@@ -1,0 +1,401 @@
+#business {
+  --ink: #101e43;
+  --muted: #586984;
+  --line: #e2e9f4;
+  --blue: #124ce5;
+  color: var(--ink);
+  container-type: inline-size;
+}
+#business :is(button, a, select):focus-visible {
+  outline: 3px solid #739dff;
+  outline-offset: 2px;
+}
+#business :is(a, button) {
+  touch-action: manipulation;
+  transition:
+    background-color 0.16s,
+    color 0.16s,
+    box-shadow 0.16s;
+}
+#business .biz-nav {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  background: white;
+  padding: 4px;
+  border-radius: 16px;
+  box-shadow: 0 2px 5px #10245108;
+}
+#business .biz-nav button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: auto;
+  padding: 0 2px;
+  min-height: 44px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 12px;
+}
+#business .biz-nav button:hover {
+  background: #f3f6fc;
+}
+#business .biz-nav [aria-current] {
+  color: #124ce5;
+  background: #eaf1ff;
+  font-weight: 700;
+}
+#business .biz-intro,
+#business .biz-lower {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+}
+#business .biz-wallet {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: white;
+  border-radius: 22px;
+  padding: 24px 26px;
+  background:
+    radial-gradient(ellipse at 100% 100%, #2283ff 0%, transparent 57%),
+    linear-gradient(122deg, #092363 0%, #113dc2 58%, #0757fb 100%);
+  box-shadow: 0 7px 18px -9px #134dce80;
+}
+#business .biz-wallet * {
+  color: white;
+}
+#business .biz-waves {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#business .biz-unit {
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  font-size: 10px;
+  background: #ffffff21;
+  border: 1px solid #ffffff40;
+  border-radius: 6px;
+  padding: 1px 6px;
+  line-height: 16px;
+}
+#business .biz-wallet dt {
+  font-size: 13px;
+  opacity: 0.85;
+}
+#business .biz-wallet dd {
+  font-size: 18px;
+  font-weight: 650;
+  margin-top: 2px;
+}
+#business .biz-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+#business .biz-actions:empty {
+  display: none;
+}
+#business .biz-intro:has(.biz-actions:empty) {
+  grid-template-columns: 1fr;
+}
+#business .biz-actions :is(a, button) {
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  border-radius: 18px;
+  background: #fff;
+  padding: 16px;
+  font-size: 15px;
+  font-weight: 650;
+  box-shadow: 0 2px 6px #0c215209;
+}
+#business .biz-actions :is(a, button):hover {
+  box-shadow:
+    0 4px 16px #1c3a7414,
+    inset 0 0 0 1px #c7d7ff;
+}
+#business .biz-actions :is(a, button):active {
+  background: #ecf3ff;
+}
+#business .biz-actions span,
+#business .biz-marker {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 15px;
+  flex: none;
+}
+#business .biz-green {
+  background: #e0f8ef;
+  color: #047959;
+}
+#business .biz-red {
+  background: #ffebe9;
+  color: #c64843;
+}
+#business .biz-blue {
+  background: #e7efff;
+  color: #124ce5;
+}
+#business .biz-violet {
+  background: #f2ebff;
+  color: #7947cb;
+}
+#business .biz-card,
+#business .biz-period {
+  background: white;
+  box-shadow: 0 2px 6px #12255008;
+  border: 1px solid #10245109;
+  border-radius: 20px;
+  padding: 20px;
+  min-width: 0;
+}
+#business .biz-period {
+  padding: 10px 20px;
+}
+#business .biz-dates,
+#business .biz-dates button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+#business .biz-dates button {
+  justify-content: center;
+  min-height: 44px;
+  font-size: 16px;
+}
+#business .biz-dates button[aria-label] {
+  width: 40px;
+  color: var(--muted);
+  border-radius: 12px;
+}
+#business .biz-dates button:hover {
+  color: var(--blue);
+}
+#business .biz-dates select {
+  border: 1px solid var(--line);
+  background: #f6f9fe;
+  padding: 0 30px 0 12px;
+  min-height: 41px;
+  font-weight: 600;
+  border-radius: 12px;
+  font-size: 14px;
+}
+#business .biz-flow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding: 16px 0 8px;
+}
+#business .biz-flow > div {
+  padding-left: 10%;
+}
+#business .biz-flow > div + div {
+  border-left: 1px solid var(--line);
+}
+#business .biz-flow span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 500;
+}
+#business .biz-flow strong {
+  display: block;
+  font-size: 24px;
+  letter-spacing: -0.02em;
+  margin-top: 4px;
+}
+#business .biz-flow svg {
+  color: var(--blue);
+  stroke-width: 2.5;
+}
+#business .biz-flow > div:first-child svg {
+  color: #008562;
+}
+#business .biz-flow > div:nth-child(2) svg {
+  color: #d14239;
+}
+#business .biz-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 7px;
+  padding: 20px 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+#business .biz-empty > b {
+  color: var(--ink);
+  font-size: 15px;
+}
+#business .biz-empty > svg {
+  width: 48px;
+  height: 48px;
+  padding: 11px;
+  background: #eef4ff;
+  color: #4771d6;
+  border-radius: 17px;
+  margin-bottom: 4px;
+}
+#business .biz-link {
+  font-size: 13px;
+  color: var(--blue);
+  font-weight: 650;
+  min-height: 42px;
+}
+#business .biz-lower {
+  align-items: start;
+}
+#business .biz-lower > .biz-activity {
+  order: -1;
+}
+#business .biz-marker {
+  width: 35px;
+  height: 35px;
+  border-radius: 12px;
+}
+#business .biz-card h2 {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+@container (max-width:850px) {
+  #business .biz-intro,
+  #business .biz-lower {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  #business .biz-actions {
+    display: flex;
+    gap: 2px;
+    padding: 8px 2px;
+    border-radius: 18px;
+    background: white;
+    box-shadow: 0 2px 6px #12255008;
+  }
+  #business .biz-actions :is(a, button) {
+    flex: 1;
+    min-width: 0;
+    flex-direction: column;
+    font-size: 13px;
+    gap: 6px;
+    padding: 6px 0;
+    box-shadow: none;
+  }
+  #business .biz-actions svg {
+    width: 22px;
+    height: 22px;
+  }
+}
+@container (max-width:540px) {
+  #business .biz-wallet {
+    padding: 18px 19px;
+  }
+  #business .biz-wallet dd {
+    font-size: 16px;
+  }
+  #business .biz-nav {
+    gap: 0;
+  }
+  #business .biz-nav svg {
+    display: none;
+  }
+  #business .biz-nav button {
+    font-size: 13px;
+  }
+  #business .biz-period {
+    padding: 8px 10px;
+  }
+  #business .biz-flow {
+    padding: 12px 0 6px;
+  }
+  #business .biz-flow > div {
+    padding-left: 8px;
+  }
+  #business .biz-flow > div:first-child {
+    padding-left: 2px;
+  }
+  #business .biz-flow span {
+    font-size: 12px;
+    gap: 3px;
+  }
+  #business .biz-flow strong {
+    font-size: 17px;
+  }
+  #business .biz-dates button {
+    font-size: 14px;
+  }
+  #business .biz-dates button[aria-label] {
+    width: 34px;
+  }
+  #business .biz-actions :is(a, button) {
+    font-size: 12px;
+  }
+  #business .biz-card {
+    padding: 14px;
+  }
+}
+@container (max-width:340px) {
+  #business .biz-nav button,
+  #business .biz-actions :is(a, button) {
+    font-size: 11px;
+  }
+  #business .biz-flow svg {
+    display: none;
+  }
+  #business .biz-flow strong {
+    font-size: 15px;
+  }
+  #business .biz-dates button[aria-label] {
+    width: 28px;
+  }
+  #business .biz-dates button {
+    font-size: 13px;
+  }
+  #business .biz-dates select {
+    font-size: 12px;
+    padding-left: 7px;
+    padding-right: 24px;
+  }
+}
+#business .biz-lower {
+  align-items: stretch;
+}
+#business .biz-lower .biz-card:has(.biz-empty) {
+  display: flex;
+  flex-direction: column;
+}
+#business .biz-lower .biz-empty {
+  flex: 1;
+  justify-content: center;
+}
+@container (max-width:345px) {
+  #business h1 {
+    font-size: 18px !important;
+    letter-spacing: -0.04em;
+  }
+  #business h1 + span {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  #business .biz-actions :is(a, button) {
+    font-size: 10.5px;
+    letter-spacing: -0.025em;
+  }
+  #business .biz-flow strong {
+    font-size: 14px;
+  }
+}
